@@ -1,0 +1,111 @@
+package com.skyflip.core;
+
+/** Reglages. Champs publics pour une serialisation JSON simple. */
+public final class Config {
+    /** Taxe de vente Bazaar (1.25% de base ; baisse selon l'amelioration du shop communautaire). A VERIFIER pour ton compte. */
+    public double bzTax = 0.0125;
+    /** 4 quand Derpy est maire (QUAD TAXES : taxe Bazaar et taxe de collecte AH), sinon 1. Lu sur l'API, jamais sauvegarde. */
+    public transient double taxMult = 1;
+    /** Taxe Bazaar reellement appliquee en ce moment. */
+    public double bzTaxNow() { return bzTax * taxMult; }
+    /** true = la taxe a ete lue dans ton jeu (menu Elizabeth > Bazaar Flipper) ou fixee par /sws tax. */
+    public boolean bzTaxDetected = false;
+    /** Ecart de prix pour passer devant les autres offres/ordres (pas minimal du Bazaar). */
+    public double undercut = 0.1;
+    /** Undercut applique au BIN le plus bas quand on liste a l'AH. */
+    public double ahUndercutPct = 0.01;
+    /** Marge de securite minimale (part du revenu) pour recommander un craft. */
+    public double minProfitPct = 0.03;
+    /** Profit minimal en coins pour recommander un craft. */
+    public double minProfitCoins = 5000;
+    /** Part des achats instantanes quotidiens qu'on peut raisonnablement capter avec un sell offer (BZ). */
+    public double fillShare = 0.10;
+    /** Part des ventes quotidiennes qu'on peut raisonnablement capter a l'AH. */
+    public double ahFillShare = 0.5;
+    /** Duree max acceptee pour ecouler une vente (jours). */
+    public double maxDaysToSell = 2.0;
+    /** Ventes/jour minimum a l'AH pour conseiller un item. */
+    public double ahMinSalesPerDay = 3.0;
+    /** Autoriser des items AH dont le volume n'est pas encore connu (deconseille : risque de perte). */
+    public boolean allowUnknownAhVolume = false;
+    /** Alerte de hausse : hausse minimale depuis l'obtention. */
+    public double alertRisePct = 0.15;
+    /** Alerte de hausse : gain potentiel minimal (coins). */
+    public double alertMinGainCoins = 50_000;
+    /** Nouvelle alerte seulement si la hausse a encore progresse de ce pas. */
+    public double alertStepPct = 0.05;
+    /** Ecart max (offre/ordre) d'un item a crafter : au-dela le prix est juge peu fiable. */
+    public double maxCraftSpread = 0.5;
+    /** Insta-sell conseille si le sell offer rapporte moins de x% de plus. */
+    public double instantMaxPremium = 0.05;
+    /** En dessous de cette valeur totale (coins) un item va dans la liste "autres". */
+    public double minRowCoins = 1000;
+    /** Variation de prix (entre deux mises a jour) a partir de laquelle un mouvement est note. */
+    public double priceMovePct = 0.02;
+    /** true = les commandes ouvrent l'interface ; false = tout reste dans le chat. */
+    public boolean openUi = true;
+    public int topResults = 8;
+
+    // ---- detection de manipulation de prix
+    /** Ecart offre de vente / ordre d'achat (Bazaar) au-dela duquel le prix n'est pas confirme par des acheteurs. */
+    public double riskSpread = 0.25;
+    /** Achats instantanes par jour en dessous desquels un item du Bazaar est juge trop peu echange. */
+    public double riskMinBzVolume = 100;
+    /** Prix au-dessus de sa moyenne recente (24 h) de plus de x% = pic suspect. */
+    public double riskSpikePct = 0.40;
+    /** Ventes/jour a l'AH en dessous desquelles un item est juge trop peu echange. */
+    public double riskMinAhSales = 2;
+    /** Gain (en % du cout) au-dela duquel on previent que c'est inhabituel. */
+    public double riskProfitPct = 1.0;
+    /** Heures d'historique necessaires avant de comparer un prix a sa moyenne. */
+    public double riskMinHistoryHours = 3;
+    /** true = les items suspects sont caches (sinon : affiches avec un badge attention). */
+    public boolean hideRisky = false;
+    /** Menu : items en liste (true) ou en grille de tuiles (false). */
+    public boolean listView = false;
+
+    // ---- filtres de tranche de prix par categorie (en coins ; max <= 0 = pas de maximum)
+    public double minSell = 0, maxSell = 0;
+    public double minCraft = 0, maxCraft = 0;
+    public double minFarm = 0, maxFarm = 0;
+    /** Page Prix : prix unitaire actuel min / max a afficher. */
+    public double minPrix = 0, maxPrix = 0;
+    /** Recherche en cours (barre de recherche ; jamais sauvegardee). */
+    public transient String search = "";
+
+    // ---- forge
+    /** Nombre de slots de forge utilises en parallele (pour limiter les quantites conseillees). */
+    public int forgeSlots = 7;
+    /** Duree max (jours) qu'on accepte de mobiliser la forge pour un lot. */
+    public double forgeMaxDays = 2;
+
+    // ---- A farmer : items que l'utilisateur ne veut plus voir proposes (ids)
+    public java.util.Set<String> farmBlacklist = new java.util.LinkedHashSet<>();
+
+    /** Page Prix : items masques par le joueur (ids). */
+    public java.util.Set<String> priceBlacklist = new java.util.LinkedHashSet<>();
+    /** A farmer : nombre de crafts choisi par item (id -> n ; Long.MAX_VALUE = le maximum possible avec le sac). Absent = automatique. */
+    public java.util.Map<String, Long> farmCrafts = new java.util.LinkedHashMap<>();
+
+    // ---- notifications (popups a l'ecran) et HUD
+    public boolean nRise = true, nSuspect = true, nTax = true, nSacks = false, nSound = true;
+    /** Position (part de l'ecran, coin haut-gauche des popups), taille (1.0 = normal) et duree d'affichage (s). */
+    public double hudX = 0.62, hudY = 0.04, hudScale = 1.0;
+    /** Opacite du FOND seulement (0 a 1). hudScale / goalScale = taille de la fenetre ET du texte (coins). Suivi A farmer regle separement. */
+    public double hudAlpha = 1.0, goalScale = 1.0, goalAlpha = 1.0;
+    /** Duree d'affichage des popups (secondes, 0,5 a 30), reglable dans l'onglet Notifications. */
+    public double popupSec = 1.5;
+
+    /** "Objectif atteint" : popup quand un suivi A farmer est complet. */
+    public boolean nGoal = true;
+    /** Position du suivi d'objectifs A farmer sur le HUD (part de l'ecran). */
+    public double goalX = 0.02, goalY = 0.30;
+    /** Epingles : "page|ID" (page = sell, craft, farm, alerts). */
+    public java.util.List<String> pins = new java.util.ArrayList<>();
+    /** Suivi HUD (A farmer uniquement) : id de l'item -> {id ingredient -> quantite necessaire}. */
+    public java.util.Map<String, java.util.Map<String, Long>> goals = new java.util.LinkedHashMap<>();
+
+    // ---- icones
+    /** true = essaie les modeles d'items du resource pack Hypixel (sinon : icones Minecraft classiques). */
+    public boolean useServerModels = false;
+}

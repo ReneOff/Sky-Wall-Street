@@ -1,0 +1,19 @@
+{
+	"schemaVersion": 1,
+	"id": "skyflip",
+	"version": "${version}",
+	"name": "Sky Wall Street (SWS)",
+	"description": "Sky Wall Street (SWS) : analyse de tes sacks Hypixel SkyBlock, crafts rentables, ventes optimales, alertes de prix.",
+	"authors": ["Rene"],
+	"license": "All-Rights-Reserved",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["com.skyflip.client.SkyFlipClient"]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.2",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

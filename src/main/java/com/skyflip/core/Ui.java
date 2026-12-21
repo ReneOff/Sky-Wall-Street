@@ -1,0 +1,152 @@
+package com.skyflip.core;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Modele d'interface, independant de Minecraft (donc testable) : l'ecran ne fait que l'afficher. */
+public final class Ui {
+    private Ui() {}
+
+    public enum Tone { GOOD, NORMAL, INFO, WARN, BAD, DIM }
+
+    /** Ligne de texte (liste simple : accueil, commandes). */
+    public record Row(int indent, String a, String b, String c, String d, Tone tone, String hint, String id, double value) {
+        public static Row of(String a, String b, String c, String d, Tone tone, String hint) {
+            return new Row(0, a, b, c, d, tone, hint, "", 0);
+        }
+        /** id = item concerne (pour la black list), value = prix unitaire actuel (pour le filtre de prix). */
+        public static Row of(String a, String b, String c, String d, Tone tone, String hint, String id, double value) {
+            return new Row(0, a, b, c, d, tone, hint, id == null ? "" : id, value);
+        }
+    }
+
+    /**
+     * Ligne de popup. style : "" texte simple ; "H" titre de bloc ; "KV" (text = "libelle\tvaleur", valeur alignee a droite) ;
+     * "STEP" etape (icone + texte) ; "ARROW" fleche vers le bas entre deux etapes ; "SP" petit espace.
+     */
+    public record Line(String text, Tone tone, String icon, String style) {
+        public Line(String text, Tone tone) { this(text, tone, "", ""); }
+        public Line(String text, Tone tone, String icon) { this(text, tone, icon == null ? "" : icon, ""); }
+        public static Line of(String text, Tone tone) { return new Line(text, tone, "", ""); }
+        /** Ligne avec l'icone de l'item (id) devant. */
+        public static Line of(String text, Tone tone, String icon) { return new Line(text, tone, icon == null ? "" : icon, ""); }
+        public static Line of(String text) { return new Line(text, Tone.NORMAL, "", ""); }
+        public static Line h(String text) { return new Line(text, Tone.INFO, "", "H"); }
+        public static Line kv(String label, String value, Tone tone) { return new Line(label + "\t" + value, tone, "", "KV"); }
+        public static Line kv(String label, String value, Tone tone, String icon) { return new Line(label + "\t" + value, tone, icon == null ? "" : icon, "KV"); }
+        public static Line step(String text, Tone tone, String icon) { return new Line(text, tone, icon == null ? "" : icon, "STEP"); }
+        public static Line arrow() { return new Line("", Tone.DIM, "", "ARROW"); }
+        public static Line sp() { return new Line("", Tone.DIM, "", "SP"); }
+    }
+
+    /** Ingredient d'un craft (tuile "a farmer") : have=false -> affiche grise (il manque). */
+    public record Part(String id, String label, boolean have) {}
+
+    /**
+     * Tuile carree. kind : "item" (id = ID SkyBlock), "sack" (id = titre du sack), "plain" (id = texte).
+     * value = valeur en coins utilisee pour le tri et le filtre de tranche de prix.
+     * tip = l'essentiel (survol) ; detail = tout (vue ouverte au clic, vide = on reprend tip) ;
+     * schema = ingredients -> resultat dessines en haut de la vue detail ; max = nombre de crafts maximum (0 = n/a).
+     */
+    public record Card(String kind, String id, String title, String badge, String sub, Tone tone, boolean warn,
+                       double value, List<Line> tip, List<Part> parts, List<Line> detail, List<Part> schema, long max) {
+        public Card(String kind, String id, String title, String badge, String sub, Tone tone, boolean warn,
+                    double value, List<Line> tip, List<Part> parts) {
+            this(kind, id, title, badge, sub, tone, warn, value, tip, parts, List.of(), List.of(), 0);
+        }
+        public Card withDetail(List<Line> d, List<Part> sch, long max) {
+            return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, d, sch, max);
+        }
+    }
+
+    public record Section(String title, String subtitle, boolean collapsible, boolean startCollapsed, List<Row> rows, List<Card> cards) {
+        public Section(String title, String subtitle, boolean collapsible, boolean startCollapsed, List<Row> rows) {
+            this(title, subtitle, collapsible, startCollapsed, rows, List.of());
+        }
+        public static Section ofCards(String title, String subtitle, boolean collapsible, boolean startCollapsed, List<Card> cards) {
+            return new Section(title, subtitle, collapsible, startCollapsed, List.of(), cards);
+        }
+        public int size() { return rows.size() + cards.size(); }
+    }
+
+    /** filterKey : "sell", "craft", "farm" (filtres de tranche de prix) ou "". hidden = tuiles cachees par les filtres. */
+    public record Page(String id, String title, String summary, String[] headers, int[] widths,
+                       List<Section> sections, String empty, String filterKey, int hidden) {
+        public Page(String id, String title, String summary, String[] headers, int[] widths, List<Section> sections, String empty) {
+            this(id, title, summary, headers, widths, sections, empty, "", 0);
+        }
+        public int rowCount() {
+            int n = 0;
+            for (Section s : sections) n += s.size();
+            return n;
+        }
+    }
+
+    /** Onglets (id, libelle) dans l'ordre d'affichage. */
+    public static final String[][] TABS = {
+            {"sell", "Vendre"}, {"craft", "Crafts"}, {"farm", "A farmer"}, {"alerts", "Prix"}, {"pins", "Epingles"},
+            {"sacks", "Sacks"}, {"notifs", "Notifications"}, {"hud", "HUD"}, {"cmds", "Commandes"}
+    };
+
+    /** Bornes (min, max) du filtre de tranche de prix pour une page ; {0,0} = aucun filtre. */
+    public static double[] range(Config c, String key) {
+        return switch (key) {
+            case "sell" -> new double[]{c.minSell, c.maxSell};
+            case "craft" -> new double[]{c.minCraft, c.maxCraft};
+            case "farm" -> new double[]{c.minFarm, c.maxFarm};
+            case "alerts" -> new double[]{c.minPrix, c.maxPrix};
+            default -> new double[]{0, 0};
+        };
+    }
+
+    public static void setRange(Config c, String key, double min, double max) {
+        switch (key) {
+            case "sell" -> { c.minSell = min; c.maxSell = max; }
+            case "craft" -> { c.minCraft = min; c.maxCraft = max; }
+            case "farm" -> { c.minFarm = min; c.maxFarm = max; }
+            case "alerts" -> { c.minPrix = min; c.maxPrix = max; }
+            default -> { }
+        }
+    }
+
+    private static String norm(String s) { return s == null ? "" : s.toLowerCase(java.util.Locale.ROOT).replace('_', ' ').trim(); }
+
+    /** Tous les mots de la recherche doivent apparaitre dans le nom ou l'id. */
+    static boolean matches(String query, String... fields) {
+        String q = norm(query);
+        if (q.isEmpty()) return true;
+        String hay = norm(String.join(" ", fields));
+        for (String w : q.split("\\s+")) if (!hay.contains(w)) return false;
+        return true;
+    }
+
+    /** Applique le filtre de tranche de prix et le masquage des prix suspects. Les tuiles cachees sont comptees dans hidden. */
+    public static Page filter(Page p, Config c) {
+        if (p.filterKey().isEmpty()) return p;
+        double[] rg = range(c, p.filterKey());
+        boolean any = rg[0] > 0 || rg[1] > 0 || c.hideRisky || !norm(c.search).isEmpty();
+        if (!any) return p;
+        List<Section> out = new ArrayList<>();
+        int hidden = 0;
+        for (Section s : p.sections()) {
+            if (s.title().startsWith("Black list")) { out.add(s); continue; }
+            if (s.cards().isEmpty() && !s.rows().isEmpty()) {          // listes (page Prix) : filtre sur le prix unitaire actuel
+                List<Row> keepR = new ArrayList<>();
+                for (Row r : s.rows()) {
+                    boolean ok = matches(c.search, r.a().replace("[!] ", ""), r.id()) && r.value() >= rg[0] && (rg[1] <= 0 || r.value() <= rg[1]) && !(c.hideRisky && r.a().startsWith("[!] "));
+                    if (ok) keepR.add(r); else hidden++;
+                }
+                out.add(new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), keepR, s.cards()));
+                continue;
+            }
+            if (s.cards().isEmpty()) { out.add(s); continue; }
+            List<Card> keep = new ArrayList<>();
+            for (Card k : s.cards()) {
+                boolean ok = matches(c.search, k.title(), k.id()) && k.value() >= rg[0] && (rg[1] <= 0 || k.value() <= rg[1]) && !(c.hideRisky && k.warn());
+                if (ok) keep.add(k); else hidden++;
+            }
+            out.add(new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), s.rows(), keep));
+        }
+        return new Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), out, p.empty(), p.filterKey(), p.hidden() + hidden);
+    }
+}

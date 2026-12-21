@@ -1,0 +1,43 @@
+package com.skyflip.data;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.skyflip.core.AhVolume;
+import com.skyflip.core.Config;
+import com.skyflip.core.Portfolio;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/** Sauvegarde JSON locale (config, suivi des prix d'obtention, volumes AH). */
+public final class Store {
+    private final Gson gson = new GsonBuilder().setPrettyPrinting().create();
+    private final Path dir;
+
+    public Store(Path dir) { this.dir = dir; }
+
+    public <T> T load(String file, Class<T> type, T fallback) {
+        try {
+            Path p = dir.resolve(file);
+            if (!Files.exists(p)) return fallback;
+            T v = gson.fromJson(Files.readString(p), type);
+            return v != null ? v : fallback;
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
+
+    public void save(String file, Object o) {
+        try {
+            Files.createDirectories(dir);
+            Path tmp = dir.resolve(file + ".tmp");
+            Files.writeString(tmp, gson.toJson(o));
+            Files.move(tmp, dir.resolve(file), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException ignored) { }
+    }
+
+    public Config config() { return load("config.json", Config.class, new Config()); }
+    public Portfolio portfolio() { return load("portfolio.json", Portfolio.class, new Portfolio()); }
+    public AhVolume ahVolume() { return load("ah_volume.json", AhVolume.class, new AhVolume()); }
+}
