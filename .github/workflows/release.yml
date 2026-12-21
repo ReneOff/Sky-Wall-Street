@@ -2,12 +2,12 @@ name: Build et release
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
 
 permissions:
   contents: write
 
-concurrency: release
+concurrency: release-${{ github.ref_name }}
 
 jobs:
   release:
@@ -32,6 +32,8 @@ jobs:
         run: |
           V=$(sed -n 's/^version=//p' gradle.properties | tr -d '\r')
           STATE=$(gh release view "v$V" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          # Hors main : compiler et tester suffit, "false" saute toute la publication.
+          [ "$GITHUB_REF_NAME" = main ] || STATE=false
           echo "version=$V" >> "$GITHUB_OUTPUT"
           echo "state=$STATE" >> "$GITHUB_OUTPUT"
           echo "Version $V, brouillon : $STATE"
