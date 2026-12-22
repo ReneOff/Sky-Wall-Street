@@ -20,7 +20,8 @@ final class Toasts {
     private final Canvas c = new Canvas();
 
     record GoalRow(String name, long have, long need) {}
-    record Goal(String title, List<GoalRow> rows, boolean done) {}
+    /** state = "2 / 3", head = ce que demande l'etape, next = l'etape d'apres ("" si c'est la derniere). */
+    record Goal(String title, String state, String head, List<GoalRow> rows, String next, boolean done) {}
     java.util.function.Supplier<List<Goal>> goals = List::of;
 
     private record Toast(String title, List<String> lines, int accent, long born) {}
@@ -87,43 +88,46 @@ final class Toasts {
 
     private static String num(long n) { return String.format(java.util.Locale.ROOT, "%,d", n).replace(',', ' '); }
 
-    /** Suivi d'objectifs A farmer : seulement ce qui manque encore, le reste est compte dans le titre. Retourne {largeur, hauteur}. */
+    private static final int ROWS = 6;
+
+    /** Crafts suivis : l'etape en cours, ce qu'il reste a y mettre, puis l'etape suivante. Retourne {largeur, hauteur}. */
     private int[] drawGoals(List<Goal> gs, int x, int y, double alpha) {
         int ly = y, pw = 0;
-        List<List<GoalRow>> miss = new ArrayList<>();
         for (Goal go : gs) {
-            List<GoalRow> m = go.rows().stream().filter(r -> r.have() < r.need()).toList();
-            miss.add(m);
-            pw = Math.max(pw, c.tw(go.title(), 16, true) + GAP + c.tw(state(go, m), 15, true));
-            for (GoalRow r : m) pw = Math.max(pw, c.tw(r.name(), 15, true) + GAP + c.tw(num(r.have()) + " / " + num(r.need()), 15, true));
+            pw = Math.max(pw, Math.max(c.tw(go.title(), 16, true) + GAP + c.tw(state(go), 15, true), c.tw(go.next(), 15, true)));
+            for (GoalRow r : go.rows()) pw = Math.max(pw, c.tw(r.name(), 15, true) + GAP + c.tw(num(r.have()) + " / " + num(r.need()), 15, true));
         }
         pw = Math.min(MAX, pw + PAD * 2);
-        for (int i = 0; i < gs.size(); i++) {
-            Goal go = gs.get(i);
-            int h = height(miss.get(i).size()), right = x + pw - PAD;
-            String st = state(go, miss.get(i));
+        for (Goal go : gs) {
+            int more = Math.max(0, go.rows().size() - ROWS);
+            List<GoalRow> rows = more == 0 ? go.rows() : go.rows().subList(0, ROWS);
+            int h = height(go.done() ? 0 : 1 + rows.size() + (more > 0 ? 1 : 0) + (go.next().isEmpty() ? 0 : 1)), left = x + PAD, right = x + pw - PAD, iw = pw - PAD * 2;
+            String st = state(go);
             c.box(x, ly, pw, h, 14, BACK, clampA(alpha));
             c.textR(st, right, ly + PAD + 8, 15, true, go.done() ? GOOD : WARN);
-            c.text(c.fit(go.title(), pw - PAD * 2 - 10 - c.tw(st, 15, true), 16, true), x + PAD, ly + PAD + 8, 16, true, go.done() ? GOOD : TEXT);
+            c.text(c.fit(go.title(), iw - 10 - c.tw(st, 15, true), 16, true), left, ly + PAD + 8, 16, true, go.done() ? GOOD : TEXT);
             int ry = ly + PAD + 29;
-            for (GoalRow r : miss.get(i)) {
-                String qty = num(r.have()) + " / " + num(r.need());   // la quantite reste toujours lisible
-                c.textR(qty, right, ry, 15, true, TEXT);
-                c.text(c.fit(r.name(), pw - PAD * 2 - 10 - c.tw(qty, 15, true), 15, true), x + PAD, ry, 15, true, DIM);
-                ry += LINE_H;
+            if (!go.done()) {
+                c.text(go.head(), left, ry, 15, true, INFO);
+                for (GoalRow r : rows) {
+                    ry += LINE_H;
+                    String qty = num(r.have()) + " / " + num(r.need());   // la quantite reste toujours lisible
+                    c.textR(qty, right, ry, 15, true, TEXT);
+                    c.text(c.fit(r.name(), iw - 10 - c.tw(qty, 15, true), 15, true), left, ry, 15, true, DIM);
+                }
+                if (more > 0) c.text("et " + more + (more > 1 ? " autres" : " autre"), left, ry += LINE_H, 15, true, DIM);
+                if (!go.next().isEmpty()) c.text(c.fit(go.next(), iw, 15, true), left, ry + LINE_H, 15, true, INFO);
             }
             ly += h + 6;
         }
         return new int[]{pw, Math.max(0, ly - y - 6)};
     }
-
-    private static String state(Goal go, List<GoalRow> miss) { return go.done() ? "Prêt" : (go.rows().size() - miss.size()) + " / " + go.rows().size(); }
-
+    private static String state(Goal go) { return go.done() ? "Terminé" : go.state(); }
     /** Exemple pour l'editeur HUD. Retourne {largeur, hauteur} en pixels GUI. */
     int[] drawGoalSample(GuiGraphicsExtractor g, Config cfg, int sw, int sh) {
         double s = cfg.goalScale;
         begin(g, s);
-        int[] d = drawGoals(List.of(new Goal("Enchanted Gold Block", List.of(new GoalRow("Enchanted Gold", 96, 160), new GoalRow("Gold Ingot", 64, 64)), false)),
+        int[] d = drawGoals(List.of(new Goal("Enchanted Gold Block", "1 / 3", "Réunis", List.of(new GoalRow("Gold Ingot", 15_360, 25_600)), "Ensuite : fabrique Enchanted Gold", false)),
                 at((int) (cfg.goalX * sw), s), at((int) (cfg.goalY * sh), s), cfg.goalAlpha);
         c.end();
         return new int[]{(int) Math.round(d[0] * s / 2), (int) Math.round(d[1] * s / 2)};

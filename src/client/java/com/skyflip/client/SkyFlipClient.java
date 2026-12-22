@@ -14,6 +14,8 @@ import com.skyflip.core.PriceWatch;
 import com.skyflip.core.RecipeFilter;
 import com.skyflip.core.SackParse;
 import com.skyflip.core.SackState;
+import com.skyflip.core.Storage;
+import com.skyflip.core.Track;
 import com.skyflip.core.Ui;
 import com.skyflip.core.Views;
 import com.skyflip.data.HypixelApi;
@@ -61,7 +63,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class SkyFlipClient implements ClientModInitializer {
     public static final Logger LOG = LoggerFactory.getLogger("skyflip");
 
-    private static final Map<String, String> PAGES = new HashMap<>();
+    static final Map<String, String> PAGES = new HashMap<>();
     static {
         String[][] a = {{"home", "cmds"}, {"menu", "cmds"}, {"sell", "sell"}, {"vendre", "sell"}, {"craft", "craft"},
                 {"crafts", "craft"}, {"farm", "farm"}, {"farmer", "farm"}, {"prix", "alerts"}, {"alerts", "alerts"},
@@ -155,6 +157,7 @@ public final class SkyFlipClient implements ClientModInitializer {
                 try { harvestScreen(acs); } catch (Throwable t) { if (debug) LOG.warn("harvest : {}", t.toString()); }
                 if (acs.getTitle().getString().contains("Sack")) scanGui(acs);
             }
+            try { scanStorage(mc); } catch (Throwable t) { if (debug) LOG.warn("rangements : {}", t.toString()); }
         });
 
         safeLater(this::loadData, 1, 6 * 3600);                 // recettes + items officiels : verifies toutes les 6 h
@@ -226,7 +229,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     void setFarmCrafts(String id, long n) {
         if (cfg.farmCrafts == null) cfg.farmCrafts = new java.util.LinkedHashMap<>();
         synchronized (lock) { if (n <= 0) cfg.farmCrafts.remove(Ids.norm(id)); else cfg.farmCrafts.put(Ids.norm(id), n); }
-        if (cfg.goals.containsKey(Ids.norm(id))) goalRefresh.add(Ids.norm(id));   // le suivi HUD prendra les nouvelles quantites
+        if (cfg.tracks.containsKey(pinKey("farm", id))) trackRefresh.add(pinKey("farm", id));   // le suivi HUD prendra les nouvelles quantites
         dirty.set(true);
         ex.execute(this::saveAll);
     }
@@ -267,7 +270,6 @@ public final class SkyFlipClient implements ClientModInitializer {
     /** Ajoute / retire un item de la black list de "A farmer" puis reconstruit les pages. */
     // ---- epingles, suivi d'objectifs (A farmer) et historique externe
     private final com.skyflip.data.History history = new com.skyflip.data.History();
-    private final Set<String> goalDone = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** Appele a l'ouverture d'une fiche Prix : charge l'historique 24 h / semaine / mois de CET item (toujours actif). */
     void loadHistory(String id) {
@@ -281,21 +283,37 @@ public final class SkyFlipClient implements ClientModInitializer {
     private static String pinKey(String page, String id) { return page + "|" + Ids.norm(id); }
     boolean isPinned(String page, String id) { return cfg.pins.contains(pinKey(page, id)); }
 
-    /** Epingler = suivre. A farmer : l'item arrive aussi sur le HUD (goal = quantites par ingredient) ; desepingler le retire du HUD. */
-    void togglePin(String page, String id, Map<String, Long> goal) {
-        String k = pinKey(page, id), n = Ids.norm(id);
+    /** Epingler = suivre. Crafts et A farmer : les etapes s'affichent aussi a l'ecran, et avancent seules (Track). */
+    void togglePin(String page, Ui.Card card) {
+        String k = pinKey(page, card.id());
         synchronized (lock) {   // le HUD et la sauvegarde parcourent ces listes
-            if (cfg.pins.remove(k)) {
-                if (page.equals("farm")) { cfg.goals.remove(n); goalDone.remove(repo.displayName(n)); }
-            } else {
+            if (cfg.pins.remove(k)) cfg.tracks.remove(k);
+            else {
                 cfg.pins.add(k);
-                if (page.equals("farm") && goal != null && !goal.isEmpty()) cfg.goals.put(n, new java.util.LinkedHashMap<>(goal));
+                if (!card.steps().isEmpty()) cfg.tracks.put(k, Track.of(card.steps(), this::owned));
             }
         }
         dirty.set(true);
         configChanged();
     }
 
+    /** Quantite possedee, sacks et rangements compris. */
+    long owned(String id) { synchronized (lock) { return sack.get(id) + sack.storage.get(id); } }
+
+    Track track(String page, String id) { synchronized (lock) { return cfg.tracks.get(pinKey(page, id)); } }
+
+    /** Clic du joueur : ouvre le menu du jeu qui correspond (recette, Bazaar ou recherche AH). */
+    void run(String command) {
+        Minecraft mc = Minecraft.getInstance();
+        mc.gui.setScreen(null);
+        if (mc.getConnection() != null) mc.getConnection().sendCommand(command); // [API MC]
+    }
+
+    void openRecipe(String id) { run("viewrecipe " + Ids.norm(id).replaceFirst("-(\\d+)$", ":$1")); }
+
+    boolean onBazaar(String id) { PriceBook p = prices; return p != null && p.hasBz(id); }
+
+    void openMarket(String id) { run((onBazaar(id) ? "bz " : "ahs ") + Ids.stripColor(itemName(id)).replaceAll("[^\\x20-\\x7E]", "").trim()); }
     boolean isHidden(String page, String id) { return cfg.blacklist != null && cfg.blacklist.contains(page + "|" + Ids.norm(id)); }
 
     /** Blackliste / remet un item dans une page. */
@@ -308,60 +326,72 @@ public final class SkyFlipClient implements ClientModInitializer {
         configChanged();
     }
 
-    boolean hasGoal(String id) { return cfg.goals.containsKey(Ids.norm(id)); }
-
-    /** Etat des objectifs pour le HUD : titre, lignes (nom, possede, necessaire), termine ou non. */
+    /** Suivis a l'ecran : l'etape en cours de chaque craft epingle. Un suivi fini s'efface au bout d'une minute. */
     List<Toasts.Goal> goalsView() {
         List<Toasts.Goal> out = new ArrayList<>();
+        long now = System.currentTimeMillis();
         synchronized (lock) {
-            for (Map.Entry<String, Map<String, Long>> g : cfg.goals.entrySet()) {
+            for (Map.Entry<String, Track> e : cfg.tracks.entrySet()) {
+                Track t = e.getValue();
+                if (t.finishedAt > 0 && now - t.finishedAt > 60_000) continue;
                 List<Toasts.GoalRow> rows = new ArrayList<>();
-                boolean done = true;
-                for (Map.Entry<String, Long> r : g.getValue().entrySet()) {
-                    if (Ids.norm(r.getKey()).equals(Ids.COIN)) continue;   // cout en coins d'une forge : jamais dans un sack, sinon l'objectif ne serait jamais atteint
-                    long have = Math.min(r.getValue(), sack.items.getOrDefault(Ids.norm(r.getKey()), 0L));
-                    if (have < r.getValue()) done = false;
-                    rows.add(new Toasts.GoalRow(repo.displayName(r.getKey()), have, r.getValue()));
-                }
-                out.add(new Toasts.Goal(repo.displayName(g.getKey()), rows, done));
+                for (Track.Step s : t.current()) rows.add(new Toasts.GoalRow(itemName(s.item), t.have(s, this::owned), t.need(s)));
+                Track.Step next = t.next();
+                out.add(new Toasts.Goal(itemName(e.getKey().substring(e.getKey().indexOf('|') + 1)), t.stage() + " / " + t.stages(), stageName(t), rows,
+                        next == null ? "" : "Ensuite : " + (next.kind.equals("FORGE") ? "forge " : "fabrique ") + itemName(next.item), t.finishedAt > 0));
             }
         }
         return out;
     }
 
-    /** Items epingles dont le nombre de crafts vient de changer : leur suivi HUD est recalcule a la prochaine reconstruction. */
-    private final Set<String> goalRefresh = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** "Réunis", "Fabrique" ou "Forge" : ce que demande l'etape en cours. */
+    static String stageName(Track t) {
+        List<Track.Step> cur = t.current();
+        return cur.isEmpty() ? "" : cur.get(0).get() ? "Réunis" : cur.get(0).kind.equals("FORGE") ? "Forge" + (cur.get(0).seconds > 0 ? " (" + Fmt.duration(cur.get(0).seconds) + ")" : "") : "Fabrique";
+    }
+    /** Items epingles dont le nombre de crafts vient de changer : leur suivi est recalcule a la prochaine reconstruction. */
+    private final Set<String> trackRefresh = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
-     * Un item A farmer epingle sans suivi (ex. avant la mise a jour), ou dont le nombre de crafts a change :
-     * son suivi HUD reprend les quantites de sa carte. Si la carte n'est plus proposee, l'ancien suivi reste.
+     * Un craft epingle sans suivi (ex. avant la mise a jour), ou dont le nombre de crafts a change, reprend les etapes de sa
+     * carte. Si la carte n'est plus proposee, l'ancien suivi reste.
      */
-    private void syncFarmGoals() {
-        Ui.Page fp = pages.get("farm");
-        if (fp == null) return;
+    private void syncTracks() {
+        synchronized (lock) { if (!sack.storage.boxes.containsKey(Storage.INVENTORY)) return; }   // sinon ce qu'il a deja sur lui passerait pour fabrique
         for (String key : new ArrayList<>(cfg.pins)) {
-            if (!key.startsWith("farm|") || (cfg.goals.containsKey(key.substring(5)) && !goalRefresh.contains(key.substring(5)))) continue;
-            for (Ui.Section sec : fp.sections()) for (Ui.Card c : sec.cards()) {
-                if (!c.kind().equals("item") || !Ids.norm(c.id()).equals(key.substring(5))) continue;
-                Map<String, Long> goal = new java.util.LinkedHashMap<>();
-                for (Ui.Part pt : c.parts()) goal.merge(pt.id(), (long) 0, Long::sum);
-                for (Ui.Part pt : c.parts()) { try { goal.merge(pt.id(), Long.parseLong(pt.label().replaceAll("\\D", "")), Long::sum); } catch (Exception ignored) { } }
-                if (!goal.isEmpty()) { synchronized (lock) { cfg.goals.put(key.substring(5), goal); } goalRefresh.remove(key.substring(5)); }
+            String page = key.substring(0, key.indexOf('|'));
+            if (!page.equals("farm") && !page.equals("craft") || cfg.tracks.containsKey(key) && !trackRefresh.contains(key)) continue;
+            Ui.Page p = pages.get(page);
+            if (p == null) continue;
+            for (Ui.Section sec : p.sections()) for (Ui.Card c : sec.cards()) {
+                if (c.steps().isEmpty() || !pinKey(page, c.id()).equals(key)) continue;
+                synchronized (lock) { if (cfg.pins.contains(key) && (trackRefresh.remove(key) || !cfg.tracks.containsKey(key))) cfg.tracks.put(key, Track.of(c.steps(), this::owned)); }
             }
         }
     }
+    private boolean tracksSeeded = false;
 
-    private boolean goalsSeeded = false;
-
-    private void checkGoals() {
-        boolean first = !goalsSeeded;   // deja atteint avant le lancement : pas de popup
-        goalsSeeded = true;
-        for (Toasts.Goal g : goalsView()) {
-            if (g.done() && goalDone.add(g.title()) && !first) notify(cfg.nGoal, "\u2713 Objectif atteint", g.title() + " : tout est dans ton sac, tu peux crafter.", Toasts.GOOD);
-            else if (!g.done()) goalDone.remove(g.title());
+    /** Fait avancer les suivis avec ce que le joueur possede maintenant ; previent quand une etape se finit. */
+    private void updateTracks() {
+        List<Runnable> say = new ArrayList<>();
+        boolean first = !tracksSeeded;   // avance pendant que le jeu etait ferme : pas de popup
+        tracksSeeded = true;
+        synchronized (lock) {
+            for (Map.Entry<String, Track> e : cfg.tracks.entrySet()) {
+                Track t = e.getValue();
+                int before = t.stage();
+                boolean was = t.finishedAt > 0;
+                t.update(this::owned, System.currentTimeMillis());
+                String name = itemName(e.getKey().substring(e.getKey().indexOf('|') + 1));
+                if (t.finishedAt > 0 && !was) say.add(() -> notify(cfg.nGoal, "\u2713 " + name, "Terminé : il ne reste qu'à le vendre.", Toasts.GOOD));
+                else if (t.stage() > before) {
+                    String next = stageName(t) + " " + itemName(t.current().get(0).item);
+                    say.add(() -> notify(cfg.nGoal, name, "Étape finie. Ensuite : " + next, Toasts.GOOD));
+                }
+            }
         }
+        if (!first) say.forEach(Runnable::run);
     }
-
     void toggleBlacklist(String id) {
         String n = Ids.norm(id);
         if (cfg.farmBlacklist == null) cfg.farmBlacklist = new java.util.LinkedHashSet<>();
@@ -418,6 +448,77 @@ public final class SkyFlipClient implements ClientModInitializer {
             String id = cd.copyTag().getStringOr("id", ""); // [API MC]
             if (!id.isEmpty()) harvestStack(Ids.norm(id), st);
         }
+    }
+
+    // ---------------------------------------------------------------- rangements : inventaire, ender chest, backpacks
+
+    private AbstractContainerScreen<?> boxScreen;
+    /** L'inventaire a change : les pages suivront a la prochaine mise a jour des prix, ou tout de suite si le menu est ouvert. */
+    private volatile boolean inventoryDirty;
+
+    /** Lit l'inventaire et le rangement ouvert, puis fait avancer les suivis. Toutes les 10 ticks, dans le thread du jeu. */
+    private void scanStorage(Minecraft mc) {
+        if (mc.player == null) return;
+        AbstractContainerScreen<?> now = currentScreen(mc) instanceof AbstractContainerScreen<?> acs ? acs : null;
+        if (boxScreen != null && boxScreen != now) scanBox(boxScreen);   // derniere lecture : ce qui a bouge juste avant la fermeture
+        boxScreen = now != null && Storage.boxOf(now.getTitle().getString()) != null ? now : null;
+        if (boxScreen != null) scanBox(boxScreen);
+        else if (now != null && Ids.stripColor(now.getTitle().getString()).trim().equals("Storage")) scanStorageMenu(now);
+        Map<String, Long> in = new java.util.LinkedHashMap<>();
+        boolean skyblock = false;   // sans item SkyBlock (lobby, changement de serveur), on garde la derniere lecture
+        for (int i = 0; i < 36; i++) skyblock |= count(mc.player.getInventory().getItem(i), in); // [API MC]
+        if (skyblock) synchronized (lock) { if (sack.storage.put(Storage.INVENTORY, in, System.currentTimeMillis())) inventoryDirty = true; }
+        updateTracks();
+    }
+
+    /** Ajoute un item a la liste ; faux si ce n'est pas un item SkyBlock. */
+    private boolean count(ItemStack st, Map<String, Long> into) {
+        CustomData cd = st.isEmpty() ? null : st.get(DataComponents.CUSTOM_DATA); // [API MC]
+        if (cd == null) return false;
+        net.minecraft.nbt.CompoundTag t = cd.copyTag();
+        String id = t.getStringOr("id", "");
+        if (id.isEmpty()) return false;
+        Map<String, Integer> ench = new HashMap<>();
+        net.minecraft.nbt.CompoundTag en = t.getCompoundOrEmpty("enchantments"); // [API MC]
+        for (String k : en.keySet()) ench.put(k, en.getIntOr(k, 1));
+        String n = Storage.countedId(id, t.keySet(), ench);
+        ItemLore lore = st.get(DataComponents.LORE);
+        if (!n.isEmpty() && lore != null) for (Component l : lore.lines()) if (l.getString().contains("Soulbound")) n = "";   // invendable
+        if (!n.isEmpty()) into.merge(n, (long) st.getCount(), Long::sum);
+        return true;
+    }
+
+    private void scanBox(AbstractContainerScreen<?> acs) {
+        String box = Storage.boxOf(acs.getTitle().getString());
+        Map<String, Long> in = new java.util.LinkedHashMap<>();
+        boolean loaded = false;   // a l'ouverture, le menu est vide le temps que le serveur envoie son contenu
+        for (Slot s : acs.getMenu().slots) {
+            if (s.container instanceof net.minecraft.world.entity.player.Inventory) continue; // [API MC]
+            loaded |= s.hasItem();
+            count(s.getItem(), in);
+        }
+        if (!loaded) return;
+        synchronized (lock) {
+            if (!sack.storage.boxes.containsKey(box))   // jamais lu : son contenu etait deja la, il ne vient pas d'etre fabrique
+                for (Track t : cfg.tracks.values()) for (Track.Step s : t.crafts()) s.base += in.getOrDefault(s.item, 0L);
+            if (!sack.storage.put(box, in, System.currentTimeMillis())) return;
+        }
+        dirty.set(true);
+        sackDirty.set(true);
+    }
+
+    /** Menu Storage : quels rangements possede le joueur. Oublie ceux qui n'y sont plus. */
+    private void scanStorageMenu(AbstractContainerScreen<?> acs) {
+        Set<String> found = new java.util.TreeSet<>();
+        for (Slot s : acs.getMenu().slots) {
+            ItemStack st = s.getItem();
+            if (st.isEmpty() || st.getItem().toString().endsWith("stained_glass_pane")) continue;   // vitre = emplacement verrouille
+            String box = Storage.boxInMenu(st.getHoverName().getString());
+            if (box != null) found.add(box);
+        }
+        synchronized (lock) { if (!sack.storage.owned(found)) return; }
+        dirty.set(true);
+        sackDirty.set(true);
     }
 
     Icons.Spec iconSpec(String id) {
@@ -630,22 +731,22 @@ public final class SkyFlipClient implements ClientModInitializer {
     private Views.Ctx ctx() {
         synchronized (lock) {
             SackState st = sack.copy();
-            return new Views.Ctx(cfg, prices, advisor, new HashMap<>(st.items), st, portfolio.copy(), watch,
+            return new Views.Ctx(cfg, prices, advisor, st.all(), st, portfolio.copy(), watch,
                     id -> repo.displayName(id), System.currentTimeMillis(), status + " | " + recipeInfo, hist, curves);
         }
     }
 
     private void rebuildIfDirty() {
-        if (dirty.get()) rebuildPages();
+        if (dirty.get() || inventoryDirty && currentScreen(Minecraft.getInstance()) instanceof SkyFlipScreen) rebuildPages();
     }
 
     private void rebuildPages() {
         if (prices == null) return;
         dirty.set(false);
+        inventoryDirty = false;
         try { pages = Views.buildAll(ctx()); }
         catch (RuntimeException e) { dirty.set(true); throw e; }   // on reessaie au prochain passage au lieu de rester sur d'anciennes pages
-        syncFarmGoals();
-        checkGoals();
+        syncTracks();
         version.incrementAndGet();
     }
 

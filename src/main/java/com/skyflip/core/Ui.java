@@ -49,19 +49,27 @@ public final class Ui {
      * value = valeur en coins utilisee pour le tri.
      * tip = l'essentiel (survol) ; detail = tout (vue ouverte au clic, vide = on reprend tip) ;
      * schema = ingredients -> resultat dessines en haut de la vue detail ; max = nombre de crafts maximum (0 = n/a).
+     * steps = etapes du craft (Crafts, A farmer).
      * stock et days (temps de vente estime) servent au tri de Vendre ; parts d'un sack = les items qu'il contient.
      */
     public record Card(String kind, String id, String title, String badge, String sub, Tone tone, boolean warn,
-                       double value, List<Line> tip, List<Part> parts, List<Line> detail, List<Part> schema, long max, long stock, double days) {
+                       double value, List<Line> tip, List<Part> parts, List<Line> detail, List<Part> schema, long max, long stock, double days, List<Advisor.Step> steps) {
         public Card(String kind, String id, String title, String badge, String sub, Tone tone, boolean warn,
                     double value, List<Line> tip, List<Part> parts) {
-            this(kind, id, title, badge, sub, tone, warn, value, tip, parts, List.of(), List.of(), 0, 0, Double.POSITIVE_INFINITY);
+            this(kind, id, title, badge, sub, tone, warn, value, tip, parts, List.of(), List.of(), 0, 0, Double.POSITIVE_INFINITY, List.of());
         }
         public Card withDetail(List<Line> d, List<Part> sch, long max) {
-            return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, d, sch, max, stock, days);
+            return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, d, sch, max, stock, days, steps);
         }
         public Card withSale(long stock, double days) {
-            return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, detail, schema, max, stock, Double.isNaN(days) ? Double.POSITIVE_INFINITY : days);
+            return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, detail, schema, max, stock, Double.isNaN(days) ? Double.POSITIVE_INFINITY : days, steps);
+        }
+        public Card withSteps(List<Advisor.Step> s) {
+            return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, detail, schema, max, stock, days, s);
+        }
+        /** Ressources qu'il reste a farmer ou acheter. */
+        public long missing() {
+            return steps.isEmpty() ? parts.stream().filter(x -> !x.have()).count() : steps.stream().filter(s -> s.kind().equals("BUY") || s.kind().equals("FARM")).map(Advisor.Step::item).distinct().count();
         }
     }
 
@@ -143,7 +151,7 @@ public final class Ui {
         List<Card> out = new ArrayList<>(cards);
         out.sort((switch (by == null ? "" : by) {
             case "moins" -> java.util.Comparator.comparingDouble(Card::value);
-            case "manque" -> java.util.Comparator.<Card>comparingLong(k -> k.parts().stream().filter(x -> !x.have()).count());
+            case "manque" -> java.util.Comparator.comparingLong(Card::missing);
             case "items" -> java.util.Comparator.<Card>comparingInt(k -> k.parts().size()).reversed();
             case "stock" -> java.util.Comparator.comparingLong(Card::stock).reversed();
             case "vite" -> java.util.Comparator.comparingDouble(Card::days);

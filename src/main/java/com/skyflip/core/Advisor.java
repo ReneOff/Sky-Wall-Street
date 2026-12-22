@@ -59,7 +59,7 @@ public final class Advisor {
     }
 
     /** Prerequis de craft (ex. "Requires: Gemstone VII"), ou "". */
-    public String note(String id) { return notes.getOrDefault(Ids.norm(id), ""); }
+    public String note(String id) { return notes.getOrDefault(Ids.norm(id), "").replaceFirst("^Requires: ?", "Il faut : "); }
 
     /**
      * Pourquoi un item n'est pas propose en ce moment : la PREMIERE regle qui le bloque, avec les chiffres.

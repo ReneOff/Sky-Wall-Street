@@ -122,7 +122,7 @@ class ViewsTest {
         for (String x : new String[]{"A", "B"}) { pb.putBz(x, new PriceBook.Bz(11, 10, 1e6, 1e6)); sack.put(x, 7L); }
         for (String x : new String[]{"FA", "FB"}) pb.putBz(x, new PriceBook.Bz(110_000, 100_000, 1e6, 1e6));
         Ui.Page p = pages(new Recipe("FA", 1, Map.of("A", 1), "", 3600), new Recipe("FB", 1, Map.of("B", 1), "", 7200)).get("craft");
-        assertEquals("Faisable avec tes sacks. Forges : ~3 h (7 slots)", p.summary());   // 7 x 1 h + 7 x 2 h sur 7 slots
+        assertEquals("Faisable avec ce que tu as. Forges : ~3 h (7 slots)", p.summary());   // 7 x 1 h + 7 x 2 h sur 7 slots
     }
 
     /** Umber Plate : je n'ai que de l'Enchanted Umber, jamais presente comme du Refined Umber. */

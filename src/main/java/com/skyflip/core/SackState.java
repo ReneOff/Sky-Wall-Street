@@ -28,6 +28,15 @@ public final class SackState {
     /** Noms des sacks vus dans "Sack of Sacks" (pour signaler ceux jamais ouverts). */
     public Set<String> sackNames = new TreeSet<>();
 
+    /** Inventaire, ender chest et backpacks. */
+    public Storage storage = new Storage();
+
+    /** Tout ce que possede le joueur, sacks et rangements. */
+    public Map<String, Long> all() {
+        Map<String, Long> m = new HashMap<>(items);
+        storage.addTo(m);
+        return m;
+    }
     /** Copie independante (pour calculer sans bloquer le jeu). */
     public SackState copy() {
         SackState c = new SackState();
@@ -42,6 +51,7 @@ public final class SackState {
         }
         c.lastGuiSync = lastGuiSync;
         c.sackNames.addAll(sackNames);
+        c.storage = storage.copy();
         return c;
     }
 

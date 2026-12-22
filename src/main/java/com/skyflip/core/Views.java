@@ -94,11 +94,11 @@ public final class Views {
                                 if (found == null && k.kind().equals("item") && Ids.norm(k.id()).equals(id)) {
                                     List<Line> tip = new ArrayList<>();
                                     tip.add(Line.of(pp[0].equals("farm") && other[0].equals("craft")
-                                            ? "Objectif atteint : tu as tout dans tes sacks, il est prêt à crafter (onglet Crafts)."
+                                            ? "Tu as toutes les ressources : il ne reste qu'à fabriquer (onglet Crafts)."
                                             : "Il est maintenant dans l'onglet " + other[1] + ".", Tone.GOOD));
                                     tip.addAll(k.tip());
                                     found = new Card(k.kind(), k.id(), k.title(), k.badge(), "prêt : " + other[1], Tone.GOOD, k.warn(), k.value(), tip, k.parts())
-                                            .withDetail(k.detail(), k.schema(), k.max());
+                                            .withDetail(k.detail(), k.schema(), k.max()).withSteps(k.steps());
                                 }
                     }
                 if (found == null) {
@@ -109,14 +109,13 @@ public final class Views {
                         for (String w : c.advisor().whyNot(id, c.sack(), x -> nm(c, x))) why.add(Line.of(w, Tone.WARN));
                     if (why.isEmpty()) why.add(Line.of("Ses ingrédients partent dans un craft plus rentable en ce moment.", Tone.WARN));
                     why.add(Line.of("Il revient ici tout seul quand il redevient disponible.", Tone.DIM));
-                    why.add(Line.of("Clique pour le désépingler.", Tone.DIM));
                     found = new Card("plain", id, nm(c, id), "-", "indisponible", Tone.DIM, false, 0, why, List.of());
                 }
                 cards.add(found);
             }
             if (!cards.isEmpty()) secs.add(Section.ofCards(pp[1], "", false, false, cards));
         }
-        return new Page("pins", "Épingles", pinned.size() + " item(s) épinglé(s)", new String[]{}, new int[]{}, secs,
+        return new Page("pins", "Épingles", pinned.isEmpty() ? "" : pinned.size() + (pinned.size() > 1 ? " items suivis." : " item suivi."), new String[]{}, new int[]{}, secs,
                 "Rien d'épinglé. Ouvre un item (clic) dans Vendre, Crafts, À farmer ou Prix, puis \"Épingler\".", "", 0);
     }
 
@@ -205,6 +204,19 @@ public final class Views {
         return new SellPlan(is, qty * v.netPerUnit(), premium, days, reasons, trap, insta);
     }
 
+    /** Ou se trouve un item : "Dans tes sacks", "Ender Chest 2"... avec la quantite. */
+    private static List<Line> places(Ctx c, String id) {
+        List<Line> out = new ArrayList<>();
+        if (c.state() == null) return out;
+        long s = c.state().get(id);
+        if (s > 0) out.add(Line.kv("Dans tes sacks", Fmt.exact(s), Tone.NORMAL));
+        c.state().storage.boxes.forEach((name, b) -> {
+            long n = b.items.getOrDefault(Ids.norm(id), 0L);
+            if (n > 0) out.add(Line.kv(name, Fmt.exact(n), Tone.NORMAL));
+        });
+        return out;
+    }
+
     private static Page sell(Ctx c, Analysis an) {
         Config cfg = c.cfg();
         List<Card> sell = new ArrayList<>(), unsure = new ArrayList<>(), other = new ArrayList<>();
@@ -220,7 +232,10 @@ public final class Views {
             List<Line> tip = new ArrayList<>(), det = new ArrayList<>();
             tip.add(Line.kv("Quantité", qtyL(c, id, qty), Tone.NORMAL));
             det.add(Line.h("Ton stock"));
-            det.add(Line.kv("Quantité dans tes sacks", qtyL(c, id, qty), Tone.NORMAL));
+            det.add(Line.kv("Quantité totale", qtyL(c, id, qty), Tone.NORMAL));
+            List<Line> at = places(c, id);
+            det.addAll(at);
+            if (at.size() > 1 || at.size() == 1 && !at.get(0).text().startsWith("Dans tes sacks")) tip.add(Line.kv("Rangé", at.size() == 1 ? at.get(0).text().split("\t")[0] : at.size() + " endroits", Tone.NORMAL));
             SellPlan sp = sellPlan(c, id, qty, v);
             if (sp != null) {
                 PriceBook.Insta is = sp.is();
@@ -228,13 +243,13 @@ public final class Views {
                 List<String> reasons = sp.reasons();
                 boolean trap = sp.trap(), instRec = sp.insta(), slow = days > cfg.maxDaysToSell;
                 String why;
-                if (is.beyondBook() && instRec) why = "INSTA-SELL pour " + Fmt.exact((long) is.covered()) + " unités : le carnet n'en absorbe pas plus. Tout mettre en sell order "
-                        + (slow ? "serait trop lent (" + Fmt.days(days) + ")." : "n'est pas sûr : ce prix n'est pas confirmé par des acheteurs.");
-                else if (is.beyondBook()) why = "SELL ORDER. Trop de quantité pour l'insta-sell : le carnet d'ordres d'achat ne l'absorbe pas en une fois.";
-                else if (trap) why = "INSTA-SELL. Le sell order promet " + Fmt.pct(premium) + " mais ce prix n'est pas confirmé par des acheteurs.";
-                else if (premium > cfg.instantMaxPremium && days > cfg.maxDaysToSell) why = "INSTA-SELL. Le sell order est trop lent (" + Fmt.days(days) + " pour tout vendre).";
-                else if (instRec) why = "INSTA-SELL. Le sell order ne rapporte que " + Fmt.pct(premium) + " de plus.";
-                else why = "SELL ORDER. " + Fmt.pct(premium) + " de mieux que l'insta-sell, mais " + Fmt.days(days) + " pour tout vendre.";
+                if (is.beyondBook() && instRec) why = "Vends tout de suite au Bazaar : tu peux en vendre " + Fmt.exact((long) is.covered()) + ", personne n'achète le reste pour l'instant. Un ordre pour le tout "
+                        + (slow ? "serait trop long (" + Fmt.days(days) + ")." : "n'est pas sûr : aucun acheteur ne confirme ce prix.");
+                else if (is.beyondBook()) why = "Crée un ordre de vente au Bazaar : il n'y a pas assez d'acheteurs pour tout prendre tout de suite. Compte " + Fmt.days(days) + ".";
+                else if (trap) why = "Vends tout de suite au Bazaar. L'ordre de vente promet " + Fmt.pct(premium).replace("+", "") + " de plus, mais aucun acheteur ne confirme ce prix.";
+                else if (premium > cfg.instantMaxPremium && days > cfg.maxDaysToSell) why = "Vends tout de suite au Bazaar. L'ordre de vente serait trop long (" + Fmt.days(days) + " pour tout vendre).";
+                else if (instRec) why = "Vends tout de suite au Bazaar. L'ordre de vente ne rapporte que " + Fmt.pct(premium).replace("+", "") + " de plus.";
+                else why = "Crée un ordre de vente au Bazaar : tu gagnes " + Fmt.pct(premium).replace("+", "") + " de plus qu'en vendant tout de suite, mais compte " + Fmt.days(days) + ".";
                 String adv = instRec ? "INSTA-SELL" : "SELL ORDER";
                 tip.add(Line.kv("Insta-sell", Fmt.coinsExact(instTot), Tone.NORMAL));
                 tip.add(Line.kv("Sell order", Fmt.coinsExact(offer) + " (" + Fmt.pct(premium) + ")", Tone.NORMAL));
@@ -242,16 +257,16 @@ public final class Views {
                 tip.add(Line.kv("Vente estimée", !instRec ? sellTime(days, v.volumeKnown())
                         : is.beyondBook() ? "instantanée (" + shortQ((long) is.covered()) + " sur " + shortQ(qty) + ")" : "instantanée", Tone.NORMAL));
                 if (slow) tip.add(Line.kv("Sell order : durée", sellTime(days, v.volumeKnown()), Tone.WARN));
-                det.add(Line.h("Conseil"));
+                det.add(Line.h("Ce qu'il faut faire"));
                 det.add(Line.of(why, Tone.GOOD));
-                det.add(Line.h("Tout de suite (insta-sell)"));
+                det.add(Line.h("Vendre tout de suite (Sell Instantly)"));
                 det.add(Line.kv("Total", Fmt.coinsExact(instTot), Tone.NORMAL));
                 det.add(Line.kv("Par unité, en moyenne", Fmt.unit(instTot / is.covered()) + " coins", Tone.NORMAL));
-                if (is.beyondBook()) det.add(Line.of("Seulement " + Fmt.exact((long) is.covered()) + " de tes " + Fmt.exact(qty) + " unités passent en insta-sell (pas assez d'ordres d'achat). Le total ne compte que celles-là.", Tone.WARN));
-                det.add(Line.h("Avec un ordre (sell order)"));
+                if (is.beyondBook()) det.add(Line.of("Seulement " + Fmt.exact((long) is.covered()) + " de tes " + Fmt.exact(qty) + " unités trouvent un acheteur tout de suite. Le total ne compte que celles-là.", Tone.WARN));
+                det.add(Line.h("Ordre de vente (Create Sell Offer)"));
                 det.add(Line.kv("Total", Fmt.coinsExact(offer), Tone.NORMAL));
                 det.add(Line.kv("Par unité", Fmt.unit(v.netPerUnit()) + " coins", Tone.NORMAL));
-                det.add(Line.kv("Écart avec l'insta-sell", (offer >= instTot ? "+" : "") + Fmt.coinsExact(offer - instTot) + " (" + Fmt.pct(premium) + ")", offer >= instTot ? Tone.GOOD : Tone.BAD));
+                det.add(Line.kv("De plus qu'en direct", (offer >= instTot ? "+" : "") + Fmt.coinsExact(offer - instTot), offer >= instTot ? Tone.GOOD : Tone.BAD));
                 det.add(Line.kv("Temps pour tout vendre", Fmt.days(days), slow ? Tone.WARN : Tone.NORMAL));
                 det.add(Line.h("Taxe"));
                 det.add(Line.kv("Taxe Bazaar, déjà déduite", String.format(Locale.ROOT, "%.3f%%", cfg.bzTaxNow() * 100), Tone.NORMAL));
@@ -273,16 +288,16 @@ public final class Views {
             } else if (v != null) {
                 double total = qty * v.netPerUnit();
                 double days = v.volumeKnown() ? (v.demandPerDay() > 0 ? qty / (v.demandPerDay() * (v.bazaar() ? cfg.fillShare : cfg.ahFillShare)) : Double.POSITIVE_INFINITY) : Double.NaN;
-                String how = v.bazaar() ? "Sell order (pas d'ordre d'achat : pas d'insta-sell)" : "AH : BIN";
+                String how = v.bazaar() ? "Ordre de vente au Bazaar (personne n'achète tout de suite)" : "Auction House, en BIN";
                 tip.add(Line.kv("Vente", v.bazaar() ? "SELL ORDER" : "BIN", Tone.INFO));
                 tip.add(Line.kv("Net après taxes", Fmt.coinsExact(total), Tone.NORMAL));
                 tip.add(Line.kv("Vente estimée", sellTime(days, v.volumeKnown()), Tone.NORMAL));
                 det.add(Line.h("Prix"));
                 det.add(Line.kv("Mode de vente", how, Tone.INFO));
                 if (!v.bazaar()) det.add(Line.kv("BIN le plus bas", Fmt.unit(v.listPrice() / (1 - cfg.ahUndercutPct)) + " coins", Tone.NORMAL));
-                det.add(Line.kv("Tu listes à", Fmt.unit(v.listPrice()) + " coins l'unité", Tone.NORMAL));
-                det.add(Line.kv("Net après taxes (total)", Fmt.coinsExact(total), Tone.NORMAL));
-                det.add(Line.kv("Écoulement estimé", v.volumeKnown() ? Fmt.days(days) : "inconnu (le mod observe l'AH)", Tone.NORMAL));
+                det.add(Line.kv("Mets-le en vente à", Fmt.unit(v.listPrice()) + " coins l'unité", Tone.NORMAL));
+                det.add(Line.kv("Tu reçois, taxe déduite", Fmt.coinsExact(total), Tone.NORMAL));
+                det.add(Line.kv("Temps pour tout vendre", v.volumeKnown() ? Fmt.days(days) : "inconnu (le mod observe l'AH)", Tone.NORMAL));
                 if (use != null) {
                     tip.add(Line.of("Mieux : " + (use.forge() ? "forger " : "crafter ") + nm(c, use.item()), Tone.GOOD, use.item()));
                     det.add(Line.h("Mieux : un craft"));
@@ -344,13 +359,13 @@ public final class Views {
         List<Line> tip = new ArrayList<>();
         tip.add(Line.h("Résultat"));
         tip.add(Line.kv("Tu obtiens", Fmt.exact(a.units()) + " " + nm(c, a.item()), Tone.NORMAL, a.item()));
-        tip.add(Line.kv("Gain net", Fmt.coinsExact(a.profit()) + " (" + pctOf(a) + ")", Tone.GOOD));
+        tip.add(Line.kv("Gain en plus", Fmt.coinsExact(a.profit()) + " (" + pctOf(a) + ")", Tone.GOOD));
         tip.add(Line.kv("Gain par " + (a.forge() ? "forge" : "craft"), Fmt.coinsExact(a.profitPerCraft()), Tone.GOOD));
         tip.add(Line.h("Le calcul"));
         tip.add(Line.kv("Vente, taxe déduite", Fmt.coinsExact(a.revenue()), Tone.NORMAL));
-        tip.add(Line.kv("Valeur des matières", "-" + Fmt.coinsExact(a.opportunity()), Tone.NORMAL));
+        tip.add(Line.kv("Tes ressources, si tu les vendais", "-" + Fmt.coinsExact(a.opportunity()), Tone.NORMAL));
         if (a.purchase() > 0) tip.add(Line.kv("Coins demandés par la recette", "-" + Fmt.coinsExact(a.purchase()), Tone.NORMAL));
-        tip.add(Line.h("Ce qui sort de tes sacks"));
+        tip.add(Line.h("Ce que tu utilises"));
         for (Map.Entry<String, Long> u : a.usedFromSack().entrySet())
             tip.add(Line.kv(nm(c, u.getKey()), Fmt.exact(u.getValue()) + " sur " + Fmt.exact(c.sack().getOrDefault(u.getKey(), 0L)), Tone.NORMAL, u.getKey()));
         tip.add(Line.h(a.steps().size() > 1 ? "Étapes, dans l'ordre" : "À faire"));
@@ -398,7 +413,6 @@ public final class Views {
         for (Advice a : an.advice)
             if (a.kind() == Advisor.Kind.CRAFT && a.missing().isEmpty() && a.forgeWork() > 0) { forges++; forgeSecs += a.forgeWork(); }
         long allForges = forges > 1 ? forgeSecs / FORGE_SLOTS : 0;   // chaque fiche suppose les slots libres : on annonce aussi le total
-        double total = 0;
         for (Advice a : an.advice) {
             if (a.kind() != Advisor.Kind.CRAFT || !a.missing().isEmpty()) continue;
             List<Line> det = planTip(c, a, allForges);
@@ -406,13 +420,12 @@ public final class Views {
             addRisk(det, reasons);
             double cost = a.opportunity() + a.purchase();
             cards.add(item(c, a.item(), "+" + Fmt.coins(a.profit()), cost > 0 ? Fmt.pct(a.profit() / cost) : (a.forge() ? "forge" : "craft"),
-                    Tone.GOOD, !reasons.isEmpty(), a.profit(), craftShort(c, a, !reasons.isEmpty())).withDetail(det, craftSchema(c, a), 0).withSale(0, a.volumeKnown() ? a.daysToSell() : Double.NaN));
-            total += a.profit();
+                    Tone.GOOD, !reasons.isEmpty(), a.profit(), craftShort(c, a, !reasons.isEmpty())).withDetail(det, craftSchema(c, a), 0).withSale(0, a.volumeKnown() ? a.daysToSell() : Double.NaN).withSteps(a.steps()));
         }
         cards.sort(Comparator.comparingDouble(Card::value).reversed());
         String empty = c.advisor() == null ? "Données en chargement (" + c.status() + ")."
                 : "Rien de rentable à crafter avec ce que tu as. Regarde \"À farmer\" ou \"Vendre\".";
-        return new Page("craft", "Crafts", "Faisable avec tes sacks." + (allForges > 0 ? " Forges : ~" + Fmt.duration(allForges) + " (" + FORGE_SLOTS + " slots)" : ""),
+        return new Page("craft", "Crafts", "Faisable avec ce que tu as." + (allForges > 0 ? " Forges : ~" + Fmt.duration(allForges) + " (" + FORGE_SLOTS + " slots)" : ""),
                 new String[]{}, new int[]{},
                 List.of(Section.ofCards("Crafts et forges", "", false, false, cards)),
                 empty, "craft", 0);
@@ -577,10 +590,10 @@ public final class Views {
                 if (!custom && reaches) det.add(Line.kv("Rentable à partir de", crafts, Tone.NORMAL));
                 det.add(Line.kv("Gain total", Fmt.coinsExact(best.gain()), best.gain() > 0 ? Tone.GOOD : Tone.WARN));
                 det.add(Line.kv("Rendement", Fmt.pct(best.base() > 0 ? best.gain() / best.base() : 0), best.gain() > 0 ? Tone.GOOD : Tone.WARN));
-                det.add(Line.kv(onBz ? "Vente en sell order" : "Vente en BIN", Fmt.unit(a.listPrice()) + " l'unité", Tone.NORMAL));
+                det.add(Line.kv(onBz ? "Ordre de vente à" : "BIN à", Fmt.unit(a.listPrice()) + " l'unité", Tone.NORMAL));
                 det.add(Line.kv("Temps de vente estimé", sellTime(a.daysToSell(), a.volumeKnown()), Tone.NORMAL));
                 det.add(Line.kv("Coût de ce qui manque", Fmt.coinsExact(plan.acquireCost()) + (plan.unpriced() ? " + farm" : ""), Tone.NORMAL));
-                det.add(Line.h("Tu as déjà (dans ton sac)"));
+                det.add(Line.h("Tu as déjà"));
                 for (Map.Entry<String, Long> e : best.have().entrySet()) {
                     long stock = c.sack().getOrDefault(e.getKey(), 0L);
                     det.add(Line.kv(nm(c, e.getKey()), Fmt.exact(stock) + (stock > e.getValue() ? " (" + Fmt.exact(e.getValue()) + " utilisés)" : ""), Tone.GOOD, e.getKey()));
@@ -601,8 +614,8 @@ public final class Views {
                 }
                 addRisk(det, reasons);
                 Card k = new Card("item", a.item(), name, "+" + Fmt.coins(best.gain()), crafts, best.gain() > 0 ? Tone.GOOD : Tone.WARN,
-                        !reasons.isEmpty(), best.gain(), tip, parts).withDetail(det, parts, limit).withSale(0, a.volumeKnown() ? a.daysToSell() : Double.NaN);
-                (plan.longChain() ? longC : simple).add(k);
+                        !reasons.isEmpty(), best.gain(), tip, parts).withDetail(det, parts, limit).withSale(0, a.volumeKnown() ? a.daysToSell() : Double.NaN).withSteps(plan.steps());
+                (one.plan().longChain() ? longC : simple).add(k);   // juge sur 1 craft : l'item ne change pas de place avec la quantite
             }
         }
         Comparator<Card> byValue = Comparator.comparingDouble(Card::value).reversed();
@@ -610,14 +623,13 @@ public final class Views {
         List<Card> blCards = new ArrayList<>();
         for (String id : bl)
             blCards.add(new Card("item", id, nm(c, id), "", "retirer", Tone.DIM, false, 0,
-                    List.of(Line.of("En black list : cet item n'est plus proposé dans À farmer.", Tone.WARN),
-                            Line.of("Clique sur la tuile puis \"Retirer de la black list\" pour le remettre.", Tone.DIM)), List.of()));
+                    List.of(Line.of("Blacklisté : cet item n'est plus proposé dans À farmer.", Tone.WARN)), List.of()));
         return new Page("farm", "À farmer", "Rentable, mais il te manque des ingrédients.",
                 new String[]{}, new int[]{},
                 List.of(Section.ofCards("Items à atteindre", "", false, false, simple),
                         Section.ofCards("Chaînes longues", "Plusieurs crafts d'affilée.", true, true, longC),
-                        Section.ofCards("Black list", "Items que tu as masqués. Clique une tuile pour la retirer.", true, false, blCards)),
-                c.advisor() == null ? "Données en chargement (" + c.status() + ")." : "Rien à proposer avec ce que tu as dans le sac (ou tout est caché par ton filtre / ta black list).", "farm", 0);
+                        Section.ofCards("Black list", "Choisis un item puis Remettre pour le revoir.", true, false, blCards)),
+                c.advisor() == null ? "Données en chargement (" + c.status() + ")." : "Rien à proposer avec ce que tu as (ou tes filtres et ta black list cachent tout).", "farm", 0);
     }
 
     // ------------------------------------------------------------------ PRIX (liste, comme avant)
@@ -708,8 +720,22 @@ public final class Views {
         List<Line> det = new ArrayList<>();
         String name = nm(c, id);
         if (b == null) {
-            det.add(Line.of("Cet item n'est pas (ou plus) au Bazaar.", Tone.WARN));
-            return new Card("price", id, name, "", "", Tone.DIM, false, 0, List.of(), List.of()).withDetail(det, List.of(), 0);
+            Double bin = c.pb() == null ? null : c.pb().ahBin(id);
+            if (bin == null) det.add(Line.of("Aucun prix en ce moment, ni au Bazaar ni à l'Auction House.", Tone.WARN));
+            else {
+                PriceBook.Valuation v = c.pb().sell(id, cfg);
+                det.add(Line.h("Prix à l'Auction House"));
+                det.add(Line.kv("BIN le plus bas", Fmt.unit(bin) + " coins", Tone.NORMAL));
+                if (v != null) {
+                    det.add(Line.kv("Mets-le en vente à", Fmt.unit(v.listPrice()) + " coins", Tone.NORMAL));
+                    det.add(Line.kv("Tu reçois, taxe déduite", Fmt.unit(v.netPerUnit()) + " coins", Tone.GOOD));
+                    det.add(Line.kv("Ventes par jour", v.volumeKnown() ? Fmt.unit(v.demandPerDay()) : "aucune vue pour l'instant", v.volumeKnown() ? Tone.NORMAL : Tone.WARN));
+                }
+                det.add(Line.h("À savoir"));
+                det.add(Line.of("Les courbes existent seulement pour les items du Bazaar.", Tone.DIM));
+                addRisk(det, risk(c, id));
+            }
+            return new Card("price", id, name, bin == null ? "" : Fmt.coins(bin), "", Tone.DIM, false, 0, List.of(), List.of()).withDetail(det, List.of(), 0);
         }
         det.add(Line.h("Prix maintenant"));
         det.add(Line.kv("Achat instantané", Fmt.unit(b.lowestAsk()) + " coins", Tone.NORMAL));
@@ -747,24 +773,34 @@ public final class Views {
 
     // ------------------------------------------------------------------ SACKS
 
+    /** Section des rangements hors sacks, dans l'onglet Sacks. */
+    public static final String STORAGE = "Ender Chest, backpacks et inventaire";
+
     private static Page sacks(Ctx c) {
         SackState st = c.state();
-        List<Card> guis = new ArrayList<>(), unk = new ArrayList<>(), todo = new ArrayList<>(), apx = new ArrayList<>();
-        for (Map.Entry<String, SackState.GuiInfo> e : st.guis.entrySet()) {
+        List<Card> guis = new ArrayList<>(), unk = new ArrayList<>(), todo = new ArrayList<>(), apx = new ArrayList<>(), boxes = new ArrayList<>();
+        Map<String, SackState.GuiInfo> all = new LinkedHashMap<>(st.guis);
+        st.storage.boxes.forEach((name, b) -> {
+            SackState.GuiInfo g = new SackState.GuiInfo();
+            g.ts = b.ts; g.contents.putAll(b.items);
+            all.put(name, g);
+        });
+        for (Map.Entry<String, SackState.GuiInfo> e : all.entrySet()) {
             SackState.GuiInfo g = e.getValue();
-            String owned = st.ownedName(e.getKey());
+            boolean box = st.storage.boxes.containsKey(e.getKey());
+            String owned = box ? null : st.ownedName(e.getKey());
             String title = owned != null ? owned : e.getKey();
-            record Entry(String name, long qty, double value, boolean approx) {}
+            record Entry(String name, long qty, double value, boolean approx, String id) {}
             List<Entry> items = new ArrayList<>();
-            double total = 0;
+            double total = 0, unsure = 0;
             for (Map.Entry<String, Long> it : g.contents.entrySet()) {
                 String key = it.getKey();
-                if (key.startsWith("?")) { items.add(new Entry(key.substring(1), it.getValue(), 0, false)); continue; }
+                if (key.startsWith("?")) { items.add(new Entry(key.substring(1), it.getValue(), 0, false, "")); continue; }
                 PriceBook.Valuation v = c.pb() == null ? null : c.pb().sell(key, c.cfg());
                 SellPlan sp = sellPlan(c, key, it.getValue(), v);
                 double val = sp != null ? sp.shown() : v == null ? 0 : v.netPerUnit() * it.getValue();
-                total += val;
-                items.add(new Entry(nm(c, key), it.getValue(), val, st.approx.contains(Ids.norm(key))));
+                if (sp == null && v != null && !v.volumeKnown()) unsure += val; else total += val;   // comme Vendre : une vente jamais vue ne gonfle pas le total
+                items.add(new Entry(nm(c, key), it.getValue(), val, st.approx.contains(Ids.norm(key)), key));
             }
             items.sort((x, y) -> Double.compare(y.value(), x.value()));
             List<Line> tip = new ArrayList<>();
@@ -782,18 +818,27 @@ public final class Views {
             det.add(Line.h("Valeur de ce sack"));
             det.add(Line.kv("Items", Fmt.exact(items.size()), Tone.NORMAL));
             det.add(Line.kv("Valeur nette (comme Vendre)", Fmt.coinsExact(total), Tone.GOOD));
+            if (unsure > 0) det.add(Line.kv("Vente incertaine, non comptée", Fmt.coinsExact(unsure), Tone.WARN));
             det.add(Line.kv("Dernière lecture", ago(c.now(), g.ts), Tone.DIM));
             if (!g.complete()) det.add(Line.kv("Pages lues", g.pagesSeen.size() + "/" + g.pagesTotal + " : ouvre les autres", Tone.WARN));
             det.add(Line.h("Contenu complet"));
             for (Entry en : items)
-                det.add(Line.kv(en.name(), (en.approx() ? "\u2248" : "") + Fmt.exact(en.qty()) + (en.value() > 0 ? "  " + Fmt.coins(en.value()) : ""), en.value() > 0 ? Tone.NORMAL : Tone.DIM));
-            guis.add(new Card("sack", e.getKey(), title, Fmt.coins(total), items.size() + " items" + (g.complete() ? "" : " (incomplet)"),
-                    g.complete() ? Tone.GOOD : Tone.WARN, !g.complete(), total, tip, g.contents.keySet().stream().map(id -> new Part(Ids.norm(id), "", true)).toList()).withDetail(det, List.of(), 0));
+                det.add(Line.kv(en.name(), (en.approx() ? "\u2248" : "") + Fmt.exact(en.qty()) + (en.value() > 0 ? "  " + Fmt.coins(en.value()) : ""), en.value() > 0 ? Tone.NORMAL : Tone.DIM, en.id()));
+            (box ? boxes : guis).add(new Card("sack", e.getKey(), title, Fmt.coins(total), items.size() + " items" + (g.complete() ? "" : " (incomplet)"),
+                    g.complete() ? Tone.GOOD : Tone.WARN, !g.complete(), total, tip, g.contents.entrySet().stream().map(x -> new Part(Ids.norm(x.getKey()), "", true, x.getValue())).toList()).withDetail(det, List.of(), 0));
         }
         for (String nm : st.toOpen())
             todo.add(new Card("plain", nm, nm, "?", "à ouvrir", Tone.WARN, false, 0,
                     List.of(Line.of("Ce sack n'est pas (entièrement) lu : son contenu manque dans tes totaux.", Tone.WARN),
                             Line.of("Ouvre-le dans /sacks (et chaque page). Une seule fois suffit : ensuite tout se met à jour tout seul.", Tone.DIM)), List.of()));
+        for (String nm : st.storage.owned) if (!st.storage.boxes.containsKey(nm))
+            todo.add(new Card("plain", nm, nm, "?", "à ouvrir", Tone.WARN, false, 0,
+                    List.of(Line.of("Le mod n'a pas encore vu ce qu'il contient.", Tone.WARN),
+                            Line.of("Ouvre-le une fois depuis /storage. S'il change, le mod le relit à chaque ouverture.", Tone.DIM)), List.of()));
+        if (st.storage.owned.isEmpty())
+            todo.add(new Card("plain", "Storage", "Ender Chest et backpacks", "?", "à ouvrir", Tone.WARN, false, 0,
+                    List.of(Line.of("Les items qui ne vont pas dans un sack peuvent aussi être comptés dans Vendre, Crafts et À farmer.", Tone.NORMAL),
+                            Line.of("Tape /storage : le mod voit ce que tu possèdes. Ouvre ensuite chaque page et chaque backpack une fois.", Tone.DIM)), List.of()));
         for (Map.Entry<String, Long> e : st.unknown.entrySet())
             unk.add(new Card("plain", e.getKey(), e.getKey(), "?", shortQ(e.getValue()), Tone.WARN, false, 0,
                     List.of(Line.of("Quantité : " + Fmt.exact(e.getValue()), Tone.NORMAL),
@@ -803,39 +848,45 @@ public final class Views {
             apx.add(item(c, id, "\u2248" + shortQ(st.get(id)), "approx", Tone.WARN, false, 0,
                     List.of(Line.of("Quantité abrégée par Hypixel (" + Fmt.exact(st.get(id)) + ").", Tone.NORMAL),
                             Line.of("Elle s'affine quand tu ajoutes/retires des items.", Tone.DIM))));
-        String sync = st.lastGuiSync == 0 ? "jamais synchronisé : ouvre /sacks" : "lu " + ago(c.now(), st.lastGuiSync);
+        String sync = st.lastGuiSync == 0 ? ": aucune, ouvre /sacks" : ago(c.now(), st.lastGuiSync);
         List<Section> secs = new ArrayList<>();
         secs.add(Section.ofCards("Sacks lus", "Clique un sack pour voir ce qu'il contient.", false, false, guis));
-        if (!todo.isEmpty()) secs.add(Section.ofCards("Sacks à ouvrir", "Une seule fois : ensuite le mod suit tout seul.", false, false, todo));
+        if (!todo.isEmpty()) secs.add(Section.ofCards("À ouvrir", "Une fois : le mod lit ce qu'il y a dedans.", false, false, todo));
+        if (!boxes.isEmpty()) secs.add(Section.ofCards(STORAGE, "Inventaire suivi en direct. Ender Chest et backpacks : relus à chaque ouverture.", false, false, boxes));
         if (!unk.isEmpty()) secs.add(Section.ofCards("Items non reconnus", "Rien n'est caché.", false, false, unk));
         if (!apx.isEmpty()) secs.add(Section.ofCards("Quantités approximatives", "", true, true, apx));
-        return new Page("sacks", "Sacks", guis.size() + " sacks lus, " + todo.size() + " à ouvrir, " + st.items.size() + " items | " + sync,
+        return new Page("sacks", "Sacks", guis.size() + (guis.size() > 1 ? " sacks" : " sack") + (boxes.isEmpty() ? "" : ", " + boxes.size() + (boxes.size() > 1 ? " rangements" : " rangement")) + (todo.isEmpty() ? ", tout est lu" : ", " + todo.size() + " à ouvrir") + ". Dernière lecture " + sync,
                 new String[]{}, new int[]{}, secs,
                 "Aucun sack lu pour l'instant : tape /sacks, ouvre \"Sack of Sacks\" puis chaque sack.", "", 0);
     }
 
     // ------------------------------------------------------------------ COMMANDES
 
+    /** Commandes ; une ligne seule est le titre du groupe qui suit. */
     public static final String[][] COMMANDS = {
-            {"/sws", "Ouvre le menu principal"},
-            {"/sws sell", "Quoi vendre (insta-sell / sell order), rangé par sack"},
-            {"/sws craft", "Crafts et forges rentables avec ce que tu as"},
-            {"/sws farm", "Quoi farmer pour rendre un craft rentable"},
-            {"/sws prix", "Évolution du prix de tes items depuis l'obtention"},
-            {"/sws pins", "Tes items épinglés (aussi : bouton Épingler dans une fiche)"},
-            {"/sws tax [pct]", "Voir ou fixer ta taxe Bazaar"},
-            {"/sws check", "Compare le mod au menu Sell Sacks Now du jeu (écrit check.txt)"},
+            {"Ouvrir un onglet"},
+            {"/sws", "L'écran d'accueil"},
+            {"/sws sell", "Vendre : ce que valent tes items et comment les vendre"},
+            {"/sws craft", "Crafts : ce que tu peux fabriquer tout de suite, jamais à perte"},
+            {"/sws farm", "À farmer : ce qu'il te manque pour un craft rentable"},
+            {"/sws prix", "Prix : les hausses, les baisses et les courbes"},
+            {"/sws pins", "Épingles : tes items suivis et leur étape en cours"},
+            {"/sws sacks", "Sacks, ender chest et backpacks lus par le mod"},
+            {"/sws notifs", "Choisir les notifications"},
+            {"/sws hud", "Placer et agrandir les fenêtres affichées en jeu"},
+            {"Dans le chat"},
+            {"/sws price <item>", "Prix d'un item, par exemple /sws price enchanted coal"},
             {"/sws search <texte>", "Filtre les listes (vide = tout)"},
-            {"/sws notifs / hud", "Choisir les notifications / placer et agrandir les popups"},
-            {"/sws sacks", "Tes sacks en tuiles (survole pour voir le contenu)"},
-            {"/sws cmds", "Cette liste de commandes"},
-            {"/sws chat <page>", "Affiche une page dans le chat au lieu de l'interface (ex: /sws chat sell)"},
-            {"/sws price <item>", "Prix BZ / AH d'un item (ex: /sws price enchanted coal)"},
-            {"/sws dump", "Arme l'écriture des 3 prochains sacks ouverts dans un fichier (pour corriger la lecture)"},
-            {"/sws refresh", "Force la mise à jour des prix"},
-            {"/sws icons", "Active/désactive les icônes du resource pack Hypixel (sinon icônes Minecraft classiques)"},
-            {"/sws config [clé valeur]", "Voir ou changer un réglage (ex: /sws config bzTax 0.01)"},
-            {"/sws debug", "Active les messages de diagnostic"}
+            {"/sws chat <page>", "Affiche une page dans le chat, par exemple /sws chat sell"},
+            {"Réglages"},
+            {"/sws tax [pct]", "Voir ou fixer ta taxe Bazaar"},
+            {"/sws refresh", "Mettre à jour les prix maintenant"},
+            {"/sws icons", "Images du pack Hypixel ou images Minecraft classiques"},
+            {"/sws config [clé valeur]", "Voir ou changer un réglage avancé"},
+            {"Dépannage"},
+            {"/sws check", "Compare le mod au menu Sell Sacks Now du jeu (écrit check.txt)"},
+            {"/sws dump", "Enregistre les 3 prochains sacks ouverts, pour corriger la lecture"},
+            {"/sws debug", "Messages de diagnostic"}
     };
 
     static final String[][] SOURCES = {
@@ -847,14 +898,19 @@ public final class Views {
     };
 
     private static Page cmds() {
-        List<Row> rows = new ArrayList<>();
-        for (String[] c : COMMANDS) rows.add(Row.of(c[0], c[1], "", "", Tone.NORMAL, ""));
+        List<Section> secs = new ArrayList<>();
+        List<Row> rows = null;
+        for (String[] c : COMMANDS) {
+            if (c.length == 1) secs.add(new Section(c[0], "", false, false, rows = new ArrayList<>()));
+            else rows.add(Row.of(c[0], c[1], "", "", Tone.NORMAL, ""));
+        }
         // provisoire : en attendant une rubrique Credits dediee. La mention SkyCofl est une condition de leur API.
         List<Row> src = new ArrayList<>();
         for (String[] c : SOURCES) src.add(Row.of(c[0], c[1], "", "", Tone.NORMAL, ""));
-        return new Page("cmds", "Commandes", "Tout se fait aussi depuis le chat.",
+        secs.add(new Section("Sources des données", "", false, false, src));
+        return new Page("cmds", "Commandes", "Tape-les dans le chat. Clique une commande du premier groupe pour l'ouvrir ici.",
                 new String[]{"Commande", "Ce que ça fait"}, new int[]{30, 70},
-                List.of(new Section("Commandes chat", "", false, false, rows), new Section("Sources des données", "", false, false, src)), "");
+                secs, "");
     }
 
     // ------------------------------------------------------------------ CHAT

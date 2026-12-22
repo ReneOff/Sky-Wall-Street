@@ -93,7 +93,7 @@ public final class Icons {
                 {"foraging", "iron_axe"}, {"fishing", "fishing_rod"}, {"dungeon", "wither_skeleton_skull"}, {"nether", "netherrack"},
                 {"gemstone", "emerald"}, {"mushroom", "red_mushroom"}, {"slayer", "bone"}, {"jacob", "hay_block"}, {"rune", "amethyst_shard"},
                 {"flower", "poppy"}, {"fuel", "coal"}, {"dwarven", "iron_ingot"}, {"crimson", "crimson_stem"}, {"glacite", "blue_ice"},
-                {"enchant", "enchanted_book"}, {"pet", "bone"}, {"potion", "potion"}};
+                {"enchant", "enchanted_book"}, {"pet", "bone"}, {"potion", "potion"}, {"ender chest", "ender_chest"}, {"backpack", "brown_bundle"}, {"inventaire", "crafting_table"}};
         for (String[] e : m) if (t.contains(e[0])) return e[1];
         return "chest";
     }
