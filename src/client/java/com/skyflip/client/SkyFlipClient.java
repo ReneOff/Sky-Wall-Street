@@ -119,16 +119,15 @@ public final class SkyFlipClient implements ClientModInitializer {
         toasts.screen = () -> currentScreen(Minecraft.getInstance());
         toasts.goals = this::goalsView;
         toasts.register(cfg);
-        // [API Fabric] /sws et /flip enregistrees comme de vraies commandes du jeu (client uniquement, rien n'est envoye
-        // au serveur) : reconnues (pas de rouge), proposees dans la liste et autocompletees avec Tab.
+        // [API Fabric] /sws enregistree comme une vraie commande du jeu (client uniquement, rien n'est envoye
+        // au serveur) : reconnue (pas de rouge), proposee dans la liste et autocompletee avec Tab.
         net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
-            for (String root : new String[]{"sws", "flip"})
-                dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal(root)
-                        .executes(ctx -> { handleCommand(""); return 1; })
-                        .then(net.fabricmc.fabric.api.client.command.v2.ClientCommands
-                                .argument("args", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
-                                .suggests((ctx, b) -> suggest(b))
-                                .executes(ctx -> { handleCommand(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "args").trim()); return 1; })));
+            dispatcher.register(net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal("sws")
+                    .executes(ctx -> { handleCommand(""); return 1; })
+                    .then(net.fabricmc.fabric.api.client.command.v2.ClientCommands
+                            .argument("args", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                            .suggests((ctx, b) -> suggest(b))
+                            .executes(ctx -> { handleCommand(com.mojang.brigadier.arguments.StringArgumentType.getString(ctx, "args").trim()); return 1; })));
         });
         // [API MC] messages de chat [Sacks]
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
