@@ -135,7 +135,7 @@ public final class SkyFlipScreen extends Screen {
     }
 
     @Override
-    public void removed() { softBlur(false); }
+    public void removed() { softBlur(false); SharpItems.clear(); }
 
     @Override
     protected void init() {

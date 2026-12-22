@@ -58,6 +58,7 @@ final class Canvas {
     int ox, oy;
 
     void begin(GuiGraphicsExtractor g) {
+        SharpItems.frame();
         var win = Minecraft.getInstance().getWindow();
         begin(g, step(win.getWidth(), win.getHeight()));
     }
@@ -321,11 +322,11 @@ final class Canvas {
 
     void logo(int x, int y, int w, int h) { g.blit(RenderPipelines.GUI_TEXTURED, ICONS, p(x), p(y), 2f, 52f, p(w), p(h), 92, 88, 960, 148, 0xFFFFFFFF); }
 
-    /**
-     * Item centre sur (cx, cy), au plus pres de size sans l'etirer : le jeu dessine ses items a 16 x echelle pixels,
-     * on ne garde que des multiples entiers de cette taille (sinon les pixels de l'image deviennent inegaux).
-     */
+    /** Item centre sur (cx, cy), au multiple de 16 pixels le plus proche de size : chaque pixel de son image garde la meme taille. */
     boolean item(ItemIcons icons, ItemStack st, double cx, double cy, int size) {
+        int px = 16 * (int) Math.max(1, Math.round(size * f / 16));
+        if (SharpItems.draw(g, st, (int) Math.round(cx * f - px / 2.0), (int) Math.round(cy * f - px / 2.0), px)) return true;
+        // secours : dessin du jeu, a 16 x echelle pixels, en multiples entiers
         double base = 16.0 * gs, best = base / 4;
         for (double m : new double[]{0.5, 1, 2, 3, 4}) if (base * m <= size * f * 1.25) best = Math.max(best, base * m);
         g.pose().pushMatrix();
