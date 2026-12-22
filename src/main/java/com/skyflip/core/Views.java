@@ -805,7 +805,7 @@ public final class Views {
                             Line.of("Elle s'affine quand tu ajoutes/retires des items.", Tone.DIM))));
         String sync = st.lastGuiSync == 0 ? "jamais synchronisé : ouvre /sacks" : "lu " + ago(c.now(), st.lastGuiSync);
         List<Section> secs = new ArrayList<>();
-        secs.add(Section.ofCards("Sacks lus", "Survole pour l'essentiel, clique pour tout le contenu.", false, false, guis));
+        secs.add(Section.ofCards("Sacks lus", "Clique un sack pour voir ce qu'il contient.", false, false, guis));
         if (!todo.isEmpty()) secs.add(Section.ofCards("Sacks à ouvrir", "Une seule fois : ensuite le mod suit tout seul.", false, false, todo));
         if (!unk.isEmpty()) secs.add(Section.ofCards("Items non reconnus", "Rien n'est caché.", false, false, unk));
         if (!apx.isEmpty()) secs.add(Section.ofCards("Quantités approximatives", "", true, true, apx));

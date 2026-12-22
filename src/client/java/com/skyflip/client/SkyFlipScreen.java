@@ -1,110 +1,101 @@
 package com.skyflip.client;
 
-import com.skyflip.core.Fmt;
+import com.skyflip.client.Canvas.Fill;
+import com.skyflip.client.Canvas.Icon;
 import com.skyflip.core.Config;
+import com.skyflip.core.Curves;
+import com.skyflip.core.Fmt;
 import com.skyflip.core.Ui;
+import com.skyflip.core.Views;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 /**
- * Interface Sky Wall Street : fenetre sombre moderne, onglets a gauche, tuiles avec icones, popup au survol,
- * filtres de tranche de prix, pages 1/2/3.
- *
- * Tout est dessine a la main (fill / text / item) et les clics sont lus via GLFW (MouseKeys) : l'ecran ne depend donc
- * d'aucune signature de mouseClicked/keyPressed. Si GLFW est inaccessible, de simples boutons Minecraft prennent le relais.
+ * Interface Sky Wall Street, plein ecran : onglets en haut, liste a gauche, item choisi a droite, fiche complete au clic.
+ * Tout est place en points de la maquette 1920x1080 (voir Canvas). Les zones cliquables sont refaites a chaque image, en dessinant.
  */
 public final class SkyFlipScreen extends Screen {
-    // ---- palette
-    // noir profond, bleu ardoise, ivoire : l'ivoire (ACCENT) sert a ce qui est actif, les couleurs vives seulement au sens (gain, manque, perte)
-    private static final int BG = 0xF60A0B0E, PANEL = 0xFF0E1014, PANEL2 = 0xE61A1E26, TILE = 0xC814171D, TILE_HOVER = 0xF0272E3A,
-            LINE = 0xFF2B323E, ACCENT = 0xFFEDE6E3, FRAME = 0xFF4A5361, CARD_LINE = 0xFF7F8898, TEXT = 0xFFF2EEEC, DIM = 0xFF9299A5, GOOD = 0xFF86D9A8, INFO = 0xFFA9BEDA,
-            WARN = 0xFFEDB872, BAD = 0xFFE87F7F, INK = 0xFF0B0C0F;
-    private static final int SIDE_OPEN = 104, SIDE_SHUT = 31, HEAD_H = 34, TOOL_H = 22, TW = 58, TH = 54, GAP = 4;
-    private static final double[] MIN_STEPS = {0, 10_000, 100_000, 500_000, 1e6, 5e6, 10e6, 50e6, 100e6};
-    private static final double[] MAX_STEPS = {0, 100_000, 500_000, 1e6, 5e6, 10e6, 50e6, 100e6, 500e6};
-    private static final double SIDE_MS = 200;
-    /** Colonne : 1 = depliee (noms + icones), 0 = repliee (icones). Depliee a l'ouverture, se replie apres un choix d'onglet. */
-    private double sideAnim = 1, sideTarget = 1;
-    private long sideNs = 0;
-    private int laidSw = -1;
-    private String sideHoverLab = null;
-    private int sideHoverY;
-    private final Map<String, ItemStack> tabIconCache = new HashMap<>();
+    // ---- couleurs : noir profond, ardoise, ivoire ; menthe = gain ou possede, sable = manque ou attention, rouge = perte
+    private static final int TEXT = 0xFFEFE8E4, SOFT = 0xFFC2CAD6, INK = 0xFF12161D, GOOD = 0xFFB7D8C4, WARN = 0xFFE6C79C, BAD = 0xFFE79C97,
+            IVORY = 0xFFFFFAF7, SLATE = 0xFFA6B7CE, BG = 0xFF07080A, LINE = 0x1AD6DEEA;
+    static final Fill GLASS = new Fill(150, 0x5C4A5A74, 0xA30E1219, 0.45, 0x3A56637A, 0x29D6DEEA),
+            BTN = new Fill(120, 0x33A0B4D2, 0x23909FBE, 0.5, 0x12788CAA, 0x2ED6DEEA),
+            MAIN = new Fill(105, 0xFFF3EBE7, 0xFFD9D3D3, 0.45, 0xFFA9B8CC, 0),
+            SEL = new Fill(100, 0x4DF0E6E1, 0x3396ACCC, 0.55, 0x1A6E84A6, 0x57F0E6E1),
+            PIC = new Fill(140, 0x61F3EBE7, 0x509FA6B5, 0.5, 0x405A7092, 0x4DF0E6E1),
+            BOX = Fill.flat(0x570A0D12, 0x1FD6DEEA),
+            BOX_ON = new Fill(125, 0x42F3EBE7, 0x38B6BECE, 0.5, 0x2E7890B4, 0x6BF0E6E1),
+            MINT = new Fill(100, 0x33A6CDB7, 0x248FAFB6, 0.5, 0x147890B4, 0x42B0D4C0),
+            SAND = new Fill(100, 0x33E1BE8C, 0x24AAA7A0, 0.5, 0x147890B4, 0x42E6C79C),
+            DARK = new Fill(150, 0xF52E394B, 0xF5161B24, 0.5, 0xF50E1218, 0x40D6DEEA),
+            HOVER = Fill.flat(0x14FFFFFF, 0), SHINE = Fill.flat(0x40FFFFFF, 0), KNOB = Fill.flat(0xFF12161D, 0), KNOB_OFF = Fill.flat(0xFFC2CAD6, 0);
+    private static final int M = 36, TOP = 134;           // marge autour de l'ecran, haut du contenu
+    private static final Icon[] TAB_ICONS = {Icon.SELL, Icon.CRAFT, Icon.FARM, Icon.PRICE, Icon.PIN, Icon.SACK, Icon.BELL, Icon.HUD, Icon.CMDS};
 
     private final SkyFlipClient client;
     private final MouseKeys keys = new MouseKeys();
+    private final Canvas c = new Canvas();
     private String pageId;
     private Ui.Page pg;
-    private long ver = -1;
-    private String filterSig = "";
-    private boolean layoutDirty = true;
-    private int pageIdx = 0;
+    private long ver;
+    private String filterSig;
     private final Map<String, Boolean> collapsedMap = new HashMap<>();
 
-    // geometrie
-    private int wx, wy, ww, wh, cx, cy, cw, ch;
-    private int toolRows = 1;
-    private boolean dragGoal;
-    private int hudSel;        // editeur HUD : 0 rien, 1 notifications, 2 suivi A farmer
-    private int dragCX, dragCY;      // coin tire : -1 gauche/haut, +1 droite/bas ; 0 = on deplace la fenetre
-    private double fixX, fixY, dragHL; // coin oppose (fixe pendant l'etirement) et hauteur a l'echelle 1
-    private Ui.Card hoverCard, detail, hoverRow;
-    /** Onglet d'origine de la fiche ouverte (sur la page Epingles : celui de la section survolee). */
-    private String detailOrigin = "", hoverOrigin = "";
-    private String origin() { return pageId.equals("pins") ? detailOrigin : pageId; }
-    private int detailPage;
-    private int curveRange = 0, lastMx, lastMy;
-    private long priceVer;
-    private int[] chartRect = null;
-    private record Btn(int x, int y, int w, int h, String label, int color, Runnable act) {
-        boolean hit(int mx, int my) { return mx >= x && mx < x + w && my >= y && my < y + h; }
-    }
-    private final List<Btn> detailBtns = new ArrayList<>();
+    // souris et zones cliquables de l'image en cours
+    private record Hit(int x, int y, int w, int h, Runnable act) {}
+    private final List<Hit> hits = new ArrayList<>();
+    private int mx, my, clip0 = 0, clip1 = Integer.MAX_VALUE;
+    private boolean clickPending;
+    private List<Ui.Line> tooltip;
+    private String tooltipTitle = "";
+
+    // animations
+    private final Map<String, Double> anims = new HashMap<>();
+    private long frameNs = 0, transNs = 0;
+    private double frameDt = 0;
     private final long openedAt = System.nanoTime();
     /** Couleur de depart du fondu d'entree, posee par l'ecran d'accueil juste avant l'ouverture (0 = fondu noir classique). */
     static int pendingEnterColor = 0;
     private final int enterColor;
     private static final double ENTER_MS = 300;
-    private static final double[] PRICE_STEPS = {0, 100, 500, 1_000, 5_000, 10_000, 50_000, 100_000, 500_000, 1e6, 5e6, 10e6};
-    private static final int ROW_BTN = 12;
 
-    // contenu
-    private static final class Blk {
-        int kind;                    // 0 en-tete, 1 ligne de tuiles, 2 ligne de texte, 3 message
-        int h;
-        boolean keep;                // reste avec le bloc suivant
-        int si;
-        Ui.Section sec;
-        boolean collapsed;
-        List<Ui.Card> cards;
-        Ui.Row row;
-        String text;
+    // selection : onglet d'origine + identite de la carte ; fiche = vue complete de cet item
+    private String selKey = "";
+    private Ui.Card cur;
+    private String curOrg = "";
+    private boolean fiche;
+    private String priceId = "";                           // item choisi dans l'onglet Prix
+    private long priceVer = -1;
+    private Ui.Card priceCard;
+    private int curveRange = 0;
+
+    /** Defilement doux d'une zone. */
+    private static final class Scroll {
+        double pos, target;
+        int max;
+        int step(double dt, int content, int view) {
+            max = Math.max(0, content - view);
+            target = Math.max(0, Math.min(max, target));
+            pos += (target - pos) * Math.min(1, dt / 60);
+            if (Math.abs(target - pos) < 0.5) pos = target;
+            pos = Math.max(0, Math.min(max, pos));
+            return (int) Math.round(pos);
+        }
+        void reset() { pos = target = 0; }
     }
-
-    private static final class Pl {
-        Blk b;
-        int y;
-    }
-
-    private record Ctl(int x, int y, int w, int h, String label, Runnable act, boolean selected, int tab) {}
-
-    private List<List<Pl>> pages = new ArrayList<>();
-    private List<Ctl> ctls = new ArrayList<>();
-    private String lastFallbackSig = "";
-    private boolean fallbackRebuild = false;
-    private final Map<String, Integer> widthCache = new HashMap<>();
-    private Method fontWidth;
-    private boolean fontWidthTried = false;
+    private final Scroll listScroll = new Scroll(), ficheScroll = new Scroll();
+    private int viewH = 600;
 
     public SkyFlipScreen(SkyFlipClient client, String pageId) {
         super(Component.literal("Sky Wall Street"));
@@ -141,346 +132,404 @@ public final class SkyFlipScreen extends Screen {
         } catch (Throwable ignored) { }
     }
 
-    // pas d'@Override : si le nom change dans une version, ca compile quand meme
+    @Override
     public void removed() { softBlur(false); }
 
     @Override
     protected void init() {
         softBlur(true);
-        layoutDirty = true;
         keys.reset();
-        relayoutIfNeeded();
-        if (!keys.ready()) { // pas de GLFW : boutons Minecraft classiques
-            for (Ctl c : ctls) {
-                if (c.tab() == -3 || c.tab() == -8) continue;
-                final Runnable act = c.act();
-                this.addRenderableWidget(Button.builder(Component.literal(c.label()), b -> { act.run(); fallbackRebuild = true; })
-                        .bounds(c.x(), c.y(), c.w(), c.h()).build());
-            }
-            lastFallbackSig = ctlSig();
-        }
     }
 
-    private String ctlSig() {
-        StringBuilder sb = new StringBuilder();
-        for (Ctl c : ctls) sb.append(c.label()).append('@').append(c.x()).append(',').append(c.y()).append(';');
-        return sb.toString();
+    @Override
+    public boolean mouseClicked(MouseButtonEvent e, boolean twice) {
+        if (e.button() == 0) clickPending = true;
+        return super.mouseClicked(e, twice);
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double dx, double dy) {
+        (fiche ? ficheScroll : listScroll).target -= dy * 90;
+        return true;
     }
 
     private String filterSig() {
-        Config c = client.config();
-        return pageId + "|" + c.minSell + "|" + c.maxSell + "|" + c.minCraft + "|" + c.maxCraft + "|" + c.minFarm + "|" + c.maxFarm + "|" + c.hideRisky + "|" + c.minPrix + "|" + c.maxPrix + "|" + c.search + "|" + searchFocus + "|" + client.useModels();
+        Config k = client.config();
+        return pageId + "|" + k.minSell + "|" + k.maxSell + "|" + k.minCraft + "|" + k.maxCraft + "|" + k.minFarm + "|" + k.maxFarm + "|" + k.hideRisky + "|" + k.minPrix + "|" + k.maxPrix + "|" + k.search;
     }
 
-    // ---------------------------------------------------------------- texte
-
-    private int tw(String s) {
-        if (s == null || s.isEmpty()) return 0;
-        Integer c = widthCache.get(s);
-        if (c != null) return c;
-        int w = s.length() * 6;
-        try {
-            if (!fontWidthTried) {
-                fontWidthTried = true;
-                for (Method m : this.font.getClass().getMethods())
-                    if (m.getName().equals("width") && m.getParameterCount() == 1 && m.getParameterTypes()[0] == String.class) { fontWidth = m; break; }
-            }
-            if (fontWidth != null) w = (Integer) fontWidth.invoke(this.font, s);
-        } catch (Throwable ignored) { fontWidth = null; }
-        if (widthCache.size() > 4000) widthCache.clear();
-        widthCache.put(s, w);
-        return w;
+    private void refresh() {
+        String fs = filterSig();
+        if (client.version() == ver && fs.equals(filterSig)) return;
+        ver = client.version();
+        filterSig = fs;
+        pg = client.filteredPage(pageId);
     }
 
-    private String fit(String s, int px) {
-        if (s == null) return "";
-        if (tw(s) <= px) return s;
-        int n = s.length();
-        while (n > 1 && tw(s.substring(0, n) + "..") > px) n--;
-        return s.substring(0, Math.max(0, n)) + "..";
+    private void switchTo(String id) {
+        fiche = false;
+        if (id.equals(pageId)) return;
+        if (id.equals("hud")) backPage = pageId;
+        commitNum();
+        pageId = id;
+        ver = -1;
+        refresh();
+        listScroll.reset();
+        selKey = "";
+        cur = null;
+        searchFocus = false;
+        transNs = System.nanoTime();
     }
 
-    private List<String> wrap(String s, int px) {
-        List<String> out = new ArrayList<>();
-        if (s == null || s.isEmpty()) return out;
-        StringBuilder line = new StringBuilder();
-        for (String word : s.split("(?<!\\d) | (?!\\d)")) {
-            String t = line.length() == 0 ? word : line + " " + word;
-            if (tw(t) > px && line.length() > 0) { out.add(line.toString()); line = new StringBuilder(word); }
-            else line = new StringBuilder(t);
-        }
-        if (line.length() > 0) out.add(line.toString());
-        return out;
-    }
-
-    private void text(GuiGraphicsExtractor g, String s, int x, int y, int color) {
-        g.text(this.font, s, x, y, color, false);
-    }
-
-    private void textC(GuiGraphicsExtractor g, String s, int cxm, int y, int color) {
-        text(g, s, cxm - tw(s) / 2, y, color);
-    }
+    // ---------------------------------------------------------------- petits outils
 
     private static int tone(Ui.Tone t) {
         return switch (t) {
             case GOOD -> GOOD;
-            case INFO -> INFO;
             case WARN -> WARN;
             case BAD -> BAD;
-            case DIM -> DIM;
+            case DIM -> SOFT;
             default -> TEXT;
         };
     }
 
-    private void rect(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
-        g.fill(x, y, x + w, y + h, color);
+    private boolean over(int x, int y, int w, int h) { return mx >= x && mx < x + w && my >= Math.max(y, clip0) && my < Math.min(y + h, clip1); }
+
+    /** Zone cliquable ; vrai si la souris est dessus. */
+    private boolean zone(int x, int y, int w, int h, Runnable act) {
+        int y0 = Math.max(y, clip0), y1 = Math.min(y + h, clip1);
+        if (y1 > y0) hits.add(new Hit(x, y0, w, y1 - y0, act));
+        return over(x, y, w, h);
     }
 
-    private void frame(GuiGraphicsExtractor g, int x, int y, int w, int h, int border, int bg) {
-        roundFrameR(g, x, y, w, h, Math.min(R_BOX, Math.min(w, h) / 2), border, bg);
+    /** Valeur animee 0..1 (130 ms) attachee a une cle. */
+    private double anim(String key, boolean on) {
+        double v = anims.getOrDefault(key, 0.0), step = frameDt / 130.0;
+        v = on ? Math.min(1, v + step) : Math.max(0, v - step);
+        if (v == 0) anims.remove(key); else anims.put(key, v);
+        return v * v * (3 - 2 * v);
     }
 
-    // ---------------------------------------------------------------- mise en page
-
-    private boolean isCollapsed(int si) {
-        Ui.Section s = pg.sections().get(si);
-        Boolean b = collapsedMap.get(pageId + "#" + s.title());
-        return b != null ? b : s.startCollapsed();
+    /** Le seul bouton du mod : pilule de verre, ou degrade ivoire vers ardoise s'il est principal ou actif. */
+    private void button(String key, int x, int y, int w, int h, boolean on, Runnable act) {
+        boolean hov = zone(x, y, w, h, act);
+        double a = anim("on" + key, on), hv = anim("hv" + key, hov);
+        if (a < 1) c.box(x, y, w, h, h / 2, BTN, 1 - a);
+        c.box(x, y, w, h, h / 2, MAIN, a);
+        c.box(x, y, w, h, h / 2, on ? SHINE : HOVER, hv);
     }
 
-    private void toggle(int si) {
-        Ui.Section s = pg.sections().get(si);
-        collapsedMap.put(pageId + "#" + s.title(), !isCollapsed(si));
-        layoutDirty = true;
+    private void button(String key, String label, int x, int y, int w, int h, boolean on, Runnable act) {
+        button(key, x, y, w, h, on, act);
+        c.textC(label, x + w / 2.0, y + h / 2.0, 18, on, on ? INK : TEXT);
     }
 
-    private void switchTo(String id) {
-        if (id.equals(pageId)) return;
-        if (id.equals("hud") && !pageId.equals("hud")) backPage = pageId;
-        pageId = id;
-        pageIdx = 0;
-        pg = client.filteredPage(id);
-        ver = client.version();
-        filterSig = filterSig();
-        layoutDirty = true;
+    private int bw(String label) { return c.tw(label, 18, false) + 52; }
+
+    /** Image de l'item, ou un carre de la couleur de sa rarete s'il n'en a pas. */
+    private void icon(String kind, String id, double cx, double cy, int size) {
+        if (c.item(client.icons(), stackFor(kind, id), cx, cy, size)) return;
+        int col = client.rarityArgb(id);
+        size = size * 3 / 4;
+        c.box((int) cx - size / 2, (int) cy - size / 2, size, size, size / 4, Fill.flat(Canvas.mix(col != 0 ? col : 0xFF4A5670, 0xFF4A5670, 0.55), 0x40FFFFFF));
     }
 
-    private void relayoutIfNeeded() {
-        long v = client.version();
-        String fs = filterSig();
-        if (v != ver || !fs.equals(filterSig)) {
-            ver = v;
-            filterSig = fs;
-            pg = client.filteredPage(pageId);
-            layoutDirty = true;
+    private static final java.util.Set<String> GENERIC = java.util.Set.of("paper", "player_head", "enchanted_book", "potion",
+            "splash_potion", "filled_map", "barrier", "air", "written_book", "name_tag", "firework_star");
+
+    private ItemStack stackFor(String kind, String id) {
+        if (kind.equals("sack")) {
+            String sid = client.sackItem(id);
+            ItemStack bag = sid == null ? null : client.skullTexture(sid) != null || client.useModels() ? stackFor("item", sid) : null;
+            return bag != null ? bag : client.icons().ofBase(com.skyflip.core.Icons.sack(id));
         }
-        int sw = sideW();
-        int nw = winW(), nh = winH();
-        if (!layoutDirty && ww == nw && wh == nh && laidSw == sw) { buildControls(); return; }
-        layoutDirty = false;
-        laidSw = sw;
-        ww = nw; wh = nh; wx = (this.width - ww) / 2; wy = (this.height - wh) / 2;
-        cx = wx + sw + 6;
-        cw = ww - sw - 12;
-        toolRows = computeToolRows();
-        cy = wy + HEAD_H + 4 + toolRows * 22 + 2;
-        ch = wh - (cy - wy) - BOT_H - 6 - (pageId.equals("alerts") ? 11 : 0);   // barre du bas : vue grille/liste + pages
-        buildBlocks();
-        if (pageIdx >= pages.size()) pageIdx = Math.max(0, pages.size() - 1);
-        buildControls();
+        ItemStack real = client.harvested(id);
+        if (real != null) return real;
+        String tex = client.skullTexture(id);
+        if (tex != null) {
+            ItemStack head = client.icons().head(tex);
+            if (head != null) return head;
+        }
+        com.skyflip.core.Icons.Spec sp = client.iconSpec(id);
+        if (!client.useModels() && GENERIC.contains(sp.base())) return null; // evite les "pages blanches"
+        if (client.useModels() && "paper".equals(sp.base()) && sp.model().isEmpty()) return null;   // pas de modele connu
+        return client.icons().stack(sp, client.useModels());
     }
 
-    /** Fenetre centree : 63 % x 76 % de l'ecran (taille d'une fenetre d'appli), jamais moins de 420 x 260 pour rester lisible. */
-    private int winW() { return Math.max(Math.min(this.width - 12, 420), (int) Math.round(this.width * 0.63)); }
-    private int winH() { return Math.max(Math.min(this.height - 12, 260), (int) Math.round(this.height * 0.76)); }
-
-    /** Largeur actuelle de la colonne (animee, adoucie aux deux bouts). */
-    private int sideW() {
-        double e = sideAnim * sideAnim * (3 - 2 * sideAnim);
-        return (int) Math.round(SIDE_SHUT + (SIDE_OPEN - SIDE_SHUT) * e);
+    /** Lignes "libelle / valeur" (style KV) d'une liste : {libelle, valeur, ton}. */
+    private static List<String[]> kvs(List<Ui.Line> lines) {
+        List<String[]> out = new ArrayList<>();
+        for (Ui.Line l : lines) if ("KV".equals(l.style())) { int t = l.text().indexOf('\t'); if (t > 0) out.add(new String[]{l.text().substring(0, t), l.text().substring(t + 1), l.tone().name()}); }
+        return out;
     }
 
-    private void stepSide() {
-        long now = System.nanoTime();
-        double dt = sideNs == 0 ? 0 : (now - sideNs) / 1e6;
-        sideNs = now;
-        double step = dt / SIDE_MS;
-        sideAnim = sideTarget > sideAnim ? Math.min(sideTarget, sideAnim + step) : Math.max(sideTarget, sideAnim - step);
+    /** Valeur d'une ligne, "" si absente. */
+    private static String val(List<Ui.Line> lines, String label) {
+        for (String[] e : kvs(lines)) if (e[0].equals(label)) return e[1];
+        return "";
     }
 
-    /** Crafts : 2 colonnes de cartes larges ; A farmer : 3 colonnes de cartes hautes ; autres pages : grille habituelle (0). */
-    /** Vendre, Crafts et A farmer : liste a gauche, panneau de l'item choisi a droite. */
-    private boolean md() { return pageId.equals("craft") || pageId.equals("farm") || pageId.equals("sell") && !client.config().sellGrid; }
-    /** Largeur de la colonne des items (toute la zone hors maitre/detail). */
-    private int listW() { return md() ? Math.max(140, (int) Math.round(cw * 0.42)) : cw; }
+    /** "145 106 840 coins (+8%)" -> "145 106 840". */
+    private static String number(String s) { return s.replaceAll(" \\(.*", "").replace(" coins", ""); }
 
-    private int cardCols() {
-        if (md()) return 1;
-        return client.config().listView && !pageId.equals("sell") ? (cw >= 360 ? 2 : 1) : 0;
+    private static long digits(String s) {
+        String d = s == null ? "" : s.replaceAll("[^0-9]", "");
+        try { return d.isEmpty() ? 0 : Long.parseLong(d); } catch (NumberFormatException e) { return 0; }
     }
-    private int cardH() { return md() ? 28 : 24; }
 
-    private void buildBlocks() {
-        List<Blk> bl = new ArrayList<>();
-        int cols = Math.max(1, (cw + GAP) / (TW + GAP));
-        List<Ui.Section> secs = pg.sections();
-        for (int si = 0; si < secs.size(); si++) {
-            Ui.Section sec = secs.get(si);
-            if (sec.size() == 0) continue;
-            boolean collapsed = sec.collapsible() && isCollapsed(si);
-            Blk h = new Blk();
-            h.kind = 0; h.si = si; h.sec = sec; h.collapsed = collapsed; h.keep = !collapsed;
-            boolean sub = !collapsed && sec.subtitle() != null && !sec.subtitle().isEmpty();
-            h.h = 15 + (sub ? 10 : 0) + 3;
-            bl.add(h);
-            if (collapsed) continue;
-            if (!sec.cards().isEmpty() && cardCols() > 0) {
-                List<Ui.Card> row = new ArrayList<>();
-                for (Ui.Card k : sec.cards()) {
-                    row.add(k);
-                    if (row.size() == cardCols()) { bl.add(tileRow(row)); row = new ArrayList<>(); }
-                }
-                if (!row.isEmpty()) bl.add(tileRow(row));
-            } else if (!sec.cards().isEmpty()) {
-                int used = 0;
-                List<Ui.Card> row = new ArrayList<>();
-                for (Ui.Card k : sec.cards()) {
-                    int span = isWide(k) ? Math.min(2, cols) : 1;
-                    if (used + span > cols) { bl.add(tileRow(row)); row = new ArrayList<>(); used = 0; }
-                    row.add(k);
-                    used += span;
-                }
-                if (!row.isEmpty()) bl.add(tileRow(row));
-            }
-            boolean multi = multiCol();
-            if (multi && !sec.rows().isEmpty()) {
-                Blk hd = new Blk();
-                hd.kind = 4; hd.h = 13; hd.keep = true;
-                bl.add(hd);
-            }
-            int w0 = pg.widths().length > 0 ? pg.widths()[0] : 30;
-            int colA = cw * w0 / 100;
-            for (Ui.Row r : sec.rows()) {
-                Blk b = new Blk();
-                b.kind = 2; b.row = r; b.sec = sec;
-                if (multi) {
-                    int lines = 1;
-                    String[] vals = {r.a(), r.b(), r.c(), r.d()};
-                    for (int c = 0; c < 4; c++) lines = Math.max(lines, wrap(vals[c] == null ? "" : vals[c], colW(c) - 8).size());
-                    b.h = lines * 10 + 6;
-                } else {
-                    int lines = Math.max(1, wrap(r.b(), cw - colA - 12).size());
-                    b.h = lines * 10 + 5;
-                }
-                bl.add(b);
+    private static String about(String time) { return time.replace("~", "environ "); }
+
+    /** Montant trop large : sans pourcentage, puis sans "coins", puis abrege. Jamais de chiffres coupes. */
+    private String fitCoins(String s, int px, int size, boolean med) {
+        if (c.tw(s, size, med) > px) s = s.replaceAll(" \\(.*", "");
+        if (c.tw(s, size, med) > px) s = s.replace(" coins", "");
+        if (c.tw(s, size, med) > px && s.matches("[+-]?[\\d ]+")) s = (s.startsWith("-") ? "-" : s.startsWith("+") ? "+" : "") + Fmt.coins(digits(s));
+        return c.fit(s, px, size, med);
+    }
+
+    private void changed() { client.configChanged(); }
+
+    // ---------------------------------------------------------------- selection
+
+    /** Identite d'une carte : deux recettes du meme item sont deux cartes distinctes. */
+    private static String key(String org, Ui.Card k) {
+        java.util.Set<String> ing = new java.util.LinkedHashSet<>();
+        for (Ui.Part p : k.schema()) ing.add(p.id());
+        return org + "|" + k.kind() + "|" + k.id() + "|" + String.join(",", ing);
+    }
+
+    /** Onglet d'origine d'une section (sur la page Epingles : celui dont elle porte le nom). */
+    private String origin(Ui.Section s) {
+        if (!pageId.equals("pins")) return pageId;
+        for (String[] pp : Views.PIN_PAGES) if (pp[1].equals(s.title())) return pp[0];
+        return pageId;
+    }
+
+    /** Suit l'item choisi quand les donnees changent ; sinon le premier de la page. */
+    private void findCurrent() {
+        if (pageId.equals("alerts")) {
+            curOrg = "alerts";
+            if (priceId.isEmpty()) { cur = null; return; }
+            if (priceCard == null || priceVer != client.version() || !priceCard.id().equals(priceId)) { priceCard = client.priceCard(priceId); priceVer = client.version(); }
+            cur = priceCard;
+            return;
+        }
+        Ui.Card near = null, first = null;
+        String nearO = "", firstO = "";
+        for (Ui.Section s : pg.sections()) {
+            String o = origin(s);
+            for (Ui.Card k : s.cards()) {
+                if (first == null) { first = k; firstO = o; }
+                if (key(o, k).equals(selKey)) { cur = k; curOrg = o; return; }
+                if (near == null && selKey.startsWith(o + "|" + k.kind() + "|" + k.id() + "|")) { near = k; nearO = o; }
             }
         }
-        if (bl.isEmpty()) {
-            Blk m = new Blk();
-            m.kind = 3; m.text = pg.empty() == null ? "" : pg.empty();
-            m.h = ch;
-            bl.add(m);
-        }
-        // pagination : un en-tete ne reste jamais seul en bas de page
-        pages = new ArrayList<>();
-        List<Pl> cur = new ArrayList<>();
+        if (near != null) { cur = near; curOrg = nearO; }
+        else if (!fiche) { cur = first; curOrg = firstO; }
+    }
+
+    private void select(String org, Ui.Card k) {
+        selKey = key(org, k);
+        if (k.kind().equals("price")) client.loadHistory(k.id());
+    }
+
+    /** Ouvre l'onglet Crafts sur cet item. */
+    private void goCraft(Ui.Card k) {
+        switchTo("craft");
+        selKey = key("craft", k);
         int y = 0;
-        for (int i = 0; i < bl.size(); i++) {
-            Blk b = bl.get(i);
-            int need = b.h + (b.keep && i + 1 < bl.size() ? bl.get(i + 1).h : 0);
-            if (y + need > ch && y > 0) { pages.add(cur); cur = new ArrayList<>(); y = 0; }
-            Pl p = new Pl();
-            p.b = b; p.y = y;
-            cur.add(p);
-            y += b.h;
+        for (It it : items(900)) { if (it.card == null || !it.card.id().equals(k.id())) { y += it.h; continue; } listScroll.target = Math.max(0, y - 150); break; }
+    }
+
+    // ---------------------------------------------------------------- image
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        client.toasts.fontObj = this.font;
+        long now = System.nanoTime();
+        frameDt = frameNs == 0 ? 0 : Math.min(100, (now - frameNs) / 1e6);
+        frameNs = now;
+        refresh();
+        hits.clear();
+        tooltip = null;
+        c.begin(g, this.font);
+        mx = c.fromGui(mouseX);
+        my = c.fromGui(mouseY);
+        if (pageId.equals("hud")) drawHudEditor(g, mouseX, mouseY);
+        else {
+            c.fond();
+            drawNav();
+            findCurrent();
+            if (fiche && cur == null) fiche = false;
+            // changement d'onglet ou de vue : glisse de 14 points vers le haut
+            double q = transNs == 0 ? 1 : Math.min(1, (now - transNs) / 1e6 / 200.0), e = 1 - (1 - q) * (1 - q) * (1 - q);
+            g.pose().pushMatrix();
+            g.pose().translate(0, (float) Math.round(14 * (1 - e)));
+            if (fiche) drawFiche(); else drawPage();
+            g.pose().popMatrix();
+            drawTooltip();
         }
-        if (!cur.isEmpty()) pages.add(cur);
+        type();
+        int a = keys.arrow();
+        if (a != 0) (fiche ? ficheScroll : listScroll).target += a * (viewH - 80);
+        boolean click = clickPending;
+        clickPending = false;
+        if (click) onClick();
+        c.end();
+        fadeIn(g);
     }
 
-    private boolean multiCol() { return pg.widths().length >= 4 && pg.headers().length >= 4; }
-
-    private int colW(int c) {
-        int[] w = pg.widths();
-        int sum = 0; for (int i = 0; i < 4; i++) sum += w[i];
-        return Math.max(20, (cw - ROW_BTN - 4) * w[c] / Math.max(1, sum));
+    private void onClick() {
+        commitSec();                 // clic ailleurs = on valide la saisie en cours
+        commitNum();
+        searchFocus = false;
+        for (int i = hits.size() - 1; i >= 0; i--) {
+            Hit h = hits.get(i);
+            if (mx >= h.x() && mx < h.x() + h.w() && my >= h.y() && my < h.y() + h.h()) { h.act().run(); return; }
+        }
     }
 
-    private int colX(int c) { int x = cx; for (int i = 0; i < c; i++) x += colW(i); return x; }
-
-    private static boolean isWide(Ui.Card k) { return !k.parts().isEmpty(); }
-
-    private Blk tileRow(List<Ui.Card> cards) {
-        Blk b = new Blk();
-        b.kind = 1; b.cards = cards; b.h = (cardCols() > 0 ? cardH() : TH) + GAP;
-        return b;
+    /**
+     * Fondu d'entree : depuis le noir, ou depuis la couleur exacte du logo plein ecran quand on vient de l'accueil
+     * (elle glisse vers le fond du mod puis se dissout, sans coupure).
+     */
+    private void fadeIn(GuiGraphicsExtractor g) {
+        double q = (System.nanoTime() - openedAt) / 1e6 / (enterColor != 0 ? ENTER_MS : 380);
+        if (q >= 1) return;
+        g.nextStratum();
+        double t = Math.min(1, q * 1.6), a = enterColor != 0 ? 1 - q * q * (3 - 2 * q) : (1 - q) * (1 - q);
+        int col = enterColor != 0 ? Canvas.mix(enterColor, BG, t * t * (3 - 2 * t)) : 0;
+        g.fill(0, 0, this.width, this.height, (int) Math.round(255 * a) << 24 | col & 0xFFFFFF);
     }
 
-    // ---------------------------------------------------------------- controles (onglets, filtres, pages)
+    // ---------------------------------------------------------------- navigation
+
+    private void drawNav() {
+        int w = c.w - 2 * M;
+        c.box(M, M, w, 74, 37, GLASS);
+        c.logo(M + 26, M + 15, 46, 44);
+        int need = 0;
+        for (String[] t : Ui.TABS) need += c.tw(t[1], 18, false) + 74;
+        boolean names = need < w - 250;                      // ecran etroit : seul l'onglet ouvert garde son nom
+        if (names || w > 900) c.text("Sky Wall Street", M + 84, M + 37, 20, true, TEXT);
+        int x = M + w - 10;
+        for (int i = Ui.TABS.length - 1; i >= 0; i--) {
+            String id = Ui.TABS[i][0], lab = Ui.TABS[i][1];
+            boolean on = id.equals(pageId), txt = names || on;
+            int tw = (txt ? c.tw(lab, 18, on) + 10 : 0) + 24 + 36;
+            x -= tw;
+            boolean hov = zone(x, M + 10, tw, 54, () -> switchTo(id));
+            double a = anim("tab" + id, on);
+            c.box(x, M + 10, tw, 54, 27, MAIN, a);
+            c.box(x, M + 10, tw, 54, 27, HOVER, anim("tabh" + id, hov && !on));
+            int col = Canvas.mix(hov ? TEXT : SOFT, INK, a);
+            c.icon(TAB_ICONS[i], x + 18, M + 25, 24, col);
+            if (txt) c.text(lab, x + 52, M + 37, 18, on, col);
+            else if (hov) tip(lab, List.of());
+            x -= 4;
+        }
+    }
+
+    // ---------------------------------------------------------------- page : titre, filtres, liste, panneau
+
+    private int panelW() { return Math.min(640, (int) (c.w * 0.36)); }
+
+    private void drawPage() {
+        int lw = c.w - 2 * M - 24 - panelW(), right = M + lw - 6;
+        c.text(pg.title(), M + 6, 181, 72, true, TEXT);
+        // fraicheur des prix
+        long age = client.pricesAgeSec();
+        String upd = age < 0 ? "Chargement des prix..." : "Prix mis à jour il y a " + age + " s";
+        int ux = right - c.tw(upd, 16, false);
+        c.text(upd, ux, 239, 16, false, TEXT);
+        c.box(ux - 18, 235, 9, 9, 5, Fill.flat(age >= 0 && age < 90 ? GOOD : WARN, 0));
+        // vue liste ou grille
+        Config cfg = client.config();
+        boolean sell = pageId.equals("sell"), toggle = sell || pageId.equals("pins") || pageId.equals("sacks");
+        if (toggle && pg.rowCount() > 0) {
+            boolean grid = grid();
+            c.box(right - 100, 160, 100, 44, 22, BTN);
+            for (int i = 0; i < 2; i++) {
+                boolean g = i == 1;
+                int bx = right - 98 + i * 48;
+                boolean hov = zone(bx, 162, 48, 40, () -> { if (sell) cfg.sellGrid = g; else cfg.listView = !g; listScroll.reset(); changed(); });
+                double a = anim("view" + i, g == grid);
+                c.box(bx, 162, 48, 40, 20, MAIN, a);
+                c.icon(g ? Icon.GRID : Icon.LIST, bx + 13, 171, 22, Canvas.mix(hov ? TEXT : SOFT, INK, a));
+                if (hov) tip(g ? "Vue grille" : "Vue liste", List.of());
+            }
+        }
+        String hid = pg.hidden() > 0 ? pg.hidden() + (pg.hidden() > 1 ? " cachés" : " caché") + " par tes filtres" : "";
+        int subR = ux - 40;
+        c.text(c.fit(pg.summary(), subR - M - 6 - c.tw(hid, 18, false) - 20, 18, false), M + 6, 239, 18, false, SOFT);
+        c.textR(hid, subR, 239, 18, false, WARN);
+        int y = 266;
+        if (!pg.filterKey().isEmpty()) { drawFilters(M + 6, y, lw - 12); y += 82; } else y += 4;
+        int h = c.h - M - y;
+        c.box(M, y, lw, h, 26, GLASS);
+        if (pageId.equals("notifs")) drawNotifs(M + 10, y + 10, lw - 20); else drawList(M + 10, y + 10, lw - 20, h - 20);
+        int px = M + lw + 24, pw = panelW();
+        c.box(px, TOP, pw, c.h - M - TOP, 26, GLASS);
+        if (pageId.equals("notifs")) notifPanel(px, TOP, pw, c.h - M - TOP);
+        else if (pageId.equals("cmds")) helpPanel(px, TOP, pw);
+        else drawPanel(px, TOP, pw, c.h - M - TOP);
+    }
+
+    private boolean grid() { return pageId.equals("sell") ? client.config().sellGrid : (pageId.equals("pins") || pageId.equals("sacks")) && !client.config().listView; }
+
+    // ---- filtres
+
+    private boolean searchFocus, secFocus;
+    /** Champ min (0) / max (1) en cours d'edition, -1 aucun ; numBuf = texte tape. */
+    private int numFocus = -1;
+    private String numBuf = "", secBuf = "";
+
+    private static String cursor() { return (System.currentTimeMillis() / 500) % 2 == 0 ? "|" : " "; }
+
+    private void drawFilters(int x, int y, int w) {
+        Config cfg = client.config();
+        String k = pg.filterKey(), word = k.equals("sell") ? "Valeur" : k.equals("alerts") ? "Prix" : "Gain";
+        double[] r = Ui.range(cfg, k);
+        int right = x + w;
+        for (int i = 0; i < 2; i++) {
+            final int fi = i;
+            boolean edit = numFocus == i, on = r[i] > 0 && !edit;
+            String lab = word + (i == 0 ? " min" : " max"), v = edit ? numBuf + cursor() : on ? shortCoins(r[i]) : "";
+            int lw = c.tw(lab, 18, false), bw = lw + 52 + (edit ? c.tw("999,99 M", 18, true) + 12 : on ? c.tw(v, 18, true) + 12 : 0);
+            button("num" + i, x, y, bw, 50, on, () -> { numFocus = fi; numBuf = editable(Ui.range(cfg, k)[fi]); keys.typed(); });
+            if (edit) c.box(x, y, bw, 50, 25, Fill.flat(0, 0xB0F0E6E1));
+            c.text(lab, x + 26, y + 25, 18, false, on ? INK : edit ? SOFT : TEXT);
+            c.text(v, x + 38 + lw, y + 25, 18, true, on ? INK : IVORY);
+            if (over(x, y, bw, 50) && !edit) tip(lab, List.of(Ui.Line.of("Clique et tape un montant : 5k, 1,2m, 2,5b. Vide = pas de limite.", Ui.Tone.DIM)));
+            x += bw + 12;
+        }
+        String sus = "Cacher les suspects";
+        button("risky", sus, x, y, bw(sus), 50, cfg.hideRisky, () -> { cfg.hideRisky = !cfg.hideRisky; changed(); });
+        if (over(x, y, bw(sus), 50)) tip(sus, List.of(Ui.Line.of("Prix qui ressemblent à une manipulation du marché.", Ui.Tone.DIM)));
+        x += bw(sus) + 12;
+        int sw = right - x;
+        button("search", x, y, sw, 50, false, () -> { searchFocus = true; keys.typed(); });
+        if (searchFocus) c.box(x, y, sw, 50, 25, Fill.flat(0, 0xB0F0E6E1));
+        c.icon(Icon.SEARCH, x + 26, y + 13, 24, SOFT);
+        boolean empty = cfg.search.isEmpty() && !searchFocus;
+        c.text(empty ? c.fit("Rechercher un item", sw - 80, 18, false) : cfg.search + (searchFocus ? cursor() : ""), x + 62, y + 25, 18, !empty, empty ? SOFT : TEXT);
+        if (!cfg.search.isEmpty()) {
+            int cx = right - 44;
+            boolean hov = zone(cx, y + 7, 36, 36, () -> { cfg.search = ""; changed(); });
+            c.icon(Icon.X, cx + 8, y + 15, 20, hov ? IVORY : SOFT);
+        }
+    }
 
     private static String shortCoins(double v) {
-        if (v >= 1e9) return trim(v / 1e9) + "B";
-        if (v >= 1e6) return trim(v / 1e6) + "M";
-        if (v >= 1e3) return trim(v / 1e3) + "k";
+        String[] suf = {"B", "M", "k"};
+        double[] mul = {1e9, 1e6, 1e3};
+        for (int j = 0; j < 3; j++) if (v >= mul[j]) return trim(v / mul[j]) + suf[j];
         return trim(v);
     }
 
     private static String trim(double v) {
-        String s = String.format(Locale.ROOT, "%.1f", v);
-        return s.endsWith(".0") ? s.substring(0, s.length() - 2) : s;
-    }
-
-    private static double next(double[] steps, double cur) {
-        int idx = 0;
-        for (int i = 0; i < steps.length; i++) if (Math.abs(steps[i] - cur) < 1e-6) idx = i;
-        return steps[(idx + 1) % steps.length];
-    }
-
-    private static final int BOT_H = 22;      // barre du bas
-    // ---- 1.9.3 : finitions (profondeur, degrades, animations)
-    private static final int GLOW = 0x6F86A8;                 // bleu ardoise des halos (sans alpha)
-    private static final int GRP = 11;                        // hauteur d'un titre de groupe dans la colonne
-    private static final String[][] GROUPS = {{"0", "MARCHÉ"}, {"4", "SUIVI"}, {"7", "RÉGLAGES"}};
-    private final Map<String, Double> hoverAnim = new HashMap<>();
-    private long frameNs = 0;
-    private double frameDt = 0;                               // ms depuis l'image precedente
-    private double selY = -1;                                 // position animee du surlignage de l'onglet actif
-    private long transNs = 0;                                 // debut de la transition de contenu (changement d'onglet / de page)
-    private String transKey = "";
-    private long dropNs = 0;                                  // ouverture de la liste deroulante
-    private int lastDrop = -1;
-    private final List<int[]> groupLabels = new ArrayList<>(); // {indexGroupe, y}
-    private static String version = null;
-
-    private static final int R_BOX = 6, R_WIN = 10;   // rayons des coins (tuiles/boutons, fenetre)
-    /** Liste deroulante ouverte : 0 min, 1 max, 2 suspects ; -1 aucune. */
-    private int openDrop = -1;
-    private final int[][] dropBtn = new int[3][];
-
-    /** Libelles des boutons de filtre de la page courante (vide si la page n'a pas de filtre). */
-    private List<String> filterLabels() {
-        List<String> l = new ArrayList<>();
-        String key = pg.filterKey();
-        if (key.isEmpty()) return l;
-        Config cfg = client.config();
-        String word = key.equals("sell") ? "Valeur" : key.equals("alerts") ? "Prix" : "Gain";
-        double[] r = Ui.range(cfg, key);
-        l.add(numText(0, word, r[0]));
-        l.add(numText(1, word, r[1]));
-        l.add("Cacher suspects");
-        l.add(searchLabel());
-        return l;
-    }
-
-    private boolean searchFocus;
-    /** Champ de saisie min (0) / max (1) en cours d'edition, -1 aucun ; numBuf = texte tape. */
-    private int numFocus = -1;
-    private String numBuf = "";
-
-    /** Texte d'un champ min/max : "Valeur min  5M", en edition "Valeur min  5m_". 0 = pas de borne. */
-    private String numText(int i, String word, double v) {
-        String head = word + (i == 0 ? " min  " : " max  ");
-        if (numFocus == i) return head + numBuf + ((System.currentTimeMillis() / 500) % 2 == 0 ? "_" : " ");
-        return head + (v > 0 ? shortCoins(v) : i == 0 ? "tous" : "aucun");
+        double q = Math.round(v * 1000) / 1000.0;
+        return q == Math.rint(q) ? Long.toString((long) q) : Double.toString(q);
     }
 
     /** "5k", "1,2m", "2.5b", "150000", "1 000 000" -> pieces ; vide -> 0 (pas de borne) ; illisible -> -1. */
@@ -495,563 +544,697 @@ public final class SkyFlipScreen extends Screen {
         catch (NumberFormatException e) { return -1; }
     }
 
-    /** Frappe dans le champ min/max : chiffres, point/virgule, k m b ; Entree ou clic ailleurs valide. */
-    private void typeNum() {
-        if (numFocus < 0) return;
+    /** Texte modifiable d'une valeur : 5000000 -> "5m", 0 -> "". */
+    private static String editable(double v) { return v <= 0 ? "" : shortCoins(v).toLowerCase(Locale.ROOT); }
+
+    /** Frappe au clavier dans le champ actif : recherche, min / max ou duree des popups. Entree valide. */
+    private void type() {
+        if (!searchFocus && numFocus < 0 && !secFocus) return;
         String add = keys.typed();
         int e = keys.edit();
-        if (e == 1 && !numBuf.isEmpty()) numBuf = numBuf.substring(0, numBuf.length() - 1);
-        for (char ch : add.toCharArray()) if ((Character.isDigit(ch) || ch == '.' || ch == ',' || ch == 'k' || ch == 'm' || ch == 'b') && numBuf.length() < 12) numBuf += ch;
-        if (e == 2) commitNum();
+        if (searchFocus) {
+            Config cfg = client.config();
+            String q = cfg.search;
+            if (e == 1 && !q.isEmpty()) q = q.substring(0, q.length() - 1);
+            q += add;
+            if (q.length() > 30) q = q.substring(0, 30);
+            if (!q.equals(cfg.search)) { cfg.search = q; listScroll.reset(); changed(); }
+            if (e == 2) searchFocus = false;
+        } else if (numFocus >= 0) {
+            if (e == 1 && !numBuf.isEmpty()) numBuf = numBuf.substring(0, numBuf.length() - 1);
+            for (char ch : add.toCharArray()) if ((Character.isDigit(ch) || ".,kmb".indexOf(ch) >= 0) && numBuf.length() < 12) numBuf += ch;
+            if (e == 2) commitNum();
+        } else {
+            if (e == 1 && !secBuf.isEmpty()) secBuf = secBuf.substring(0, secBuf.length() - 1);
+            for (char ch : add.replace('.', ',').toCharArray()) if (secBuf.length() < 4 && (Character.isDigit(ch) || ch == ',' && !secBuf.contains(","))) secBuf += ch;
+            if (e == 2) commitSec();
+        }
     }
 
-    /** Applique la valeur tapee (si elle est lisible) et sauvegarde la config. */
+    /** Applique le min / max tape s'il est lisible ; sinon l'ancienne valeur reste. */
     private void commitNum() {
         int i = numFocus;
         numFocus = -1;
-        String key = pg.filterKey();
-        if (i < 0 || key.isEmpty()) return;
+        String k = pg.filterKey();
+        if (i < 0 || k.isEmpty()) return;
         double v = parseCoins(numBuf);
-        if (v < 0) return;                                   // illisible : on garde l'ancienne valeur
-        Config cfg = client.config();
-        double[] c = Ui.range(cfg, key);
-        if (i == 0) Ui.setRange(cfg, key, v, c[1]); else Ui.setRange(cfg, key, c[0], v);
+        if (v < 0) return;
+        double[] r = Ui.range(client.config(), k);
+        if (i == 0) Ui.setRange(client.config(), k, v, r[1]); else Ui.setRange(client.config(), k, r[0], v);
         changed();
     }
 
-    /** Texte editable d'une valeur : 5000000 -> "5m", 12500 -> "12.5k", 0 -> "". */
-    private static String editable(double v) {
-        if (v <= 0) return "";
-        String[] suf = {"b", "m", "k"};
-        double[] mul = {1e9, 1e6, 1e3};
-        for (int j = 0; j < 3; j++) if (v >= mul[j]) {
-            double q = v / mul[j];
-            return (q == Math.rint(q) ? Long.toString((long) q) : Double.toString(Math.round(q * 1000) / 1000.0)) + suf[j];
-        }
-        return Long.toString((long) v);
+    // ---- liste
+
+    /** Element de la liste : titre de section, carte, rangee de tuiles, ligne de Prix ou commande. */
+    private static final class It {
+        final int h;
+        Ui.Section head, sec;
+        Ui.Card card;
+        List<Ui.Card> tiles;
+        Ui.Row row;
+        int si;
+        It(int h) { this.h = h; }
     }
 
-    private String searchLabel() {
-        String q = client.config().search;
-        return searchFocus ? q + "_" : q.isEmpty() ? "Recherche..." : q;
+    private boolean collapsed(int si) {
+        Ui.Section s = pg.sections().get(si);
+        return s.collapsible() && collapsedMap.getOrDefault(pageId + "#" + s.title(), s.startCollapsed());
     }
 
-    /** Frappe au clavier (GLFW) dans la barre de recherche : lettres, chiffres, espace, retour arriere ; Entree valide. */
-    private void typeSearch() {
-        if (!searchFocus) return;
-        Config cfg = client.config();
-        String add = keys.typed();
-        int e = keys.edit();
-        String q = cfg.search;
-        if (e == 1 && !q.isEmpty()) q = q.substring(0, q.length() - 1);
-        if (e == 2) { searchFocus = false; changed(); return; }
-        if (!add.isEmpty() || e == 1) { cfg.search = (q + add); if (cfg.search.length() > 30) cfg.search = cfg.search.substring(0, 30); changed(); }
-    }
+    private static final int TILE = 146;
 
-    /** Les boutons de filtre passent sur 2 lignes si l'ecran est etroit. */
-    private int computeToolRows() {
-        int row = 0, x = 0;
-        List<String> labs = filterLabels();
-        if (labs.isEmpty()) return 0;
-        for (int i = 0; i < labs.size(); i++) {
-            int w = btnW(labs.get(i), i == 3);
-            if (x > 0 && x + w > cw) { row++; x = 0; }
-            x += w + 4;
-        }
-        return row + 1;
-    }
+    private static int cols(int w) { return Math.max(1, (w - 6) / (TILE + 8)); }
 
-    /** Largeur d'un bouton de filtre : texte + chevron ; recherche : texte + loupe, 90 mini. */
-    private int btnW(String lab, boolean search) {
-        if (search) return Math.max(tw(lab) + 26, Math.max(90, tw("Recherche...") + 26));
-        if (lab.startsWith("Cacher")) return tw(lab) + 24;                   // case a cocher + texte
-        return Math.max(tw(lab) + 16, tw(lab.substring(0, lab.indexOf("  ") + 2)) + tw("999.99m_") + 16);   // place pour taper sans que le champ bouge
-    }
-
-    private void buildControls() {
-        ctls = new ArrayList<>();
-        int y = wy + HEAD_H + 4;
-        int tabH = Math.max(11, Math.min(18, (wh - HEAD_H - 34 - GROUPS.length * GRP) / Ui.TABS.length - 2)); // petit ecran : onglets plus serres
-        groupLabels.clear();
-        for (int i = 0; i < Ui.TABS.length; i++) {
-            for (int gi = 0; gi < GROUPS.length; gi++) if (Integer.parseInt(GROUPS[gi][0]) == i) { groupLabels.add(new int[]{gi, y}); y += GRP; }
-            final String id = Ui.TABS[i][0];
-            ctls.add(new Ctl(wx + 8, y, laidSw - 10, tabH, Ui.TABS[i][1], () -> { switchTo(id); sideTarget = 0; }, id.equals(pageId), i));
-            y += tabH + 2;
-        }
-        ctls.add(new Ctl(wx + 5, wy + 5, laidSw - 4, HEAD_H - 5, "", () -> sideTarget = sideTarget > 0.5 ? 0 : 1, false, -3));   // logo : deplier / replier
-        int ty0 = wy + HEAD_H + 2;
-        Config cfg = client.config();
-        String key = pg.filterKey();
-        if (!key.isEmpty()) {
-            List<String> labs = filterLabels();
-            double[] r = Ui.range(cfg, key);
-            final String k = key;
-            boolean typing = keys.ready();   // sans GLFW (boutons Minecraft) : un clic fait defiler les valeurs, comme avant
-            Runnable[] acts = {
-                    typing ? () -> { numFocus = 0; searchFocus = false; numBuf = editable(Ui.range(cfg, k)[0]); } : () -> { double[] c = Ui.range(cfg, k); Ui.setRange(cfg, k, next(k.equals("alerts") ? PRICE_STEPS : MIN_STEPS, c[0]), c[1]); changed(); },
-                    typing ? () -> { numFocus = 1; searchFocus = false; numBuf = editable(Ui.range(cfg, k)[1]); } : () -> { double[] c = Ui.range(cfg, k); Ui.setRange(cfg, k, c[0], next(k.equals("alerts") ? PRICE_STEPS : MAX_STEPS, c[1])); changed(); },
-                    () -> { cfg.hideRisky = !cfg.hideRisky; changed(); },
-                    () -> { searchFocus = !searchFocus; numFocus = -1; changed(); }};
-            boolean[] sel = {r[0] > 0, r[1] > 0, cfg.hideRisky, searchFocus || !cfg.search.isEmpty()};
-            int row = 0, x = cx;
-            for (int i = 0; i < labs.size(); i++) {
-                boolean search = i == 3;
-                int w = btnW(labs.get(i), search);
-                if (x > cx && x - cx + w > cw) { row++; x = cx; }
-                if (search) w = Math.max(w, cx + cw - x);          // la recherche prend le reste de la ligne
-                int by = ty0 + row * 22;
-                ctls.add(new Ctl(x, by, w, 18, labs.get(i), acts[i], sel[i], search ? -6 : i == 2 ? -9 : -1));
-                if (!search) dropBtn[i] = new int[]{x, by, w, 18};
-                x += w + 4;
-            }
-            if (openDrop >= 0 && dropBtn[openDrop] != null) addDropOptions(cfg, k);
-        } else openDrop = -1;
-        // barre du bas : vue grille / liste a gauche, pages au centre
-        int by = wy + wh - BOT_H - 1;
-        boolean sellP = pageId.equals("sell"), list = sellP ? !cfg.sellGrid : cfg.listView;
-        if ((sellP || !md()) && pg.sections().stream().anyMatch(s -> !s.cards().isEmpty())) {   // utile seulement s'il y a des tuiles
-            ctls.add(new Ctl(cx, by, 22, 18, "Grille", () -> { if (sellP) cfg.sellGrid = true; else cfg.listView = false; changed(); }, !list, -5));
-            ctls.add(new Ctl(cx + 22, by, 22, 18, "Liste", () -> { if (sellP) cfg.sellGrid = false; else cfg.listView = true; changed(); }, list, -7));
-        }
-        int np = Math.max(1, pages.size());
-        String lab = "Page " + (pageIdx + 1) + "/" + np;
-        int lw = tw(lab) + 18;
-        int nx = cx + cw / 2 - (20 + 4 + lw + 4 + 20) / 2;
-        ctls.add(new Ctl(nx, by, 20, 18, "<", () -> { if (pageIdx > 0) pageIdx--; }, false, -4));
-        pageLabelX = nx + 24;
-        pageLabelW = lw;
-        pageLabel = lab;
-        ctls.add(new Ctl(nx + 24 + lw + 4, by, 20, 18, ">", () -> { if (pageIdx < pages.size() - 1) pageIdx++; }, false, -4));
-        // en-tetes de sections repliables de la page courante
-        if (!pages.isEmpty() && pageIdx < pages.size()) {
-            for (Pl p : pages.get(pageIdx)) {
-                if (p.b.kind == 0 && p.b.sec.collapsible()) {
-                    final int si = p.b.si;
-                    ctls.add(new Ctl(cx, cy + p.y, listW(), 15, (p.b.collapsed ? "[+] " : "[-] ") + p.b.sec.title(), () -> toggle(si), false, -2));
-                }
-            }
-        }
-    }
-
-    /** Choix de la liste deroulante ouverte, sous son bouton (clic = applique et ferme). */
-    private void addDropOptions(Config cfg, String k) {
-        int[] b = dropBtn[openDrop];
-        int ow = Math.max(b[2], 64), oy = b[1] + b[3] + 2;
-        if (openDrop == 2) {
-            String[] o = {"visibles", "cachés"};
-            for (int j = 0; j < 2; j++) {
-                final boolean hide = j == 1;
-                ctls.add(new Ctl(b[0], oy + j * 12, ow, 12, o[j], () -> { cfg.hideRisky = hide; changed(); }, cfg.hideRisky == hide, -8));
-            }
-            return;
-        }
-        boolean min = openDrop == 0;
-        double[] steps = k.equals("alerts") ? PRICE_STEPS : min ? MIN_STEPS : MAX_STEPS;   // memes paliers que l'ancien clic
-        double cur = Ui.range(cfg, k)[min ? 0 : 1];
-        for (int j = 0; j < steps.length; j++) {
-            final double v = steps[j];
-            String l = v == 0 ? (min ? "tous" : "aucun") : shortCoins(v);
-            ctls.add(new Ctl(b[0], oy + j * 12, ow, 12, l, () -> {
-                double[] c = Ui.range(cfg, k);
-                if (min) Ui.setRange(cfg, k, v, c[1]); else Ui.setRange(cfg, k, c[0], v);
-                changed();
-            }, Math.abs(cur - v) < 1e-6, -8));
-        }
-    }
-
-    private int pageLabelX, pageLabelW;
-    private String pageLabel = "";
-
-    private void changed() {
-        layoutDirty = true;
-        client.configChanged();
-    }
-
-    // ---------------------------------------------------------------- affichage
-
-    @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-        lastMx = mouseX; lastMy = mouseY;
-        client.toasts.fontObj = this.font;
-        long nowNs = System.nanoTime();
-        frameDt = frameNs == 0 ? 0 : Math.min(100, (nowNs - frameNs) / 1e6);
-        frameNs = nowNs;
-        String tk = pageId + "#" + pageIdx;
-        if (!tk.equals(transKey)) { if (!transKey.isEmpty()) transNs = nowNs; transKey = tk; }
-        stepSide();
-        relayoutIfNeeded();
-        if (!keys.ready() && !lastFallbackSig.equals(ctlSig()) || fallbackRebuild) { // mode boutons : on les reconstruit
-            fallbackRebuild = false;
-            this.rebuildWidgets();
-        }
-        if (!pageId.equals("hud")) super.extractRenderState(g, mouseX, mouseY, delta); // l'editeur HUD ne dessine ni fond ni flou : on voit le jeu
-        if (pageId.equals("hud")) {
-            drawHudEditor(g, mouseX, mouseY);
-            if (keys.leftClicked()) for (Btn b : pageBtns) if (b.hit(mouseX, mouseY)) { b.act().run(); break; }
-            fadeIn(g);
-            return;
-        }
-
-        // fenetre (en mode secours, les boutons Minecraft restent visibles : on ne dessine pas le fond de la fenetre)
-        boolean custom = keys.ready();
-        if (custom) {
-            drawWindow(g);
-        }
-        drawHeader(g);
-        if (custom) {
-            drawSidebar(g, mouseX, mouseY);
-            drawToolbar(g, mouseX, mouseY);
-        } else {
-            textC(g, pageLabel, pageLabelX + pageLabelW / 2, wy + wh - BOT_H + 4, DIM);
-        }
-        if (detail != null) {
-            Ui.Card fresh = findCard(detail);      // le popup suit les changements (nombre de crafts...)
-            if (fresh != null) detail = fresh;
-            else if (detail.kind().equals("price") && priceVer != client.version()) { detail = client.priceCard(detail.id()); priceVer = client.version(); }
-            drawDetail(g);
-            int a = keys.arrow();
-            if (a < 0 && detailPage > 0) detailPage--;
-            if (a > 0) detailPage++;
-            if (keys.leftClicked()) {
-                boolean used = false;
-                for (Btn bt : detailBtns) if (bt.hit(mouseX, mouseY)) { bt.act().run(); used = true; break; }
-                if (!used && chartRect != null && mouseX >= chartRect[0] && mouseX < chartRect[0] + chartRect[2] && mouseY >= chartRect[1] && mouseY < chartRect[1] + chartRect[3]) used = true;
-                if (!used) detail = null;
-            }
-            fadeIn(g);
-            return;
-        }
-        typeSearch();
-        typeNum();
-        hoverRow = null;
-        int hmx = openDrop >= 0 ? -9999 : mouseX;   // liste ouverte : pas de survol des tuiles dessous
-        // transition de contenu : glisse de 6 px vers le haut + fondu (180 ms) a chaque changement d'onglet ou de page
-        double tq = transNs == 0 ? 1 : Math.min(1, (nowNs - transNs) / 1e6 / 180.0);
-        double te = 1 - (1 - tq) * (1 - tq) * (1 - tq);
-        boolean shifted = tq < 1 && Toasts.pushScale(g, 0, (float) (6 * (1 - te)), 1f);
-        Ui.Card hovered = pageId.equals("notifs") ? null : drawContent(g, hmx, mouseY);
-        if (pageId.equals("notifs")) drawNotifs(g, mouseX, mouseY);
-        if (shifted) Toasts.popScale(g);
-        if (tq < 1) {
-            try { g.getClass().getMethod("nextStratum").invoke(g); } catch (Throwable ignored) { }
-            rect(g, cx - 2, cy - 2, cw + 4, ch + 4, ((int) Math.round(235 * (1 - te))) << 24 | 0x0D0F13);
-        }
-        hoverCard = hovered;
-        hoverOrigin = "";
-        if (hovered != null && pageId.equals("pins"))
-            for (Ui.Section sc : pg.sections()) for (Ui.Card kk : sc.cards()) if (kk == hovered)
-                for (String[] pp : com.skyflip.core.Views.PIN_PAGES) if (pp[1].equals(sc.title())) hoverOrigin = pp[0];
-        if (hovered == null && hoverRow != null) drawTooltip(g, hoverRow, mouseX, mouseY);
-        if (pageId.equals("alerts")) text(g, fit("x = masquer l'item | flèches : pages | Échap : fermer", cw), cx, wy + wh - BOT_H - 12, DIM);
-        if (md() && !pages.isEmpty()) drawPanel(g, mouseX, mouseY);
-        if (hovered != null && !md()) drawTooltip(g, hovered, mouseX, mouseY);   // maitre/detail : le panneau montre deja tout
-        drawDropdown(g, mouseX, mouseY);
-        drawSideLabel(g);
-
-        // entrees (GLFW)
-        int a = keys.arrow();
-        if (a < 0 && pageIdx > 0) pageIdx--;
-        if (a > 0 && pageIdx < pages.size() - 1) pageIdx++;
-        if (keys.leftClicked()) onClick(mouseX, mouseY);
-        client.toasts.render(g, client.config());
-        fadeIn(g);
-    }
-
-    /** Fondu depuis le noir quand on entre dans le mod (enchaine avec l'ecran d'accueil). */
-    private void fadeIn(GuiGraphicsExtractor g) {
-        if (enterColor != 0) { colorFadeIn(g); return; }
-        double t = (System.nanoTime() - openedAt) / 1e6 / 380.0;
-        if (t >= 1) return;
-        try { g.getClass().getMethod("nextStratum").invoke(g); } catch (Throwable ignored) { }
-        int al = (int) Math.round(255 * (1 - t) * (1 - t));
-        g.fill(0, 0, this.width, this.height, (al << 24));
-    }
-
-    /**
-     * Fondu adaptatif depuis l'ecran d'accueil : le voile part de la couleur exacte du logo plein ecran (aucune coupure),
-     * glisse vers la couleur de fond du mod, puis se dissout en revelant l'interface. Jamais de noir.
-     */
-    private void colorFadeIn(GuiGraphicsExtractor g) {
-        double q = (System.nanoTime() - openedAt) / 1e6 / ENTER_MS;
-        if (q >= 1) return;
-        double c = q * 1.6 >= 1 ? 1 : (q * 1.6) * (q * 1.6) * (3 - 2 * q * 1.6);   // teinte : logo -> fond du mod sur ~60 % du fondu
-        double a = 1 - q * q * (3 - 2 * q);                                      // opacite : 1 -> 0, douce aux deux bouts
-        int r = mix(enterColor >> 16 & 0xFF, BG >> 16 & 0xFF, c), gr = mix(enterColor >> 8 & 0xFF, BG >> 8 & 0xFF, c), b = mix(enterColor & 0xFF, BG & 0xFF, c);
-        try { g.getClass().getMethod("nextStratum").invoke(g); } catch (Throwable ignored) { }
-        g.fill(0, 0, this.width, this.height, ((int) Math.round(255 * a)) << 24 | r << 16 | gr << 8 | b);
-    }
-
-    private static int mix(int from, int to, double k) { return (int) Math.round(from + (to - from) * k); }
-
-    /** Identite d'une carte : deux recettes du meme item (ex. Enchanted Coal depuis Coal ou Coal Block) sont deux cartes distinctes. */
-    private static String key(Ui.Card k) {
-        java.util.Set<String> ing = new java.util.LinkedHashSet<>();
-        for (Ui.Part p : k.schema()) ing.add(p.id());
-        return k.kind() + "|" + k.id() + "|" + String.join(",", ing);
-    }
-
-    private Ui.Card findCard(Ui.Card old) {
-        String want = key(old);
-        Ui.Card near = null;
-        for (Ui.Section sec : pg.sections()) {
-            if (pageId.equals("pins")) {
-                String o = "";
-                for (String[] pp : com.skyflip.core.Views.PIN_PAGES) if (pp[1].equals(sec.title())) o = pp[0];
-                if (!o.equals(detailOrigin)) continue;
-            }
-            for (Ui.Card c : sec.cards()) {
-                if (key(c).equals(want)) return c;
-                if (near == null && c.id().equals(old.id()) && c.kind().equals(old.kind())) near = c;
-            }
-        }
-        return near;
-    }
-
-    private void onClick(int mx, int my) {
-        if (secFocus) commitSec();   // clic ailleurs = on valide le temps tape
-        if (numFocus >= 0) commitNum();
-        if (openDrop >= 0) {         // liste ouverte : un choix l'applique, tout autre clic la ferme
-            for (Ctl c : ctls) if (c.tab() == -8 && mx >= c.x() && mx < c.x() + c.w() && my >= c.y() && my < c.y() + c.h()) { c.act().run(); break; }
-            openDrop = -1;
-            return;
-        }
-        for (Btn b : pageBtns) if (pageId.equals("notifs") && b.hit(mx, my)) { b.act().run(); return; }
-        for (int i = ctls.size() - 1; i >= 0; i--) {
-            Ctl c = ctls.get(i);
-            if (mx >= c.x() && mx < c.x() + c.w() && my >= c.y() && my < c.y() + c.h()) { c.act().run(); return; }
-        }
-        if (rowBtnClick(mx, my)) return;
-        if (rowOpen(mx, my)) return;
-        if (md()) {
-            if (panelBtn != null && mx >= panelBtn[0] && mx < panelBtn[0] + panelBtn[2] && my >= panelBtn[1] && my < panelBtn[1] + panelBtn[3] && selCard != null) {
-                detail = selCard; detailPage = 0; detailOrigin = "";
-                return;
-            }
-            if (hoverCard != null) { selKey = key(hoverCard); panelNs = System.nanoTime(); return; }
-        }
-        if (hoverCard != null && !hoverCard.tip().isEmpty()) { detail = hoverCard; detailPage = 0; detailOrigin = hoverOrigin; if (hoverCard.kind().equals("price")) { priceVer = client.version(); client.loadHistory(hoverCard.id()); } }
-    }
-
-    /** Clic sur une ligne de Prix : fiche de l'item avec ses courbes. */
-    private boolean rowOpen(int mx, int my) {
-        if (!multiCol() || pages.isEmpty() || !pageId.equals("alerts")) return false;
-        for (Pl p : pages.get(Math.min(pageIdx, pages.size() - 1))) {
-            if (p.b.kind != 2 || p.b.row == null || p.b.row.id().isEmpty()) continue;
-            int y = cy + p.y;
-            if (mx >= cx && mx < cx + cw - ROW_BTN - 4 && my >= y && my < y + p.b.h) {
-                detail = client.priceCard(p.b.row.id());
-                client.loadHistory(p.b.row.id());
-                detailPage = 0;
-                priceVer = client.version();
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Bouton x / + au bout des lignes de la page Prix (black list). */
-    private boolean rowBtnClick(int mx, int my) {
-        if (!multiCol() || pages.isEmpty()) return false;
-        for (Pl p : pages.get(Math.min(pageIdx, pages.size() - 1))) {
-            if (p.b.kind != 2 || p.b.row == null || p.b.row.id().isEmpty()) continue;
-            int y = cy + p.y;
-            if (mx >= cx + cw - ROW_BTN - 2 && mx < cx + cw && my >= y && my < y + p.b.h) {
-                client.togglePriceBlacklist(p.b.row.id());
-                layoutDirty = true;
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Carte de la fiche : un bloc (titre + lignes) place dans une colonne ; les colonnes se suivent de page en page. */
-    private record Box(String title, List<Ent> ents, int col, int y, int h) {}
-
-    /** Range les blocs de haut en bas puis colonne par colonne ; un bloc trop haut continue dans la colonne suivante. */
-    private List<Box> boxes(List<Ui.Line> src, int colW, int availH, int cols) {
-        List<Box> out = new ArrayList<>();
-        int col = 0, y = 0;
-        for (int i = 0; i < src.size(); ) {
-            boolean head = "H".equals(src.get(i).style());
-            String title = head ? src.get(i).text() : "Détail";
-            int from = head ? i + 1 : i, to = from;
-            while (to < src.size() && !"H".equals(src.get(to).style())) to++;
-            i = Math.max(to, i + 1);
-            List<Ent> left = layoutTip(src.subList(from, to), colW - 16);
-            while (!left.isEmpty()) {
-                int full = 24;
-                for (Ent e : left) full += e.h();
-                boolean newPage = (col + 1) % cols == 0;   // on coupe un bloc plutot que de tourner la page avec de la place libre
-                if (y > 0 && y + full > availH && (full <= availH && !newPage || availH - y < 70)) { col++; y = 0; }
-                int used = 24, n = 0;
-                while (n < left.size() && (n == 0 || y + used + left.get(n).h() <= availH)) used += left.get(n++).h();
-                boolean cut = n < left.size() && n > 1 && left.get(n - 1).style().equals("ARROW");   // pas de trait dans le vide en bas de carte
-                out.add(new Box(title, left.subList(0, cut ? n - 1 : n), col, y, used));
-                left = left.subList(n, left.size());
-                if (left.isEmpty()) y += used + 5; else { col++; y = 0; title = title.endsWith(" (suite)") ? title : title + " (suite)"; }
-            }
-        }
-        if (col <= 1 && cols == 2 && out.stream().noneMatch(b -> b.title().endsWith(" (suite)"))) {   // tout tient sur une page : on equilibre les deux colonnes
-            int total = 0, yy = 0, c = 0;
-            for (Box b : out) total += b.h() + 5;
-            List<Box> even = new ArrayList<>();
-            for (Box b : out) {
-                if (c == 0 && yy > 0 && yy + b.h() / 2 > total / 2) { c = 1; yy = 0; }
-                even.add(new Box(b.title(), b.ents(), c, yy, b.h()));
-                yy += b.h() + 5;
-            }
-            if (even.stream().allMatch(b -> b.y() + b.h() <= availH)) return even;
+    private List<It> items(int w) {
+        List<It> out = new ArrayList<>();
+        int cols = cols(w);
+        for (int si = 0; si < pg.sections().size(); si++) {
+            Ui.Section s = pg.sections().get(si);
+            if (s.size() == 0) continue;
+            boolean obvious = out.isEmpty() && !s.collapsible() && !pageId.equals("pins") && !pageId.equals("cmds") && !pageId.equals("sacks") && !pageId.equals("alerts");
+            if (!obvious) { It t = new It(s.subtitle().isEmpty() || collapsed(si) ? 62 : 84); t.head = s; t.si = si; out.add(t); }
+            if (collapsed(si)) continue;
+            if (grid()) for (int i = 0; i < s.cards().size(); i += cols) { It t = new It(TILE + 8); t.tiles = s.cards().subList(i, Math.min(s.cards().size(), i + cols)); t.sec = s; out.add(t); }
+            else for (Ui.Card k : s.cards()) { It t = new It(75); t.card = k; t.sec = s; out.add(t); }
+            for (Ui.Row r : s.rows()) { It t = new It(pageId.equals("cmds") ? 52 : 75); t.row = r; t.sec = s; out.add(t); }
         }
         return out;
     }
 
-    /** Une case du schema : icone + quantite, cadre vert = tu l'as, orange = il manque. */
-    private void schemaCell(GuiGraphicsExtractor g, int x, int y, String id, String label, int border) {
-        frame(g, x, y, 40, 34, border, PANEL2);
-        drawIcon(g, "item", id, id, x + 12, y + 3);
-        textC(g, fit(compact(label), 38), x + 20, y + 23, border == WARN ? WARN : border == GOOD ? GOOD : TEXT);
+    private void drawList(int x, int y, int w, int h) {
+        List<It> its = items(w);
+        if (its.isEmpty()) {
+            int ly = y + 50;
+            for (String l : c.wrap(pg.empty(), w - 80, 20, false)) { c.text(l, x + 40, ly, 20, false, SOFT); ly += 32; }
+            if (pg.hidden() > 0) c.text("Tes filtres cachent " + pg.hidden() + " item(s) : change-les au-dessus.", x + 40, ly + 12, 18, false, WARN);
+            return;
+        }
+        int total = 0;
+        for (It t : its) total += t.h;
+        viewH = h;
+        int off = listScroll.step(frameDt, total, h);
+        if (listScroll.max > 0) { bar(x + w - 6, y, h, off, listScroll.max); w -= 14; }
+        c.clip(x, y, w, h);
+        clip0 = y; clip1 = y + h;
+        int iy = y - off, cols = cols(its.size() > 0 && listScroll.max > 0 ? w + 14 : w), tw = (w + 8) / cols - 8;
+        for (int i = 0; i < its.size() && iy < y + h; i++) {
+            It t = its.get(i);
+            if (iy + t.h > y) {
+                boolean sep = i + 1 < its.size() && its.get(i + 1).head == null;
+                if (t.head != null) drawHead(t, x, iy, w);
+                else if (t.tiles != null) for (int j = 0; j < t.tiles.size(); j++) drawTile(origin(t.sec), t.tiles.get(j), x + j * (tw + 8), iy, tw);
+                else if (t.card != null) drawRow(origin(t.sec), t.card, x, iy, w, t.h, sep);
+                else if (pageId.equals("cmds")) drawCmd(t.row, x, iy, w, sep);
+                else drawPriceRow(t, x, iy, w, t.h, sep);
+            }
+            iy += t.h;
+        }
+        c.unclip();
+        clip0 = 0; clip1 = Integer.MAX_VALUE;
     }
 
-    /** Vue detail : fiche complete (schema, valeurs alignees, etapes avec fleches), sur des pages. */
-    private void drawDetail(GuiGraphicsExtractor g) {
-        Ui.Card k = detail;
-        int x = cx, y = wy + HEAD_H + 2, w = cw, h = wy + wh - 6 - y;     // la fiche recouvre aussi la barre de filtres
-        roundFrameR(g, x, y, w, h, R_WIN, FRAME, 0xFF0A0B0E);
-        fade(g, x + 1, y + 1, w - 2, h - 2, R_WIN - 1, 0x90FFFFFF);
-        drawIcon(g, k.kind(), k.id(), k.title(), x + 8, y + 7);
-        text(g, fit(k.title(), w - 220), x + 30, y + 11, TEXT);
-        if (k.badge() != null && !k.badge().isEmpty()) text(g, k.badge(), x + w - 10 - tw(k.badge()), y + 11, badgeCol(k));
-        rect(g, x + 6, y + 26, w - 12, 1, LINE);
-        int top = y + 32;
-        chartRect = null;
-        List<Btn> rangeBtns = new ArrayList<>();
-        if (k.kind().equals("price")) {
-            int bx0 = x + 10;
-            for (int i = 0; i < com.skyflip.core.Curves.NAMES.length; i++) {
-                final int ri = i;
-                String nm0 = com.skyflip.core.Curves.NAMES[i];
-                int bw0 = tw(nm0) + 14;
-                rangeBtns.add(new Btn(bx0, top, bw0, 14, nm0, INFO, () -> curveRange = ri));
-                bx0 += bw0 + 4;
+    /** Barre de defilement fine. */
+    private void bar(int x, int y, int h, int off, int max) {
+        int bh = Math.max(50, h * h / (h + max));
+        c.box(x, y + (h - bh) * off / max, 5, bh, 3, Fill.flat(0x60C2CAD6, 0));
+    }
+
+    private void drawHead(It t, int x, int y, int w) {
+        Ui.Section s = t.head;
+        boolean col = collapsed(t.si), hov = s.collapsible() && zone(x, y, w, t.h, () -> collapsedMap.put(pageId + "#" + s.title(), !col));
+        c.box(x, y + 4, w, t.h - 8, 18, HOVER, anim("sec" + s.title(), hov));
+        String title = s.title().replaceAll(" \\(\\d+ items\\)", "");
+        c.text(title, x + 24, y + 33, 20, true, TEXT);
+        c.text(Integer.toString(s.size()), x + 36 + c.tw(title, 20, true), y + 33, 18, false, SOFT);
+        if (!col) c.text(c.fit(s.subtitle(), w - 48, 16, false), x + 24, y + 60, 16, false, SOFT);
+        if (s.collapsible()) {
+            c.textR(col ? "Afficher" : "Masquer", x + w - 56, y + 33, 16, false, hov ? TEXT : SOFT);
+            c.icon(col ? Icon.ARROW : Icon.DOWN, x + w - 46, y + 22, 22, hov ? TEXT : SOFT);
+        }
+    }
+
+    /** Fond commun des lignes : choisi, survole ou simple filet. */
+    private void rowBack(String key, int x, int y, int w, int h, boolean sel, boolean hov, boolean sep) {
+        if (sep && !sel) c.rect(x, y + h - 1, w, 1, LINE);
+        c.box(x, y + 1, w, h - 2, 18, HOVER, anim("r" + key, hov && !sel));
+        c.box(x, y, w, h, 18, SEL, anim("s" + key, sel));
+    }
+
+    private void drawRow(String org, Ui.Card k, int x, int y, int w, int h, boolean sep) {
+        String id = key(org, k);
+        boolean sel = k == cur;
+        boolean hov = zone(x, y, w, h, () -> select(org, k));
+        rowBack(id, x, y, w, h, sel, hov, sep);
+        icon(k.kind(), k.id(), x + 44, y + h / 2.0, 40);
+        String[] s = sub(org, k);
+        int right = x + w - 24, badgeW = c.tw(k.badge(), 20, true);
+        c.text(k.badge(), right - badgeW, y + 26, 20, true, badgeCol(org, k));
+        c.textR(s[1], right, y + 52, 16, false, s[1].startsWith("Manque") ? WARN : s[1].equals("Prêt") ? GOOD : sel ? 0xFFD3D8E0 : SOFT);
+        int max = right - Math.max(badgeW, c.tw(s[1], 16, false)) - 24 - (x + 84);
+        name(k.title(), k.warn(), x + 84, y + 26, max);
+        c.text(c.fit(s[0], max, 16, false), x + 84, y + 52, 16, false, sel ? 0xFFD3D8E0 : SOFT);
+    }
+
+    private void name(String title, boolean warn, int x, int cy, int max) {
+        String t = c.fit(title, max - (warn ? 34 : 0), 20, true);
+        c.text(t, x, cy, 20, true, TEXT);
+        if (warn) c.icon(Icon.WARN, x + c.tw(t, 20, true) + 10, cy - 11, 22, WARN);
+    }
+
+    /** Vert = gain ; un montant de vente ou une valeur reste clair. */
+    private static int badgeCol(String org, Ui.Card k) { return org.equals("craft") || org.equals("farm") ? tone(k.tone()) : TEXT; }
+
+    /** Deux petites lignes grises d'un item : {a gauche, a droite}. */
+    private static String[] sub(String org, Ui.Card k) {
+        if (k.kind().equals("plain")) return new String[]{k.sub(), ""};
+        switch (org) {
+            case "sell" -> {
+                String adv = val(k.tip(), "Conseil"), how = val(k.tip(), "Vente");
+                return new String[]{val(k.tip(), "Quantité").replaceAll("\\(.*\\) ", "environ ") + " en stock",
+                        adv.equals("INSTA-SELL") ? "Vente directe" : adv.equals("SELL ORDER") || how.equals("SELL ORDER") ? "Ordre de vente" : how.equals("BIN") ? "Vente à l'AH" : ""};
             }
-            String legend = "bleu : achat instantané | vert : vente instantanée";
-            if (bx0 + tw(legend) < x + w - 190) text(g, legend, bx0 + 6, top + 3, DIM);
-            int chH = Math.max(50, Math.min(130, h / 3)), chW = Math.min(w - 20, 460);
-            drawChart(g, x + 10, top + 18, chW, chH, k.id());
-            chartRect = new int[]{x + 10, top + 18, chW, chH};
-            top += 18 + chH + 6;
-        }
-        // ---- schema : ingredients -> resultat
-        if (!k.schema().isEmpty() && h >= 240) {      // petit ecran : pas de schema, on garde la place pour le texte
-            int cells = Math.max(1, (Math.min(w, 340) - 20 - 64) / 44);
-            int px = x + 10;
-            List<Ui.Part> sp = k.schema();
-            for (int i = 0; i < Math.min(cells, sp.size()); i++) {
-                Ui.Part pt = sp.get(i);
-                schemaCell(g, px, top, pt.id(), pt.label(), pt.have() ? GOOD : WARN);
-                px += 44;
+            case "craft" -> {
+                String n = val(k.tip(), "Craft"), st = val(k.tip(), "Étapes");
+                boolean forge = n.isEmpty();
+                n = number(forge ? val(k.tip(), "Forge") : n);
+                return new String[]{n + (forge ? " forge" : " craft") + (digits(n) > 1 ? "s" : "") + (st.isEmpty() ? "" : ", " + st + " étapes"), k.sub()};
             }
-            if (sp.size() > cells) { text(g, "+" + (sp.size() - cells), px, top + 12, DIM); px += 22; }
-            arrowRight(g, px + 2, top + 17, DIM);
-            schemaCell(g, px + 16, top, k.id(), k.badge() == null ? "" : k.badge().replace("+", ""), ACCENT);
-            String lg = origin().equals("craft") ? "orange = à fabriquer d'abord" : "orange = il manque";
-            if (px + 64 + tw(lg) < x + w - 6) { text(g, "vert = dans tes sacks", px + 64, top + 7, GOOD); text(g, lg, px + 64, top + 19, WARN); }
-            top += 42;
+            case "farm" -> {
+                if (k.parts().isEmpty()) return new String[]{"Masqué", ""};
+                int miss = 0;
+                Map<String, long[]> res = farmRes(k);
+                for (long[] v : res.values()) if (v[1] > 0) miss++;
+                return new String[]{k.sub() + ", " + (res.size() - miss) + (res.size() - miss > 1 ? " ingrédients sur " : " ingrédient sur ") + res.size(), miss == 0 ? "Prêt" : "Manque " + miss};
+            }
+            case "alerts" -> { return new String[]{"Achat instantané", ""}; }
+            default -> { return new String[]{k.sub(), ""}; }
         }
-        boolean farmItem = origin().equals("farm") && k.kind().equals("item") && !client.isBlacklisted(k.id());
-        int footer = farmItem && k.max() > 1 ? 44 : 24;
-        List<Ui.Line> src = k.detail().isEmpty() ? k.tip() : k.detail();
-        int availH = y + h - footer - top, cols = w >= 440 ? 2 : 1, colW = (w - 16 - (cols - 1) * 6) / cols;
-        List<Box> boxes = boxes(src, colW, availH, cols);
-        int pagesN = Math.max(1, (boxes.isEmpty() ? 0 : boxes.get(boxes.size() - 1).col()) / cols + 1);
-        detailPage = Math.max(0, Math.min(detailPage, pagesN - 1));
-        for (Box b : boxes) {
-            if (b.col() / cols != detailPage) continue;
-            int bx = x + 8 + b.col() % cols * (colW + 6), ly = top + b.y();
-            roundFrame(g, bx, ly, colW, b.h(), 0xFF262C37, 0xD812151A);
-            text(g, fit(b.title(), colW - 16), bx + 8, ly + 6, INFO);
-            ly += 19;
-            for (Ent e : b.ents()) { drawEnt(g, e, bx + 8, ly, colW - 16); ly += e.h(); }
+    }
+
+    private void drawTile(String org, Ui.Card k, int x, int y, int w) {
+        boolean sel = k == cur, hov = zone(x, y, w, TILE, () -> select(org, k));
+        String id = key(org, k);
+        c.box(x, y, w, TILE, 18, BOX);
+        c.box(x, y, w, TILE, 18, HOVER, anim("r" + id, hov && !sel));
+        c.box(x, y, w, TILE, 18, SEL, anim("s" + id, sel));
+        icon(k.kind(), k.id(), x + w / 2.0, y + 38, 48);
+        if (k.warn()) c.icon(Icon.WARN, x + w - 32, y + 10, 22, WARN);
+        List<String> t = c.wrap(k.title().replace("Enchanted ", "Ench. "), w - 16, 16, false);
+        if (t.size() > 1) t = List.of(t.get(0), c.fit(String.join(" ", t.subList(1, t.size())), w - 16, 16, false));
+        for (int i = 0; i < t.size(); i++) c.textC(t.get(i), x + w / 2.0, y + (t.size() == 1 ? 87 : 78 + i * 20), 16, false, SOFT);
+        c.textC(c.fit(k.badge(), w - 12, 20, true), x + w / 2.0, y + 124, 20, true, badgeCol(org, k));
+        if (hov) tip(k.title(), List.of(Ui.Line.of(String.join(", ", java.util.Arrays.stream(sub(org, k)).filter(z -> !z.isEmpty()).toList()), Ui.Tone.DIM)));
+    }
+
+    /** Onglet Prix : nom, prix avant -> apres, variation ; croix au survol pour masquer l'item. */
+    private void drawPriceRow(It t, int x, int y, int w, int h, boolean sep) {
+        Ui.Row r = t.row;
+        boolean risky = r.a().startsWith("[!] "), masked = t.sec.title().startsWith("Black list"), sel = r.id().equals(priceId);
+        boolean hov = zone(x, y, w, h, () -> { priceId = r.id(); client.loadHistory(r.id()); });
+        rowBack("p" + t.sec.title().charAt(0) + r.id() + r.b(), x, y, w, h, sel, hov, sep);
+        icon("item", r.id(), x + 44, y + h / 2.0, 40);
+        int right = x + w - 70;
+        if (hov || masked) {
+            int bx = x + w - 56;
+            boolean hb = zone(bx, y + 19, 36, 36, () -> client.togglePriceBlacklist(r.id()));
+            c.box(bx, y + 19, 36, 36, 18, BTN);
+            if (masked) c.textC("+", bx + 18, y + 37, 20, true, GOOD); else c.icon(Icon.X, bx + 9, y + 28, 18, hb ? BAD : SOFT);
+            if (hb) tip(masked ? "Remettre cet item" : "Masquer cet item", masked ? List.of() : List.of(Ui.Line.of("Tu le retrouves en bas de la page, dans Black list.", Ui.Tone.DIM)));
         }
-        String foot = pagesN > 1 ? "Page " + (detailPage + 1) + "/" + pagesN + " (flèches)" : "", back = (foot.isEmpty() ? "" : " | ") + "clic : retour";
-        if (tw(foot + back) < w - 160) foot += back;
-        text(g, foot, x + 10, y + h - 14, DIM);
-        detailBtns.clear();
-        detailBtns.addAll(rangeBtns);
-        if (origin().equals("farm") && k.kind().equals("item")) {
-            final String id = k.id();
-            boolean bl = client.isBlacklisted(id);
-            String lab = bl ? "Retirer de la black list" : "Mettre en black list";
-            int bw = tw(lab) + 16, bx = x + w - bw - 8, by = y + h - 20;
-            detailBtns.add(new Btn(bx, by, bw, 14, lab, WARN, () -> { client.toggleBlacklist(id); detail = null; }));
-            long max = k.max();
-            if (!bl && max > 1) {
-                int cn = 0;
-                try { cn = Integer.parseInt(k.sub().replaceAll("\\D", "")); } catch (Exception ignored) { }
-                final long curN = Math.max(1, cn);
-                int by2 = y + h - 38, bx2 = x + 10;
-                text(g, "Crafts :", bx2, by2 + 3, DIM);
-                bx2 += tw("Crafts :") + 8;
-                List<Btn> row = new ArrayList<>();
-                if (curN > 1) row.add(new Btn(0, 0, 0, 14, "-", INFO, () -> client.setFarmCrafts(id, curN - 1)));
-                for (long pv : new long[]{1, 5, 10, 15, 30, 50, 100})
-                    if (pv < max) row.add(new Btn(0, 0, 0, 14, String.valueOf(pv), INFO, () -> client.setFarmCrafts(id, client.farmCrafts(id) == pv ? 0 : pv)));
-                if (curN < max) row.add(new Btn(0, 0, 0, 14, "+", INFO, () -> client.setFarmCrafts(id, curN + 1)));
-                row.add(new Btn(0, 0, 0, 14, "Max : " + Ui_fmt(max), GOOD, () -> client.setFarmCrafts(id, Long.MAX_VALUE)));
-                int availW = w - 20 - tw("Crafts :") - 8 - 130;       // petit ecran : on retire d'abord les plus gros raccourcis
-                while (true) {
-                    int sum = 0;
-                    for (Btn b0 : row) sum += Math.max(16, tw(b0.label()) + 10) + 3;
-                    if (sum <= availW) break;
-                    int rm = -1;
-                    for (int i = 0; i < row.size(); i++) {
-                        String l = row.get(i).label();
-                        if (l.matches("\\d+") && Long.parseLong(l) > 1) rm = i;   // dernier raccourci chiffre > 1
+        if (risky && hov && tooltip == null) tip("Prix suspect", List.of(Ui.Line.of(r.hint(), Ui.Tone.WARN)));
+        c.textR(r.d(), right, y + 26, 20, true, tone(r.tone()));
+        c.textR(r.c(), right, y + 52, 16, false, SOFT);
+        int max = right - Math.max(c.tw(r.c(), 16, false), c.tw(r.d(), 20, true)) - 24 - (x + 84);
+        name(risky ? r.a().substring(4) : r.a(), risky, x + 84, y + 26, max);
+        c.text(masked ? "Masqué" : r.b().matches("[\\d ]+") ? r.b() + " en stock" : r.b(), x + 84, y + 52, 16, false, SOFT);
+    }
+
+    private void drawCmd(Ui.Row r, int x, int y, int w, boolean sep) {
+        int a = w * pg.widths()[0] / 100;
+        c.text(c.fit(r.a(), a - 34, 18, true), x + 24, y + 26, 18, true, TEXT);
+        c.text(c.fit(r.b(), w - a - 24, 18, false), x + a, y + 26, 18, false, SOFT);
+        if (over(x, y, w, 52) && c.tw(r.b(), 18, false) > w - a - 24) tip(r.a(), List.of(Ui.Line.of(r.b())));
+        if (sep) c.rect(x, y + 51, w, 1, LINE);
+    }
+
+    // ---------------------------------------------------------------- panneau de l'item choisi
+
+    private int py, pEnd;                                   // ou on en est dans le panneau, et sa limite basse
+
+    private void say(String s, int x, int w, int col) {
+        for (String l : c.wrap(s, w, 18, false)) { if (py + 29 > pEnd) return; c.text(l, x, py + 14, 18, false, col); py += 29; }
+        py += 22;
+    }
+
+    /** Gros montant du panneau : ivoire vers ardoise, ou vers menthe pour un gain. */
+    private void big(String label, String num, boolean gain, int x, int w) {
+        c.text(label, x, py + 10, 16, false, SOFT);
+        int unit = c.tw("coins", 18, false) + 14;
+        String s = num;
+        if (c.tw(s, 72, false) > w - unit) s = (num.startsWith("+") ? "+" : num.startsWith("-") ? "-" : "") + Fmt.coins(digits(num));
+        c.textGrad(s, x - 2, py + 66, 72, false, IVORY, gain ? 0xFF93CBAA : SLATE);
+        c.text("coins", x + c.tw(s, 72, false) + 12, py + 85, 18, false, SOFT);
+        py += 130;
+    }
+
+    private void drawPanel(int x, int y, int w, int h) {
+        int ix = x + 36, iw = w - 72;
+        if (cur == null) {
+            int ly = y + 60;
+            String t = pageId.equals("alerts") ? "Clique un item pour voir sa courbe et ses prix." : "Rien à afficher ici pour l'instant.";
+            for (String l : c.wrap(t, iw, 20, false)) { c.text(l, ix, ly, 20, false, SOFT); ly += 32; }
+            return;
+        }
+        Ui.Card k = cur;
+        String org = curOrg;
+        head(k, sub(org, k), ix, y + 36, iw);
+        int by = y + h - 36 - 50;
+        boolean pinnable = pinnable(org, k);
+        String pin = client.isPinned(org, k.id()) ? "Désépingler" : "Épingler";
+        int pw = pinnable ? bw("Désépingler") : 0;
+        button("open", org.equals("sacks") && k.kind().equals("sack") ? "Voir tout le contenu" : "Voir tout le détail", ix, by, iw - (pinnable ? pw + 14 : 0), 50, true,
+                () -> { fiche = true; ficheScroll.reset(); selKey = key(org, k); transNs = System.nanoTime(); });
+        if (pinnable) button("pin", pin, ix + iw - pw, by, pw, 50, false, () -> togglePin(org, k));
+        py = y + 147;
+        pEnd = by - 24;
+        if (k.kind().equals("plain")) { for (Ui.Line l : k.tip()) { say(l.text(), ix, iw, tone(l.tone())); py -= 10; } }
+        else if (k.kind().equals("price")) pricePanel(k, ix, iw);
+        else if (k.kind().equals("sack")) sackPanel(k, ix, iw);
+        else switch (org) {
+            case "craft" -> craftPanel(k, ix, iw);
+            case "farm" -> farmPanel(k, ix, iw);
+            case "sell" -> sellPanel(k, ix, iw);
+            default -> { for (Ui.Line l : k.tip()) { say(l.text(), ix, iw, tone(l.tone())); py -= 10; } }
+        }
+        if (k.warn() && !k.kind().equals("sack") && py + 60 <= pEnd) {
+            c.box(ix, py, iw, 60, 20, SAND);
+            c.icon(Icon.WARN, ix + 22, py + 18, 24, WARN);
+            c.text(c.fit("Prix suspect : lis d'abord le détail.", iw - 80, 18, false), ix + 60, py + 30, 18, false, WARN);
+        }
+    }
+
+    private void head(Ui.Card k, String[] sub, int x, int y, int w) {
+        c.box(x, y, 84, 84, 24, PIC);
+        icon(k.kind(), k.id(), x + 42, y + 42, 60);
+        int size = c.tw(k.title(), 30, true) <= w - 104 ? 30 : 20;
+        c.text(c.fit(k.title(), w - 104, size, true), x + 104, y + 28, size, true, TEXT);
+        c.text(c.fit(sub[0].replace(" en stock", " dans tes sacks"), w - 104, 18, false), x + 104, y + 64, 18, false, SOFT);
+    }
+
+    private static boolean pinnable(String org, Ui.Card k) {
+        return !org.isEmpty() && !org.equals("sacks") && !org.equals("pins") && (k.kind().equals("item") || k.kind().equals("price") || k.kind().equals("plain"));
+    }
+
+    private void togglePin(String org, Ui.Card k) {
+        Map<String, Long> goal = new LinkedHashMap<>();
+        if (org.equals("farm")) for (Ui.Part p : k.parts()) goal.merge(p.id(), digits(p.label()), Long::sum);
+        client.togglePin(org, k.id(), goal);
+    }
+
+    /** Case chiffre : libelle, valeur, precision. */
+    private void stat(int x, int y, int w, int h, String label, String value, String more, boolean on, int col) {
+        c.box(x, y, w, h, 22, on ? BOX_ON : BOX);
+        c.text(c.fit(label, w - 44, 16, false), x + 22, y + (more.isEmpty() ? 28 : 31), 16, false, SOFT);
+        int size = c.tw(value, 26, true) <= w - 40 ? 26 : 20;
+        c.text(fitCoins(value, w - 40, size, true), x + 22, y + (more.isEmpty() ? 58 : 64), size, true, col);
+        if (!more.isEmpty()) c.text(c.fit(more, w - 44, 16, false), x + 22, y + 96, 16, false, SOFT);
+    }
+
+    /** Vendre : combien, comment, les deux facons de vendre, et le craft plus rentable s'il y en a un. */
+    private void sellPanel(Ui.Card k, int x, int w) {
+        String adv = val(k.tip(), "Conseil"), order = val(k.tip(), "Sell order"), direct = val(k.tip(), "Insta-sell"), net = val(k.tip(), "Net après taxes");
+        boolean inst = adv.equals("INSTA-SELL");
+        String num = number(!net.isEmpty() ? net : inst ? direct : order);
+        if (num.isEmpty()) { for (Ui.Line l : k.tip()) if (l.style().isEmpty()) { say(l.text(), x, w, tone(l.tone())); py -= 10; } return; }
+        big("Tu reçois, taxe déduite", num, false, x, w);
+        String why = "", part = "", time = about(val(k.tip(), "Vente estimée"));
+        for (Ui.Line l : k.detail()) {
+            if (why.isEmpty() && (l.text().startsWith("INSTA-SELL") || l.text().startsWith("SELL ORDER"))) why = l.text();
+            if (l.text().startsWith("Seulement ")) part = l.text().replaceAll("^Seulement ([\\d ]+) de tes ([\\d ]+) unités.*", "$1 sur $2");
+        }
+        long more = digits(number(order)) - digits(number(direct));
+        String todo;
+        if (adv.isEmpty()) todo = val(k.tip(), "Vente").equals("BIN") ? "Mets-le à l'Auction House en BIN. Temps de vente : " + time + "."
+                : "Crée un ordre de vente au Bazaar : personne n'achète tout de suite. Temps de vente : " + time + ".";
+        else if (inst) todo = "Vends tout de suite au Bazaar. " + why.replaceFirst("^INSTA-SELL\\. ", "").replaceFirst("^INSTA-SELL pour", "Tu peux en vendre")
+                .replace("Tout mettre en sell order", "Un ordre pour le tout").replace("Le sell order", "L'ordre de vente").replace("sell order", "ordre de vente");
+        else if (!part.isEmpty()) todo = "Crée un ordre de vente au Bazaar : il n'y a pas assez d'acheteurs pour tout prendre tout de suite. Compte " + time + ".";
+        else todo = "Crée un ordre de vente au Bazaar. Tu gagnes " + Fmt.coins(more) + " de plus qu'en vendant tout de suite, mais compte " + time + ".";
+        say(todo, x, w, 0xFFD5DAE2);
+        if (!adv.isEmpty() && py + 128 <= pEnd) {
+            int half = (w - 14) / 2;
+            String slow = val(k.tip(), "Sell order : durée");
+            stat(x, py, half, 128, "Ordre de vente", number(order), inst ? slow.isEmpty() ? "plus long" : about(slow) : time, !inst, TEXT);
+            stat(x + half + 14, py, half, 128, "Vente directe", number(direct), part.isEmpty() ? "immédiat" : part, inst, TEXT);
+            py += 154;
+        }
+        for (Ui.Line l : k.detail()) if (!l.icon().isEmpty() && l.text().contains(" rapporte ") && py + 80 <= pEnd) {
+            Ui.Card craft = null;
+            for (Ui.Section s : client.page("craft").sections()) for (Ui.Card z : s.cards()) if (craft == null && z.id().equals(l.icon())) craft = z;
+            final Ui.Card go = craft;
+            boolean hov = zone(x, py, w, 80, () -> { if (go != null) goCraft(go); });
+            c.box(x, py, w, 80, 22, MINT);
+            c.box(x, py, w, 80, 22, HOVER, anim("better", hov));
+            icon("item", l.icon(), x + 42, py + 40, 40);
+            String t = l.text(), gain = t.replaceAll(".* rapporte (.*) de plus.*", "$1"), st = craft == null ? "" : val(craft.tip(), "Étapes");
+            c.text(c.fit(t.replaceAll(" rapporte .*", "") + " rapporte plus", w - 140, 20, true), x + 80, py + 28, 20, true, TEXT);
+            c.text("+" + gain + (st.isEmpty() ? "" : ", " + st + " étapes"), x + 80, py + 54, 16, false, GOOD);
+            c.icon(Icon.ARROW, x + w - 46, py + 28, 24, TEXT);
+            py += 104;
+        }
+    }
+
+    /** Crafts : le gain, ce qu'il faut mettre dedans, le temps. */
+    private void craftPanel(Ui.Card k, int x, int w) {
+        List<Ui.Line> t = k.tip();
+        big("Tu gagnes en plus, par rapport à vendre les ingrédients", "+" + number(val(t, "Gain net")), true, x, w);
+        String made = val(t, "Forge"), st = val(t, "Étapes");
+        boolean forge = !made.isEmpty();
+        if (!forge) made = val(t, "Craft");
+        String units = made.replaceAll("^[^(]*\\((.*)\\)$", "$1");
+        say((forge ? "Forge " : "Fabrique ") + units + (st.isEmpty() ? "." : ", en " + st + " étapes.") + " Tu as déjà tout dans tes sacks.", x, w, 0xFFD5DAE2);
+        List<String[]> stats = new ArrayList<>();
+        stats.add(new String[]{"Vente estimée", about(val(t, "Vente estimée"))});
+        String dur = val(t, "Durée de forge");
+        if (!dur.isEmpty()) stats.add(new String[]{"Durée de forge, 7 slots", number(dur)});
+        else stats.add(new String[]{"Gain par craft", number(val(t, "Gain par craft"))});
+        int statY = pEnd - 88 - (k.warn() ? 74 : 0);
+        c.text("Il te faut", x, py + 6, 18, true, TEXT);
+        py += 26;
+        List<Ui.Part> ing = k.schema();
+        int n = Math.min(ing.size(), Math.max(1, (statY - 20 - py - 20) / 50));
+        c.box(x, py, w, n * 50 + 16, 22, BOX);
+        for (int i = 0; i < n; i++) {
+            Ui.Part p = ing.get(i);
+            int cy = py + 33 + i * 50;
+            if (i == n - 1 && ing.size() > n) { c.text("+ " + (ing.size() - i) + " autres dans le détail", x + 24, cy, 18, false, SOFT); break; }
+            icon("item", p.id(), x + 40, cy, 32);
+            String q = p.label() + (p.have() ? "" : " à fabriquer");
+            c.textR(q, x + w - 24, cy, 18, true, p.have() ? GOOD : WARN);
+            c.text(c.fit(client.itemName(p.id()), w - 110 - c.tw(q, 18, true), 18, false), x + 70, cy, 18, false, TEXT);
+        }
+        py += n * 50 + 36;
+        if (py + 88 > pEnd) return;
+        int half = (w - 14) / 2;
+        for (int i = 0; i < 2; i++) stat(x + i * (half + 14), py, half, 88, stats.get(i)[0], stats.get(i)[1], "", false, TEXT);
+        py += 108;
+    }
+
+    /** Ressources d'un objectif : id -> {utilise pour ces crafts, manquant, total dans les sacks}. */
+    private static Map<String, long[]> farmRes(Ui.Card k) {
+        Map<String, long[]> res = new LinkedHashMap<>();
+        for (Ui.Part p : k.parts()) res.computeIfAbsent(p.id(), z -> new long[]{0, 0, p.stock()})[p.have() ? 0 : 1] += digits(p.label());
+        return res;
+    }
+
+    /** A farmer : le gain, puis le tableau Il faut / Tu as / Reste. */
+    private void farmPanel(Ui.Card k, int x, int w) {
+        Map<String, long[]> res = farmRes(k);
+        if (res.isEmpty()) { say("Tu as masqué cet item. Ouvre le détail pour le remettre dans la liste.", x, w, SOFT); return; }
+        String gain = number(val(k.tip(), "Gain total"));
+        big("Gain possible, taxe déduite", (gain.startsWith("-") ? "" : "+") + gain, !gain.startsWith("-"), x, w);
+        int miss = 0;
+        for (long[] v : res.values()) if (v[1] > 0) miss++;
+        say(miss == 0 ? "Tu as tout : il ne reste qu'à fabriquer." : "Il te manque " + miss + " ressource" + (miss > 1 ? "s" : "") + " pour faire " + k.sub() + ". Vente estimée : " + about(val(k.tip(), "Vente estimée")) + ".", x, w, 0xFFD5DAE2);
+        for (Ui.Line l : k.tip()) if (l.text().startsWith("Requires")) { say(l.text().replace("Requires:", "Il te faut :"), x, w, WARN); }
+        String[] hd = {"Il faut", "Tu as", "Reste"};
+        int[] wd = new int[3], cr = new int[3];
+        for (int i = 0; i < 3; i++) wd[i] = c.tw(hd[i], 16, false);
+        for (long[] v : res.values()) { long[] q = {v[0] + v[1], v[2], v[1]}; for (int i = 0; i < 3; i++) wd[i] = Math.max(wd[i], c.tw(Fmt.exact(q[i]), 18, true)); }
+        cr[2] = x + w - 24; cr[1] = cr[2] - wd[2] - 22; cr[0] = cr[1] - wd[1] - 22;
+        boolean need = cr[0] - wd[0] - x - 70 > 110;        // nombres enormes : on retire "Il faut" plutot que d'abreger
+        int nameR = need ? cr[0] - wd[0] - 14 : cr[0];
+        int limit = pEnd - (k.warn() ? 74 : 0), n = Math.min(res.size(), Math.max(1, (limit - py - 60) / 48)), i = 0;
+        c.box(x, py, w, 56 + n * 48, 22, BOX);
+        c.text("Ressource", x + 24, py + 26, 16, false, SOFT);
+        for (int j = need ? 0 : 1; j < 3; j++) c.textR(hd[j], cr[j], py + 26, 16, false, SOFT);
+        for (Map.Entry<String, long[]> e : res.entrySet()) {
+            int cy = py + 70 + i * 48;
+            c.rect(x + 20, cy - 24, w - 40, 1, LINE);
+            if (i++ == n - 1 && res.size() > n) { c.text("+ " + (res.size() - n + 1) + " autres dans le détail", x + 24, cy, 18, false, SOFT); break; }
+            long[] v = e.getValue();
+            icon("item", e.getKey(), x + 40, cy, 32);
+            c.text(c.fit(client.itemName(e.getKey()), nameR - x - 70, 18, false), x + 70, cy, 18, false, TEXT);
+            if (need) c.textR(Fmt.exact(v[0] + v[1]), cr[0], cy, 18, false, TEXT);
+            c.textR(Fmt.exact(v[2]), cr[1], cy, 18, true, v[2] > 0 ? GOOD : SOFT);
+            if (v[1] > 0) c.textR(Fmt.exact(v[1]), cr[2], cy, 18, true, WARN); else c.icon(Icon.CHECK, cr[2] - 22, cy - 12, 24, GOOD);
+        }
+        py += 56 + n * 48 + 20;
+    }
+
+    private void sackPanel(Ui.Card k, int x, int w) {
+        big("Valeur du contenu, taxe déduite", number(val(k.detail(), "Valeur nette (comme Vendre)")), false, x, w);
+        String pages = val(k.detail(), "Pages lues");
+        say(pages.isEmpty() ? "Lu " + val(k.detail(), "Dernière lecture") + ". Il se met à jour tout seul quand tu farmes." : "Pages lues : " + pages + ".", x, w, pages.isEmpty() ? 0xFFD5DAE2 : WARN);
+        List<String[]> in = new ArrayList<>();
+        boolean on = false;
+        for (Ui.Line l : k.detail()) { if ("H".equals(l.style())) on = l.text().equals("Contenu complet"); else if (on) in.addAll(kvs(List.of(l))); }
+        int n = Math.min(in.size(), (pEnd - py - 16) / 44);
+        if (n < 1) return;
+        c.box(x, py, w, n * 44 + 16, 22, BOX);
+        for (int i = 0; i < n; i++) {
+            int cy = py + 30 + i * 44;
+            if (i == n - 1 && in.size() > n) { c.text("+ " + (in.size() - i) + " autres dans le contenu complet", x + 24, cy, 18, false, SOFT); break; }
+            String[] v = in.get(i)[1].split(" {2}");
+            c.textR(v.length > 1 ? v[1] : "", x + w - 24, cy, 18, true, TEXT);
+            c.textR(v[0], x + w - 124, cy, 18, false, SOFT);
+            c.text(c.fit(in.get(i)[0], w - 160 - c.tw(v[0], 18, false), 18, false), x + 24, cy, 18, false, TEXT);
+        }
+    }
+
+    private void pricePanel(Ui.Card k, int x, int w) {
+        String ask = number(val(k.detail(), "Achat instantané"));
+        if (ask.isEmpty()) { for (Ui.Line l : k.detail()) say(l.text(), x, w, tone(l.tone())); return; }
+        c.text("Prix d'achat instantané", x, py + 10, 16, false, SOFT);
+        c.textGrad(ask, x - 2, py + 66, c.tw(ask, 72, false) > w - 70 ? 30 : 72, false, IVORY, SLATE);
+        py += 124;
+        py += ranges(x, py) + 14;
+        int ch = Math.min(280, pEnd - py - 206);
+        if (ch >= 120) { drawChart(x, py, w, ch, k.id()); py += ch + 14; }
+        List<String[]> v = new ArrayList<>();
+        for (String[] e : kvs(k.detail())) if (e[0].matches("(1 h|24 h|7 jours|30 jours).*")) v.add(e);
+        int half = (w - 14) / 2;
+        for (int i = 0; i < Math.min(4, v.size()); i++) {
+            int bx = x + i % 2 * (half + 14), y = py + i / 2 * 94;
+            if (y + 84 > pEnd) break;
+            boolean known = !v.get(i)[1].startsWith("pas");
+            stat(bx, y, half, 84, "Sur " + v.get(i)[0], known ? v.get(i)[1].split(" {2}")[0] : "en attente", "", false, known ? tone(Ui.Tone.valueOf(v.get(i)[2])) : SOFT);
+        }
+        py = pEnd;
+    }
+
+    /** Choix de la duree de la courbe ; renvoie la hauteur prise. */
+    private int ranges(int x, int y) {
+        for (int i = 0; i < Curves.NAMES.length; i++) {
+            final int ri = i;
+            int w = c.tw(Curves.NAMES[i], 18, false) + 40;
+            button("range" + i, Curves.NAMES[i], x, y, w, 40, curveRange == i, () -> curveRange = ri);
+            x += w + 8;
+        }
+        return 40;
+    }
+
+    private void helpPanel(int x, int y, int w) {
+        py = y + 40;
+        pEnd = c.h - M - 30;
+        c.text("Par où commencer", x + 36, py + 10, 30, true, TEXT);
+        py += 56;
+        String[] s = {"1. Tape /sacks et ouvre chaque sack une seule fois : le mod lit ce qu'il y a dedans, puis suit tout seul.",
+                "2. Onglet Vendre : tes items, combien ils valent et comment les vendre.",
+                "3. Onglet Crafts : ce que tu peux fabriquer avec tes sacks, jamais à perte.",
+                "4. Onglet À farmer : ce qu'il te manque pour un craft rentable.",
+                "Clique un item pour l'essentiel, puis Voir tout le détail pour le calcul complet."};
+        for (String l : s) say(l, x + 36, w - 72, 0xFFD5DAE2);
+    }
+
+    // ---------------------------------------------------------------- fiche complete
+
+    /** Ligne de fiche deja decoupee. kind : K libelle/valeur, V valeur seule, T texte, S etape, - petit texte sous une etape. */
+    private record Ent(char kind, String text, String val, int col, String icon, int h) {}
+
+    private record Block(String title, List<Ent> ents, int h) {}
+
+    private List<Ent> entries(List<Ui.Line> lines, int w) {
+        List<Ent> out = new ArrayList<>();
+        for (Ui.Line l : lines) {
+            String st = l.style(), ic = l.icon();
+            int col = tone(l.tone());
+            switch (st) {
+                case "ARROW", "SP" -> { }
+                case "KV" -> {
+                    int tab = l.text().indexOf('\t'), in = ic.isEmpty() ? 0 : 46;
+                    String a = l.text().substring(0, tab), v = l.text().substring(tab + 1);
+                    if (c.tw(a, 18, false) + c.tw(v, 18, true) + 20 <= w - in) out.add(new Ent('K', a, v, col, ic, ic.isEmpty() ? 34 : 46));
+                    else {
+                        out.add(new Ent('K', c.fit(a, w - in, 18, false), "", col, ic, ic.isEmpty() ? 30 : 42));
+                        for (String x : c.wrap(v, w, 18, true)) out.add(new Ent('V', "", x, col, "", 30));
                     }
-                    if (rm < 0) for (int i = 0; i < row.size(); i++) if (row.get(i).label().equals("+") || row.get(i).label().equals("-")) { rm = i; break; }
-                    if (rm < 0) break;
-                    row.remove(rm);
                 }
-                for (Btn b0 : row) {
-                    int bw0 = Math.max(16, tw(b0.label()) + 10);
-                    detailBtns.add(new Btn(bx2, by2, bw0, 14, b0.label(), b0.color(), b0.act()));
-                    bx2 += bw0 + 3;
+                case "STEP" -> {
+                    int dot = l.text().indexOf(". ");
+                    List<String> t = c.wrap(l.text().substring(dot + 2), w - 92, 18, false);
+                    for (int i = 0; i < t.size(); i++) out.add(new Ent('S', t.get(i), i == 0 ? l.text().substring(0, dot) : "", col, i == 0 ? ic : "", i == 0 ? 44 : 26));
+                }
+                default -> {
+                    boolean under = ic.equals("--");
+                    int in = under ? 92 : ic.isEmpty() ? 0 : 46;
+                    List<String> t = c.wrap(l.text(), w - in, under ? 16 : 18, false);
+                    for (int i = 0; i < t.size(); i++) out.add(new Ent(under ? '-' : 'T', t.get(i), "", col, under || i > 0 ? "" : ic, under ? 24 : i == 0 && !ic.isEmpty() ? 46 : 28));
                 }
             }
         }
-        // ---- epingler (tous les onglets) + suivi HUD (A farmer seulement) + historique externe (Prix)
-        String org = origin();
-        if (!org.isEmpty() && !org.equals("sacks") && (k.kind().equals("item") || k.kind().equals("price") || k.kind().equals("plain"))) {
-            final String pid = k.id(), po = org;
-            boolean pinned = client.isPinned(po, pid);
-            String pinLab = pinned ? "Désépingler" : "Épingler";
-            int pw0 = tw("Désépingler") + 16, pby = y + 6;
-            int pbx = x + w - 10 - (k.badge() == null || k.badge().isEmpty() ? 0 : tw(k.badge()) + 12) - pw0;
-            Map<String, Long> goal = new java.util.LinkedHashMap<>();
-            if (po.equals("farm")) for (Ui.Part pt : k.parts()) goal.merge(pt.id(), parseQty(pt.label()), Long::sum);
-            detailBtns.add(new Btn(pbx, pby, pw0, 14, pinLab, ACCENT, () -> client.togglePin(po, pid, goal)));
+        return out;
+    }
+
+    /** Blocs de la fiche (un titre + ses lignes) ; un bloc plus haut que la vue continue dans le suivant. */
+    private List<Block> blocks(Ui.Card k, String org, int w, int maxH) {
+        List<Block> out = new ArrayList<>();
+        List<Ui.Line> src = k.detail().isEmpty() ? k.tip() : k.detail();
+        for (int i = 0; i < src.size(); ) {
+            boolean head = "H".equals(src.get(i).style());
+            String title = head ? src.get(i).text() : "À savoir";
+            int to = head ? i + 1 : i;
+            int from = to;
+            while (to < src.size() && !"H".equals(src.get(to).style())) to++;
+            i = Math.max(to, i + 1);
+            add(out, title, entries(src.subList(from, to), w - 48), maxH);
+            if (i == to && out.size() == 1 && org.equals("craft") && !k.schema().isEmpty()) {   // la recette, juste apres le resultat
+                List<Ui.Line> r = new ArrayList<>();
+                for (Ui.Part p : k.schema()) r.add(Ui.Line.kv(client.itemName(p.id()), p.label() + (p.have() ? "" : " à fabriquer"), p.have() ? Ui.Tone.GOOD : Ui.Tone.WARN, p.id()));
+                add(out, "Recette", entries(r, w - 48), maxH);
+            }
         }
-        long chosen = client.farmCrafts(k.id());
-        long curShown = 0;
-        try { curShown = Long.parseLong(k.sub().replaceAll("\\D", "")); } catch (Exception ignored) { }
-        for (Btn bt : detailBtns) {
-            boolean sel = k.kind().equals("price") ? bt.label().equals(com.skyflip.core.Curves.NAMES[curveRange]) : bt.label().equals(String.valueOf(chosen))
-                    || (bt.label().startsWith("Max") && (chosen == Long.MAX_VALUE || (chosen > 0 && chosen >= k.max())))
-                    || (chosen > 0 && bt.label().equals(String.valueOf(curShown)));
-            frame(g, bt.x(), bt.y(), bt.w(), bt.h(), bt.color(), sel ? ACCENT : 0xFF1A1E26);
-            text(g, bt.label(), bt.x() + (bt.w() - tw(bt.label())) / 2, bt.y() + 3, sel ? INK : bt.color());
+        return out;
+    }
+
+    private static void add(List<Block> out, String title, List<Ent> ents, int maxH) {
+        List<Ent> part = new ArrayList<>();
+        int h = 76;
+        for (Ent e : ents) {
+            if (h + e.h() > maxH && !part.isEmpty() && e.kind() != '-') {
+                out.add(new Block(title, part, h));
+                if (!title.endsWith(" (suite)")) title += " (suite)";
+                part = new ArrayList<>();
+                h = 76;
+            }
+            part.add(e);
+            h += e.h();
+        }
+        out.add(new Block(title, part, h));
+    }
+
+    private void drawFiche() {
+        Ui.Card k = cur;
+        String org = curOrg;
+        int x = M, y = TOP, w = c.w - 2 * M, h = c.h - M - TOP, ix = x + 36, iw = w - 72;
+        c.box(x, y, w, h, 26, GLASS);
+        // en-tete : retour, item, montant, epingler
+        int bk = c.tw("Retour", 18, false) + 82;
+        button("back", ix, y + 36, bk, 50, false, () -> { fiche = false; transNs = System.nanoTime(); });
+        c.icon(Icon.BACK, ix + 24, y + 49, 24, TEXT);
+        c.text("Retour", ix + 56, y + 61, 18, false, TEXT);
+        int right = ix + iw;
+        if (pinnable(org, k)) {
+            String lab = client.isPinned(org, k.id()) ? "Désépingler" : "Épingler";
+            right -= bw(lab);
+            button("pin", lab, right, y + 36, bw(lab), 50, false, () -> togglePin(org, k));
+            right -= 24;
+        }
+        c.textR(k.badge(), right, y + 61, 30, true, badgeCol(org, k));
+        right -= c.tw(k.badge(), 30, true) + 24;
+        head(k, sub(org, k), ix + bk + 28, y + 19, right - ix - bk - 28);
+        int top = y + 126;
+        if (org.equals("farm") && k.kind().equals("item")) { farmTools(k, ix, top, iw); top += 70; }
+        if (k.kind().equals("price")) {
+            ranges(ix, top);
+            c.textR("Bleu : achat instantané.  Vert : vente instantanée.", ix + iw, top + 20, 16, false, SOFT);
+            int ch = Math.min(320, h / 3);
+            drawChart(ix, top + 54, iw, ch, k.id());
+            top += 54 + ch + 20;
+        }
+        // blocs ranges en colonnes, dans l'ordre de lecture
+        int view = y + h - 20 - top, cols = iw >= 1500 ? 3 : 2, cw = (iw - 14 - (cols - 1) * 20) / cols;
+        List<Block> bl = blocks(k, org, cw, Math.max(400, view));
+        int total = 0, col = 0, cy = 0, tall = 0;
+        for (Block b : bl) total += b.h() + 20;
+        int goal = total / cols;
+        int[][] at = new int[bl.size()][];
+        for (int i = 0; i < bl.size(); i++) {
+            int bh = bl.get(i).h();
+            if (cy > 0 && cy + bh / 2 > goal && col < cols - 1) { col++; cy = 0; }
+            at[i] = new int[]{col, cy};
+            cy += bh + 20;
+            tall = Math.max(tall, cy);
+        }
+        viewH = view;
+        int off = ficheScroll.step(frameDt, tall - 20, view);
+        if (ficheScroll.max > 0) bar(ix + iw - 5, top, view, off, ficheScroll.max);
+        c.clip(x, top, w, view);
+        clip0 = top; clip1 = top + view;
+        for (int i = 0; i < bl.size(); i++) {
+            Block b = bl.get(i);
+            int bx = ix + at[i][0] * (cw + 20), by = top - off + at[i][1];
+            if (by + b.h() < top || by > top + view) continue;
+            c.box(bx, by, cw, b.h(), 22, BOX);
+            c.text(c.fit(b.title(), cw - 48, 20, true), bx + 24, by + 34, 20, true, TEXT);
+            int ey = by + 58;
+            for (Ent e : b.ents()) { drawEnt(e, bx + 24, ey, cw - 48); ey += e.h(); }
+        }
+        c.unclip();
+        clip0 = 0; clip1 = Integer.MAX_VALUE;
+    }
+
+    private void drawEnt(Ent e, int x, int y, int w) {
+        double cy = y + e.h() / 2.0;
+        int in = e.icon().isEmpty() ? 0 : 46;
+        switch (e.kind()) {
+            case 'S' -> {
+                if (!e.val().isEmpty()) {
+                    c.box(x, (int) cy - 16, 32, 32, 16, MAIN);
+                    c.textC(e.val(), x + 16, cy, 16, true, INK);
+                    if (!e.icon().isEmpty()) icon("item", e.icon(), x + 62, cy, 32);
+                }
+                c.text(e.text(), x + 92, e.val().isEmpty() ? cy - 6 : cy, 18, false, e.col());   // suite de ligne : resserree
+            }
+            case '-' -> c.text(e.text(), x + 92, cy - 2, 16, false, SOFT);
+            default -> {
+                if (in > 0) icon("item", e.icon(), x + 16, cy, 32);
+                c.text(e.text(), x + in, cy, 18, false, e.kind() == 'T' ? e.col() : SOFT);
+                c.textR(e.val(), x + w, cy, 18, true, e.col());
+            }
         }
     }
 
+    /** A farmer : choix du nombre de crafts et black list. */
+    private void farmTools(Ui.Card k, int x, int y, int w) {
+        String id = k.id();
+        boolean bl = client.isBlacklisted(id);
+        String lab = bl ? "Remettre dans la liste" : "Masquer cet item";
+        button("bl", lab, x + w - bw(lab), y, bw(lab), 50, false, () -> { client.toggleBlacklist(id); fiche = false; });
+        long max = k.max(), n = Math.max(1, digits(k.sub())), chosen = client.farmCrafts(id);
+        if (bl || max <= 1) return;
+        c.text("Combien de crafts ?", x, y + 25, 18, false, SOFT);
+        x += c.tw("Combien de crafts ?", 18, false) + 20;
+        x = qty("-", x, y, false, () -> client.setFarmCrafts(id, Math.max(1, n - 1)));
+        for (long v : new long[]{1, 5, 10, 15, 30, 50, 100}) if (v < max) x = qty(Long.toString(v), x, y, chosen > 0 && n == v, () -> client.setFarmCrafts(id, client.farmCrafts(id) == v ? 0 : v));
+        x = qty("+", x, y, false, () -> client.setFarmCrafts(id, Math.min(max, n + 1)));
+        qty("Max : " + Fmt.exact(max), x, y, chosen >= max, () -> client.setFarmCrafts(id, Long.MAX_VALUE));
+    }
+
+    private int qty(String lab, int x, int y, boolean on, Runnable act) {
+        int w = Math.max(50, c.tw(lab, 18, true) + 32);
+        button("q" + lab.charAt(0) + lab.length(), lab, x, y, w, 50, on, act);
+        return x + w + 8;
+    }
 
     // ---------------------------------------------------------------- courbes de prix
 
-    private void drawChart(GuiGraphicsExtractor g, int x, int y, int w, int h, String id) {
-        frame(g, x, y, w, h, LINE, 0xFF08090C);
-        com.skyflip.core.Curves.Pts p = client.curves.get(id, curveRange);
+    private void drawChart(int x, int y, int w, int h, String id) {
+        c.box(x, y, w, h, 22, BOX);
+        Curves.Pts p = client.curves.get(id, curveRange);
         long now = System.currentTimeMillis(), win = client.curves.windowMs(curveRange, now), t0 = now - win;
-        int lm = 44, px0 = x + lm, pw = w - lm - 8, py0 = y + 8, ph = h - 22;
+        int px0 = x + 88, pw = w - 88 - 24, py0 = y + 26, ph = h - 70;
         double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
         int n = 0;
         for (int i = 0; i < p.size(); i++) {
@@ -1060,135 +1243,120 @@ public final class SkyFlipScreen extends Screen {
             n++;
         }
         if (n < 2) {
-            String msg = curveRange == 0
-                    ? "Récente = ta session de jeu : les points arrivent toutes les minutes depuis le lancement du jeu."
-                    : "Chargement de l'historique... Si rien n'arrive, la source ne répond pas : seules tes mesures s'afficheront.";
-            int ly = y + h / 2 - 8;
-            for (String l : wrap(msg, w - 20)) { text(g, l, x + 10, ly, DIM); ly += 10; }
+            int ly = y + h / 2 - 20;
+            for (String l : c.wrap(curveRange == 0 ? "Les points arrivent toutes les minutes depuis le lancement du jeu."
+                    : "Chargement de l'historique. Si rien n'arrive, la source ne répond pas : seules tes mesures s'afficheront.", w - 60, 18, false)) { c.textC(l, x + w / 2.0, ly, 18, false, SOFT); ly += 28; }
             return;
         }
-        double pad = (hi - lo) * 0.1;
-        if (hi - lo < 1e-9) pad = Math.max(0.1, hi * 0.01);
+        double pad = hi - lo < 1e-9 ? Math.max(0.1, hi * 0.01) : (hi - lo) * 0.1;
         lo = Math.max(0, lo - pad); hi += pad;   // un prix n'est jamais negatif
         for (int k = 0; k <= 3; k++) {
             int yy = py0 + (ph - 1) * k / 3;
-            rect(g, px0, yy, pw, 1, 0x22FFFFFF);
-            text(g, hi < 100_000 ? Fmt.unit(hi - (hi - lo) * k / 3) : Fmt.coins(hi - (hi - lo) * k / 3), x + 3, yy - 3, DIM);
+            double v = hi - (hi - lo) * k / 3;
+            c.rect(px0, yy, pw, 1, LINE);
+            c.textR(hi < 100_000 ? Fmt.unit(v) : Fmt.coins(v), px0 - 12, yy, 16, false, SOFT);
         }
         long winMin = win / 60000;
-        String[] left = {"lancement du jeu (-" + (winMin < 120 ? winMin + " min" : winMin / 60 + " h") + ")", "-24 h", "-7 j", "-30 j"};
-        text(g, left[curveRange], px0, y + h - 11, DIM);
-        text(g, "maintenant", px0 + pw - tw("maintenant"), y + h - 11, DIM);
+        String[] left = {"il y a " + (winMin < 120 ? winMin + " min" : winMin / 60 + " h"), "il y a 24 h", "il y a 7 jours", "il y a 30 jours"};
+        c.text(left[curveRange], px0, y + h - 22, 16, false, SOFT);
+        c.textR("maintenant", px0 + pw, y + h - 22, 16, false, SOFT);
         long maxGap = client.curves.gapMs(id, curveRange, now);
-        for (int s = 0; s < 2; s++) {
+        for (int s = 1; s >= 0; s--) {
             float[] v = s == 0 ? p.ask() : p.bid();
-            int color = s == 0 ? INFO : GOOD;
-            int prevX = -1, prevY = -1;
+            int color = s == 0 ? 0xFFBFD0E8 : 0xFF93CBAA, prevX = -1, prevY = -1;
             long prevT = 0;
             for (int i = 0; i < p.size(); i++) {
                 long tm = p.timeMs(i);
                 if (tm < t0 || v[i] <= 0) continue;
-                int xx = px0 + (int) ((tm - t0) * (pw - 1) / win);
-                int yy = py0 + (int) ((hi - v[i]) / (hi - lo) * (ph - 1));
+                int xx = px0 + (int) ((tm - t0) * (pw - 1) / win), yy = py0 + (int) ((hi - v[i]) / (hi - lo) * (ph - 1));
                 if (prevX >= 0 && tm - prevT <= maxGap && xx > prevX) {
                     int ly = prevY;
-                    for (int c = prevX + 1; c <= xx; c++) {
-                        int cy2 = prevY + (yy - prevY) * (c - prevX) / (xx - prevX);
-                        rect(g, c, Math.min(ly, cy2), 1, Math.abs(cy2 - ly) + 1, color);
-                        ly = cy2;
+                    for (int cx = prevX + 1; cx <= xx; cx++) {
+                        int cy = prevY + (yy - prevY) * (cx - prevX) / (xx - prevX);
+                        if (s == 0) c.rect(cx, cy, 1, py0 + ph - cy, 0x16A6B7CE);     // voile sous la courbe d'achat
+                        c.rect(cx, Math.min(ly, cy) - 1, 1, Math.abs(cy - ly) + 2, color);
+                        ly = cy;
                     }
-                } else rect(g, xx, yy, 1, 1, color);
+                } else c.rect(xx, yy - 1, 2, 2, color);
                 prevX = xx; prevY = yy; prevT = tm;
             }
         }
-        // survol : valeur du point le plus proche
-        if (lastMx >= px0 && lastMx < px0 + pw && lastMy >= y && lastMy < y + h) {
-            long tm = t0 + (long) (lastMx - px0) * win / Math.max(1, pw - 1);
-            int best = -1;
-            long bd = Long.MAX_VALUE;
-            for (int i = 0; i < p.size(); i++) { long d = Math.abs(p.timeMs(i) - tm); if (p.timeMs(i) >= t0 && d < bd) { bd = d; best = i; } }
-            if (best >= 0) {
-                int xx = px0 + (int) ((p.timeMs(best) - t0) * (pw - 1) / win);
-                rect(g, xx, py0, 1, ph, 0x66FFFFFF);
-                long ageMin = Math.max(0, (now - p.timeMs(best)) / 60000);
-                String lab = (ageMin < 90 ? "il y a " + ageMin + " min" : ageMin < 2880 ? "il y a " + ageMin / 60 + " h" : "il y a " + ageMin / 1440 + " j")
-                        + " : achat " + Fmt.unit(p.ask()[best]) + " | vente " + Fmt.unit(p.bid()[best]);
-                int lx = Math.min(px0 + pw - tw(lab) - 4, Math.max(px0 + 2, xx - tw(lab) / 2));
-                rect(g, lx - 2, y + 2, tw(lab) + 4, 11, 0xE00D0F13);
-                text(g, lab, lx, y + 4, TEXT);
-            }
-        }
+        if (!over(px0, y, pw, h)) return;
+        long tm = t0 + (long) (mx - px0) * win / Math.max(1, pw - 1), bd = Long.MAX_VALUE;
+        int best = -1;
+        for (int i = 0; i < p.size(); i++) { long d = Math.abs(p.timeMs(i) - tm); if (p.timeMs(i) >= t0 && d < bd) { bd = d; best = i; } }
+        if (best < 0) return;
+        c.rect(px0 + (int) ((p.timeMs(best) - t0) * (pw - 1) / win), py0, 1, ph, 0x90F0E6E1);
+        long age = Math.max(0, (now - p.timeMs(best)) / 60000);
+        tip(age < 90 ? "Il y a " + age + " min" : age < 2880 ? "Il y a " + age / 60 + " h" : "Il y a " + age / 1440 + " jours",
+                List.of(Ui.Line.kv("Achat", Fmt.unit(p.ask()[best]), Ui.Tone.NORMAL), Ui.Line.kv("Vente", Fmt.unit(p.bid()[best]), Ui.Tone.GOOD)));
     }
 
-    // ---------------------------------------------------------------- pages Notifications et HUD
+    // ---------------------------------------------------------------- bulle d'aide
 
-    private final List<Btn> pageBtns = new ArrayList<>();
-    private boolean dragging;
-    private int dragDx, dragDy;
-    private String backPage = "sell";
+    private void tip(String title, List<Ui.Line> lines) { tooltipTitle = title; tooltip = lines; }
 
-    private void checkRow(GuiGraphicsExtractor g, int x, int y, int w, String label, String desc, boolean on, Runnable toggle, int mx, int my) {
-        boolean hov = mx >= x && mx < x + w && my >= y && my < y + 22;
-        if (hov) rect(g, x, y, w, 22, 0x18FFFFFF);
-        frame(g, x + 4, y + 5, 12, 12, on ? GOOD : LINE, 0xFF08090C);
-        if (on) check(g, x + 7, y + 7, GOOD);
-        text(g, label, x + 24, y + 2, TEXT);
-        text(g, fit(desc, w - 30), x + 24, y + 12, DIM);
-        pageBtns.add(new Btn(x, y, w, 22, label, GOOD, toggle));
+    private void drawTooltip() {
+        if (tooltip == null) return;
+        List<Ent> es = entries(tooltip.stream().filter(l -> !l.text().isEmpty()).toList(), 380);
+        int w = c.tw(tooltipTitle, 18, true), h = 48;
+        for (Ent e : es) { w = Math.max(w, c.tw(e.text(), 18, false) + (e.val().isEmpty() ? 0 : c.tw(e.val(), 18, true) + 30)); h += e.h(); }
+        w += 44;
+        if (!es.isEmpty()) h += 8;
+        int x = Math.max(8, Math.min(c.w - w - 8, mx + 18)), y = my + 24 + h > c.h ? my - h - 10 : my + 24;
+        c.layer();
+        c.box(x, y, w, h, 18, DARK);
+        c.text(tooltipTitle, x + 22, y + 24, 18, true, TEXT);
+        int ey = y + 42;
+        for (Ent e : es) { drawEnt(e, x + 22, ey, w - 44); ey += e.h(); }
     }
 
-    private static long parseQty(String label) {
-        try { return Long.parseLong(label.replaceAll("\\D", "")); } catch (Exception e) { return 0; }
+    // ---------------------------------------------------------------- notifications
+
+    private void drawNotifs(int x, int y, int w) {
+        Config k = client.config();
+        toggle("Hausse de prix", "Un item de tes sacks a assez monté pour vendre.", k.nRise, () -> k.nRise = !k.nRise, x, y, w, 0);
+        toggle("Prix suspect", "Une hausse ressemble à une manipulation.", k.nSuspect, () -> k.nSuspect = !k.nSuspect, x, y, w, 1);
+        toggle("Taxe Bazaar", "Quand le mod lit ta taxe dans le menu d'Elizabeth.", k.nTax, () -> k.nTax = !k.nTax, x, y, w, 2);
+        toggle("Sacks lus", "Confirmation à chaque sack ouvert.", k.nSacks, () -> k.nSacks = !k.nSacks, x, y, w, 3);
+        toggle("Objectif atteint", "Quand un suivi À farmer est complet.", k.nGoal, () -> k.nGoal = !k.nGoal, x, y, w, 4);
+        toggle("Son", "Petit bip quand une notification apparaît.", k.nSound, () -> k.nSound = !k.nSound, x, y, w, 5);
     }
 
-    private void drawNotifs(GuiGraphicsExtractor g, int mx, int my) {
-        pageBtns.clear();
-        Config c = client.config();
-        int x = cx + 4, y = cy, w = Math.min(cw - 8, 420), step = Math.max(22, Math.min(28, (ch - 62) / 6));   // petit ecran : lignes resserrees
-        text(g, "Popups à l'écran : coche celles que tu veux.", x, y, DIM);
-        y += 16;
-        Runnable save = () -> { client.configChanged(); };
-        checkRow(g, x, y, w, "Hausse de prix", "Un item de tes sacks a assez monté pour vendre.", c.nRise, () -> { c.nRise = !c.nRise; save.run(); }, mx, my); y += step;
-        checkRow(g, x, y, w, "Prix suspect", "Une hausse ressemble à une manipulation.", c.nSuspect, () -> { c.nSuspect = !c.nSuspect; save.run(); }, mx, my); y += step;
-        checkRow(g, x, y, w, "Taxe Bazaar", "Quand le mod lit ta taxe dans le menu Elizabeth.", c.nTax, () -> { c.nTax = !c.nTax; save.run(); }, mx, my); y += step;
-        checkRow(g, x, y, w, "Sacks lus", "Confirmation à chaque sack ouvert.", c.nSacks, () -> { c.nSacks = !c.nSacks; save.run(); }, mx, my); y += step;
-        checkRow(g, x, y, w, "Objectif atteint", "Quand un suivi À farmer (HUD) est complet.", c.nGoal, () -> { c.nGoal = !c.nGoal; save.run(); }, mx, my); y += step;
-        checkRow(g, x, y, w, "Son", "Petit bip quand une notification apparaît.", c.nSound, () -> { c.nSound = !c.nSound; save.run(); }, mx, my); y += step + 6;
-        int bw = tw("Tester une notification") + 16;
-        boolean h1 = mx >= x && mx < x + bw && my >= y && my < y + 16;
-        frame(g, x, y, bw, 16, ACCENT, h1 ? TILE_HOVER : PANEL2);
-        text(g, "Tester une notification", x + 8, y + 4, ACCENT);
-        pageBtns.add(new Btn(x, y, bw, 16, "test", ACCENT, () -> client.toasts.push("\u25B2 HAUSSE  Enchanted Coal  +24%", "1.2k -> 1.5k l'unité, 3 000 en stock\nGain potentiel : 900 000 coins", Toasts.WARN)));
-        String where = "Position et taille : onglet HUD.";
-        text(g, where, x + bw + 12, y + 4, DIM);
+    private void toggle(String label, String desc, boolean on, Runnable flip, int x, int y, int w, int i) {
+        y += i * 80;
+        boolean hov = zone(x, y, w, 80, () -> { flip.run(); changed(); });
+        rowBack("n" + i, x, y, w, 80, false, hov, i < 5);
+        c.text(label, x + 24, y + 28, 20, true, TEXT);
+        c.text(c.fit(desc, w - 140, 16, false), x + 24, y + 55, 16, false, SOFT);
+        double a = anim("t" + i, on);
+        int sx = x + w - 84;
+        c.box(sx, y + 24, 60, 32, 16, BTN);
+        c.box(sx, y + 24, 60, 32, 16, MAIN, a);
+        c.box(sx + 5 + (int) Math.round(28 * a), y + 29, 22, 22, 11, on ? KNOB : KNOB_OFF);
+    }
+
+    private void notifPanel(int x, int y, int w, int h) {
+        int ix = x + 36, iw = w - 72;
+        py = y + 40;
+        pEnd = y + h - 30;
+        c.text("Affichage", ix, py + 10, 30, true, TEXT);
+        py += 56;
         if (!client.toasts.hudOk) {
-            text(g, fit("Le HUD n'a pas pu s'enregistrer : les notifications restent dans le chat.", w), x, y + 24, WARN);
-            text(g, fit("Raison : " + client.toasts.hudError, w), x, y + 36, DIM);
+            say("Le jeu n'a pas accepté l'affichage à l'écran : les notifications restent dans le chat.", ix, iw, WARN);
+            say("Raison : " + client.toasts.hudError, ix, iw, SOFT);
         } else {
-            // Temps des popups : |1,5| secondes (case modifiable au clavier, Entree ou clic ailleurs pour valider)
-            int ty = y + 24;
-            text(g, "Temps des popups :", x, ty + 4, DIM);
-            int fx = x + tw("Temps des popups :") + 6, fw = 34;
-            if (secFocus) {
-                String add = keys.typed().replace('.', ',');
-                int e = keys.edit();
-                if (e == 1 && !secBuf.isEmpty()) secBuf = secBuf.substring(0, secBuf.length() - 1);
-                for (char ch : add.toCharArray())
-                    if (secBuf.length() < 4 && (Character.isDigit(ch) || ch == ',' && !secBuf.contains(","))) secBuf += ch;
-                if (e == 2) commitSec();
-            }
-            boolean hv = mx >= fx && mx < fx + fw && my >= ty && my < ty + 16;
-            frame(g, fx, ty, fw, 16, secFocus ? ACCENT : hv ? TEXT : LINE, 0xFF08090C);
-            String val = secFocus ? secBuf + ((System.currentTimeMillis() / 500) % 2 == 0 ? "_" : "") : fmtSec(c.popupSec);
-            textC(g, val, fx + fw / 2, ty + 4, TEXT);
-            text(g, "secondes", fx + fw + 6, ty + 4, DIM);
-            if (secFocus) text(g, fit("0,5 à 30 s | Entrée pour valider", x + w - (fx + fw + tw("secondes") + 16)), fx + fw + 6 + tw("secondes") + 10, ty + 4, DIM);
-            pageBtns.add(new Btn(fx, ty, fw, 16, "sec", ACCENT, () -> { secFocus = true; secBuf = fmtSec(c.popupSec); }));
+            say("Durée de chaque popup, de 0,5 à 30 secondes. Clique la valeur, tape la tienne, puis Entrée.", ix, iw, 0xFFD5DAE2);
+            String v = secFocus ? secBuf + cursor() : fmtSec(client.config().popupSec) + " secondes";
+            button("sec", v, ix, py, 190, 50, false, () -> { secFocus = true; secBuf = fmtSec(client.config().popupSec); keys.typed(); });
+            if (secFocus) c.box(ix, py, 190, 50, 25, Fill.flat(0, 0xB0F0E6E1));
+            py += 80;
         }
+        button("test", "Tester une notification", ix, py, iw, 50, true, () -> client.toasts.push("\u25B2 HAUSSE  Enchanted Coal  +24%", "1.2k -> 1.5k l'unité, 3 000 en stock\nGain potentiel : 900 000 coins", Toasts.WARN));
+        button("place", "Choisir la position et la taille", ix, py + 64, iw, 50, false, () -> switchTo("hud"));
+        py += 146;
+        say("Le test s'affiche quand tu fermes ce menu.", ix, iw, SOFT);
     }
-
-    private boolean secFocus;
-    private String secBuf = "";
 
     private static String fmtSec(double v) {
         return (v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(Math.round(v * 10) / 10.0)).replace('.', ',');
@@ -1196,9 +1364,10 @@ public final class SkyFlipScreen extends Screen {
 
     /** Valide le temps tape : 0,5 a 30 s, arrondi au dixieme ; saisie vide ou invalide = on garde l'ancien. */
     private void commitSec() {
+        if (!secFocus) return;
         secFocus = false;
         Double v = parseSec(secBuf);
-        if (v != null) { client.config().popupSec = v; client.configChanged(); }
+        if (v != null) { client.config().popupSec = v; changed(); }
     }
 
     static Double parseSec(String s) {
@@ -1209,83 +1378,87 @@ public final class SkyFlipScreen extends Screen {
         } catch (NumberFormatException e) { return null; }
     }
 
-    /** Simple cadre sans remplissage (le jeu reste visible derriere). */
-    private void outline(GuiGraphicsExtractor g, int x, int y, int w, int h, int c) {
-        rect(g, x, y, w, 1, c); rect(g, x, y + h - 1, w, 1, c); rect(g, x, y, 1, h, c); rect(g, x + w - 1, y, 1, h, c);
-    }
+    // ---------------------------------------------------------------- editeur HUD (le jeu reste visible derriere)
 
-    private static double stepD(double v, double d, double lo, double hi) { return Math.max(lo, Math.min(hi, Math.round((v + d) * 10) / 10.0)); }
+    private String backPage = "sell";
+    private boolean dragging, dragGoal;
+    private int dragDx, dragDy, dragCX, dragCY;  // coin tire : -1 gauche/haut, +1 droite/bas ; 0 = on deplace la fenetre
+    private int hudSel;                          // 0 rien, 1 notifications, 2 suivi A farmer
+    private double fixX, fixY, dragHL;           // coin oppose (fixe pendant l'etirement) et hauteur a l'echelle 1
 
-    private void drawHudEditor(GuiGraphicsExtractor g, int mx, int my) {
-        pageBtns.clear();
-        Config c = client.config();
-        int[] b1 = client.toasts.drawSample(g, c, this.width, this.height);
-        int[] b2 = client.toasts.drawGoalSample(g, c, this.width, this.height);
-        int[][] r = {null, {(int) (c.hudX * this.width), (int) (c.hudY * this.height), b1[0], b1[1]},
-                {(int) (c.goalX * this.width), (int) (c.goalY * this.height), b2[0], b2[1]}};
-        int over = inBox(r[1], mx, my, 3) ? 1 : inBox(r[2], mx, my, 3) ? 2 : 0;
-        for (int i = 1; i <= 2; i++) {
-            int[] q = r[i];
-            outline(g, q[0] - 2, q[1] - 2, q[2] + 4, q[3] + 4, hudSel == i ? ACCENT : over == i ? TEXT : DIM);
-            text(g, i == 1 ? "Notifications" : "Suivi À farmer", q[0], q[1] + q[3] + 4, DIM);
-            if (hudSel == i)     // poignees aux 4 coins : on etire la fenetre (et le texte) en tirant un coin
-                for (int k = 0; k < 4; k++) rect(g, q[0] + (k % 2 == 0 ? -3 : q[2] - 2), q[1] + (k < 2 ? -3 : q[3] - 2), 5, 5, ACCENT);
-        }
-        int hy = 4;
-        if (hudSel == 0) for (String l : wrap("Clique une fenêtre pour la régler | glisse-la pour la déplacer | tire un coin pour l'agrandir | Échap : fermer", this.width - 8)) { textC(g, l, this.width / 2, hy, DIM); hy += 10; }
+    private static double stepD(double v, double d) { return Math.max(0, Math.min(1, Math.round((v + d) * 10) / 10.0)); }
 
-        // panneau de reglages accroche a la fenetre selectionnee : opacite du fond
+    /** gx, gy : souris en pixels GUI, comme les popups ; les reglages sont dessines sur la toile. */
+    private void drawHudEditor(GuiGraphicsExtractor g, int gx, int gy) {
+        Config k = client.config();
+        c.end();
+        int[] b1 = client.toasts.drawSample(g, k, this.width, this.height);
+        int[] b2 = client.toasts.drawGoalSample(g, k, this.width, this.height);
+        c.begin(g, this.font);
+        int[][] r = {null, {(int) (k.hudX * this.width), (int) (k.hudY * this.height), b1[0], b1[1]},
+                {(int) (k.goalX * this.width), (int) (k.goalY * this.height), b2[0], b2[1]}};
+        int over = inBox(r[1], gx, gy, 3) ? 1 : inBox(r[2], gx, gy, 3) ? 2 : 0;
         int[] pr = null;
-        if (hudSel != 0) {
-            int[] q = r[hudSel];
-            boolean goal = hudSel == 2;
-            int pw = 150, ph = 28;
-            int px = Math.max(2, Math.min(this.width - pw - 2, q[0]));
-            int py = q[1] + q[3] + 16;
-            if (py + ph > this.height - 2) py = Math.max(2, q[1] - ph - 6);
-            pr = new int[]{px, py, pw, ph};
-            frame(g, px, py, pw, ph, LINE, 0xF00B0C0F);
-            double bg = Toasts.clampA(goal ? c.goalAlpha : c.hudAlpha);
-            stepRow(g, px + 6, py + 6, pw - 12, "Fond", Math.round(bg * 100) + " %",
-                    () -> { if (goal) c.goalAlpha = stepD(c.goalAlpha, -0.1, 0, 1); else c.hudAlpha = stepD(c.hudAlpha, -0.1, 0, 1); client.configChanged(); },
-                    () -> { if (goal) c.goalAlpha = stepD(c.goalAlpha, 0.1, 0, 1); else c.hudAlpha = stepD(c.hudAlpha, 0.1, 0, 1); client.configChanged(); }, mx, my);
+        for (int i = 1; i <= 2; i++) {
+            int x = c.fromGui(r[i][0]) - 6, y = c.fromGui(r[i][1]) - 6, w = c.fromGui(r[i][2]) + 12, h = c.fromGui(r[i][3]) + 12;
+            int col = hudSel == i ? 0xFFF0E6E1 : over == i ? 0xB0F0E6E1 : 0x60C2CAD6;
+            c.rect(x, y, w, 2, col); c.rect(x, y + h - 2, w, 2, col); c.rect(x, y, 2, h, col); c.rect(x + w - 2, y, 2, h, col);
+            if (hudSel != i) { c.text(i == 1 ? "Notifications" : "Suivi À farmer", x, y + h + 18, 18, true, TEXT); continue; }
+            for (int j = 0; j < 4; j++) c.box(x + (j % 2 == 0 ? -7 : w - 9), y + (j < 2 ? -7 : h - 9), 16, 16, 8, MAIN);   // poignees : tirer un coin agrandit
+            boolean goal = i == 2;
+            int pw = 380, px = Math.max(8, Math.min(c.w - pw - 8, x)), py = y + h + 16;
+            if (py + 78 > c.h - 8) py = Math.max(8, y - 94);
+            pr = new int[]{px, py, pw, 78};
+            c.box(px, py, pw, 78, 26, DARK);
+            c.text("Opacité du fond", px + 24, py + 39, 18, false, SOFT);
+            double bg = Toasts.clampA(goal ? k.goalAlpha : k.hudAlpha);
+            for (int d = -1; d <= 1; d += 2) {
+                final double dd = d * 0.1;
+                button("op" + d, d < 0 ? "-" : "+", px + (d < 0 ? pw - 194 : pw - 64), py + 19, 40, 40, false, () -> { if (goal) k.goalAlpha = stepD(k.goalAlpha, dd); else k.hudAlpha = stepD(k.hudAlpha, dd); changed(); });
+            }
+            c.textC(Math.round(bg * 100) + " %", px + pw - 109, py + 39, 18, true, TEXT);
         }
+        String help = "Glisse une fenêtre pour la déplacer, tire un coin pour l'agrandir.";
+        int hw = c.tw(help, 18, false) + 150, hx = (c.w - hw) / 2;
+        int hy = c.h - 180;
+        int[] top = {hx, hy, hw, 62};
+        c.box(hx, hy, hw, 62, 31, DARK);
+        c.text(help, hx + 26, hy + 31, 18, false, TEXT);
+        button("hudok", "Terminé", hx + hw - 116, hy + 6, 110, 50, true, () -> switchTo(backPage));
 
-        boolean down = keys.leftDown();
-        boolean onPanel = pr != null && inBox(pr, mx, my, 0);
+        boolean down = keys.leftDown(), onPanel = pr != null && inBox(pr, mx, my, 0) || inBox(top, mx, my, 0);
         if (down && !dragging && !onPanel) {
             if (over != 0) {
                 int[] q = r[over];
                 hudSel = over; dragGoal = over == 2; dragging = true;
-                double sc = dragGoal ? c.goalScale : c.hudScale;
                 // a 5 px d'un coin = etirer depuis ce coin (le coin oppose reste fixe), sinon deplacer
-                int cxk = Math.abs(mx - q[0]) <= 5 ? -1 : Math.abs(mx - (q[0] + q[2])) <= 5 ? 1 : 0;
-                int cyk = Math.abs(my - q[1]) <= 5 ? -1 : Math.abs(my - (q[1] + q[3])) <= 5 ? 1 : 0;
+                int cxk = Math.abs(gx - q[0]) <= 5 ? -1 : Math.abs(gx - (q[0] + q[2])) <= 5 ? 1 : 0;
+                int cyk = Math.abs(gy - q[1]) <= 5 ? -1 : Math.abs(gy - (q[1] + q[3])) <= 5 ? 1 : 0;
                 if (cxk == 0 || cyk == 0) { cxk = 0; cyk = 0; }
                 dragCX = cxk; dragCY = cyk;
                 fixX = cxk > 0 ? q[0] : q[0] + q[2];
                 fixY = cyk > 0 ? q[1] : q[1] + q[3];
-                dragHL = q[3] / sc;
+                dragHL = q[3] / (dragGoal ? k.goalScale : k.hudScale);
                 // ecart entre la souris et le coin attrape (evite un saut au premier mouvement)
-                dragDx = cxk == 0 ? mx - q[0] : mx - (cxk > 0 ? q[0] + q[2] : q[0]);
-                dragDy = cyk == 0 ? my - q[1] : my - (cyk > 0 ? q[1] + q[3] : q[1]);
+                dragDx = cxk == 0 ? gx - q[0] : gx - (cxk > 0 ? q[0] + q[2] : q[0]);
+                dragDy = cyk == 0 ? gy - q[1] : gy - (cyk > 0 ? q[1] + q[3] : q[1]);
             } else hudSel = 0;   // clic dans le vide : on deselectionne
         }
         if (dragging && down) {
             int[] q = r[dragGoal ? 2 : 1];
+            double nx, ny;
             if (dragCX == 0) {
-                double nx = Math.max(0, Math.min((this.width - q[2]) / (double) this.width, (mx - dragDx) / (double) this.width));
-                double ny = Math.max(0, Math.min((this.height - q[3]) / (double) this.height, (my - dragDy) / (double) this.height));
-                if (dragGoal) { c.goalX = nx; c.goalY = ny; } else { c.hudX = nx; c.hudY = ny; }
+                nx = Math.max(0, Math.min((this.width - q[2]) / (double) this.width, (gx - dragDx) / (double) this.width));
+                ny = Math.max(0, Math.min((this.height - q[3]) / (double) this.height, (gy - dragDy) / (double) this.height));
             } else {
-                double ns = cornerScale(mx - dragDx - fixX, my - dragDy - fixY, dragCX, dragCY, Toasts.W, dragHL);
-                double nx = dragCX > 0 ? fixX : fixX - Toasts.W * ns;
-                double ny = dragCY > 0 ? fixY : fixY - dragHL * ns;
-                nx = Math.max(0, nx) / this.width; ny = Math.max(0, ny) / this.height;
-                if (dragGoal) { c.goalScale = ns; c.goalX = nx; c.goalY = ny; } else { c.hudScale = ns; c.hudX = nx; c.hudY = ny; }
+                double ns = cornerScale(gx - dragDx - fixX, gy - dragDy - fixY, dragCX, dragCY, Toasts.W, dragHL);
+                nx = Math.max(0, dragCX > 0 ? fixX : fixX - Toasts.W * ns) / this.width;
+                ny = Math.max(0, dragCY > 0 ? fixY : fixY - dragHL * ns) / this.height;
+                if (dragGoal) k.goalScale = ns; else k.hudScale = ns;
             }
+            if (dragGoal) { k.goalX = nx; k.goalY = ny; } else { k.hudX = nx; k.hudY = ny; }
         }
-        if (dragging && !down) { dragging = false; client.configChanged(); }   // enregistre automatiquement
+        if (dragging && !down) { dragging = false; changed(); }   // enregistre automatiquement
     }
 
     /**
@@ -1297,1044 +1470,7 @@ public final class SkyFlipScreen extends Screen {
         return Math.max(0.5, Math.min(2.5, Math.round(s * 100) / 100.0));
     }
 
-    private static boolean inBox(int[] q, int mx, int my, int m) {
-        return mx >= q[0] - m && mx < q[0] + q[2] + m && my >= q[1] - m && my < q[1] + q[3] + m;
-    }
-
-    /** Ligne "Label   [-] valeur [+]". */
-    private void stepRow(GuiGraphicsExtractor g, int x, int y, int w, String label, String val, Runnable minus, Runnable plus, int mx, int my) {
-        text(g, label, x, y + 4, DIM);
-        int bx = x + w - 16;
-        smallBtn(g, bx, y, 16, "+", INFO, plus, mx, my);
-        textC(g, val, bx - 22, y + 4, TEXT);
-        smallBtn(g, bx - 60, y, 16, "-", INFO, minus, mx, my);
-    }
-
-    private void smallBtn(GuiGraphicsExtractor g, int x, int y, int w, String label, int col, Runnable act, int mx, int my) {
-        boolean hv = mx >= x && mx < x + w && my >= y && my < y + 16;
-        frame(g, x, y, w, 16, col, hv ? TILE_HOVER : PANEL2);
-        textC(g, label, x + w / 2, y + 4, col);
-        pageBtns.add(new Btn(x, y, w, 16, label, col, act));
-    }
-
-    private static String Ui_fmt(long n) {
-        String s = Long.toString(n);
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < s.length(); i++) { if (i > 0 && (s.length() - i) % 3 == 0) sb.append(' '); sb.append(s.charAt(i)); }
-        return sb.toString();
-    }
-
-    private void drawHeader(GuiGraphicsExtractor g) {
-        int titleW = tw(pg.title());
-        boolean big = Toasts.pushScale(g, cx + 2, wy + 7, 1.5f);
-        if (big) { text(g, pg.title(), 0, 0, TEXT); Toasts.popScale(g); titleW = titleW * 3 / 2; }
-        else text(g, pg.title(), cx + 2, wy + 9, TEXT);
-        // pastille : nombre d'items affiches
-        int n = 0;
-        for (Ui.Section sc : pg.sections()) n += sc.cards().size();
-        if (n > 0 && !pageId.equals("hud")) {
-            String cnt = Integer.toString(n);
-            int px = cx + 2 + titleW + 7, pw = tw(cnt) + 10;
-            roundBox(g, px, wy + 7, pw, 12, 6, ACCENT);
-            textC(g, cnt, px + pw / 2, wy + 9, INK);
-        }
-        // pastille de fraicheur des prix : point qui pulse
-        long age = client.pricesAgeSec();
-        String upd = age < 0 ? "chargement des prix..." : "prix il y a " + age + " s";
-        int col = age >= 0 && age < 90 ? GOOD : WARN;
-        int pw = tw(upd) + 22, px = wx + ww - 8 - pw;
-        roundFrameR(g, px, wy + 6, pw, 14, 7, LINE, PANEL2);
-        double pulse = 0.5 + 0.5 * Math.sin(System.nanoTime() / 1e9 * 3.2);
-        roundBox(g, px + 5, wy + 10, 7, 7, 3, ((int) (0x50 * pulse)) << 24 | (col & 0xFFFFFF));
-        rect(g, px + 7, wy + 12, 3, 3, col);
-        text(g, upd, px + 15, wy + 9, DIM);
-        text(g, fit(pg.summary(), cw - 4), cx + 2, wy + 23, DIM);
-    }
-
-    /** Fenetre : ombre, contour de verre, fond noir et fondu ardoise / ivoire. */
-    private void drawWindow(GuiGraphicsExtractor g) {
-        roundBox(g, wx - 4, wy + 1, ww + 8, wh + 6, R_WIN + 4, 0x2A000000);            // ombre portee douce
-        roundBox(g, wx - 2, wy, ww + 4, wh + 4, R_WIN + 2, 0x40000000);
-        roundFrameR(g, wx, wy, ww, wh, R_WIN, FRAME, BG);
-        fade(g, wx + 1, wy + 1, ww - 2, wh - 2, R_WIN - 1, 0xD0FFFFFF);
-        hGrad(g, wx + R_WIN, wy + 1, (ww - 2 * R_WIN) / 2, 1, 0x00FFFFFF, 0x38FFFFFF);  // reflet du verre sur l'arete haute
-        hGrad(g, wx + ww / 2, wy + 1, (ww - 2 * R_WIN) / 2, 1, 0x38FFFFFF, 0x00FFFFFF);
-    }
-
-    /** Fondu du theme dans un rectangle a coins arrondis (les lignes des coins sont dessinees une par une). */
-    private void fade(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int tint) {
-        if (w <= 2 * r || h <= 2 * r) return;
-        float su = 640f / w, sv = 400f / h;
-        for (int i = 0; i < r; i++) {
-            int in = inset(r, i);
-            if (!SplashScreen.blitFade(g, x + in, y + i, w - 2 * in, 1, in * su, i * sv, Math.round((w - 2 * in) * su), 1, tint)) return;
-            SplashScreen.blitFade(g, x + in, y + h - 1 - i, w - 2 * in, 1, in * su, (h - 1 - i) * sv, Math.round((w - 2 * in) * su), 1, tint);
-        }
-        SplashScreen.blitFade(g, x, y + r, w, h - 2 * r, 0, r * sv, 640, Math.round((h - 2 * r) * sv), tint);
-    }
-
-    private void drawSidebar(GuiGraphicsExtractor g, int mx, int my) {
-        int sw = laidSw, sx = wx + 5, scw = sw - 4;
-        roundFrameR(g, sx, wy + 5, scw, wh - 10, 9, 0xFF2B323E, 0xE0101318);
-        // logo en haut de la colonne, centre, proportions du PNG ; clic = deplier / replier
-        int lh = 21, lw = Math.round(lh * 1199f / 1155f);
-        if (!SplashScreen.blitSmallLogo(g, sx + (scw - lw) / 2, wy + 10, lw, lh)) textC(g, "SWS", sx + scw / 2, wy + 16, ACCENT);
-        double e = (sw - SIDE_SHUT) / (double) (SIDE_OPEN - SIDE_SHUT);
-        int ta = (int) Math.round(255 * Math.max(0, Math.min(1, e * 2 - 1)));   // les noms s'effacent sur la 1re moitie du repli
-        sideHoverLab = null;
-        // titres de groupes (depliee) ou petits traits (repliee)
-        for (int[] gl : groupLabels) {
-            if (ta > 3) text(g, GROUPS[gl[0]][1], wx + 13, gl[1] + 2, (Math.min(ta, 0x90) << 24) | 0x9299A5);
-            else rect(g, sx + (scw - 10) / 2, gl[1] + 5, 10, 1, LINE);
-        }
-        // surlignage de l'onglet actif : glisse d'un onglet a l'autre
-        for (Ctl c : ctls) {
-            if (c.tab() < 0 || !c.selected()) continue;
-            if (selY < 0) selY = c.y();
-            selY += (c.y() - selY) * Math.min(1, frameDt / 70);
-            int sy = (int) Math.round(selY);   // pastille ivoire
-            roundBox(g, c.x(), sy, c.w(), c.h(), c.h() / 2, ACCENT);
-        }
-        for (Ctl c : ctls) {
-            if (c.tab() < 0) continue;
-            boolean hov = mx >= c.x() && mx < c.x() + c.w() && my >= c.y() && my < c.y() + c.h();
-            double hv = anim("tab" + c.tab(), hov && !c.selected());
-            if (hv > 0.01) roundBox(g, c.x(), c.y(), c.w(), c.h(), c.h() / 2, ((int) (0x22 * hv)) << 24 | 0xFFFFFF);
-            int iy = c.y() + (c.h() - 16) / 2;
-            if (!client.icons().draw(g, tabIcon(Ui.TABS[c.tab()][0]), wx + 11, iy)) rect(g, wx + 15, iy + 4, 8, 8, DIM);   // icones fixes : elles ne bougent pas pendant l'animation
-            if (ta > 3) {
-                int col = c.selected() ? INK : hv > 0.5 ? TEXT : DIM;
-                int tx = c.x() + 23 + (int) Math.round(2 * hv);                                // le nom glisse un peu au survol
-                text(g, fit(c.label(), c.w() - 27), tx, c.y() + (c.h() - 8) / 2, (ta << 24) | (col & 0xFFFFFF));
-            }
-            if (hov && ta <= 3) { sideHoverLab = c.label(); sideHoverY = c.y() + (c.h() - 14) / 2; }
-        }
-        // pied de colonne : version
-        String v = modVersion();
-        int fy = wy + wh - 20;
-        if (ta > 3) textC(g, "SWS " + v, sx + scw / 2, fy + 1, (Math.min(ta, 0x80) << 24) | 0x9299A5);
-        else textC(g, "v", sx + scw / 2, fy + 1, 0x809299A5);
-    }
-
-    private static String modVersion() {
-        if (version == null) {
-            try {
-                version = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("skyflip")
-                        .map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("");
-            } catch (Throwable t) { version = ""; }
-        }
-        return version;
-    }
-
-    /** Valeur animee 0..1 (110 ms) attachee a une cle : survols doux. */
-    private double anim(String key, boolean on) {
-        double v = hoverAnim.getOrDefault(key, 0.0);
-        double step = frameDt / 110.0;
-        v = on ? Math.min(1, v + step) : Math.max(0, v - step);
-        if (v == 0) hoverAnim.remove(key); else hoverAnim.put(key, v);
-        return v * v * (3 - 2 * v);
-    }
-
-    private static int lerpArgb(int a, int b, double t) {
-        int r = 0;
-        for (int sh = 0; sh <= 24; sh += 8) {
-            int ca = a >>> sh & 0xFF, cb = b >>> sh & 0xFF;
-            r |= ((int) Math.round(ca + (cb - ca) * t) & 0xFF) << sh;
-        }
-        return r;
-    }
-
-    /** Degrade vertical en bandes (24 au plus : leger a dessiner). */
-    private void vGrad(GuiGraphicsExtractor g, int x, int y, int w, int h, int top, int bot) {
-        if (w <= 0 || h <= 0) return;
-        int n = Math.min(h, 24);
-        for (int i = 0; i < n; i++) {
-            int y0 = y + h * i / n, y1 = y + h * (i + 1) / n;
-            rect(g, x, y0, w, y1 - y0, lerpArgb(top, bot, n == 1 ? 0 : i / (double) (n - 1)));
-        }
-    }
-
-    /** Degrade horizontal en bandes (24 au plus). */
-    private void hGrad(GuiGraphicsExtractor g, int x, int y, int w, int h, int left, int right) {
-        if (w <= 0 || h <= 0) return;
-        int n = Math.min(w, 24);
-        for (int i = 0; i < n; i++) {
-            int x0 = x + w * i / n, x1 = x + w * (i + 1) / n;
-            rect(g, x0, y, x1 - x0, h, lerpArgb(left, right, n == 1 ? 0 : i / (double) (n - 1)));
-        }
-    }
-
-    /**
-     * Socle commun des tuiles, cartes et lignes : ombre, halo au survol, leger soulevement, contour qui s'eclaire. Renvoie le y a utiliser pour le contenu (souleve de 1 px au survol).
-     */
-    private int shell(GuiGraphicsExtractor g, String key, int x, int y, int w, int h, int border, boolean hov) {
-        double hv = anim(key, hov);
-        int lift = (int) Math.round(hv);
-        if (hv > 0.01) roundBox(g, x - 2, y - 2 - lift, w + 4, h + 4, R_BOX + 2, ((int) (0x28 * hv)) << 24 | GLOW);
-        roundBox(g, x, y + 1, w, h + 1 - lift, R_BOX, 0x55000000);                      // ombre
-        y -= lift;
-        roundFrame(g, x, y, w, h, lerpArgb(border, CARD_LINE, hv), lerpArgb(TILE, TILE_HOVER, hv));
-        return y;
-    }
-
-
-    /** Colonne repliee : nom de l'onglet survole, dans une bulle a droite de l'icone (dessine apres le contenu). */
-    private void drawSideLabel(GuiGraphicsExtractor g) {
-        if (sideHoverLab == null) return;
-        int x = wx + laidSw + 5, w = tw(sideHoverLab) + 12;
-        try { g.getClass().getMethod("nextStratum").invoke(g); } catch (Throwable ignored) { }
-        roundBox(g, x, sideHoverY, w, 14, 7, ACCENT);
-        text(g, sideHoverLab, x + 6, sideHoverY + 3, INK);
-    }
-
-    /** Icone d'onglet : item Minecraft (ou tete SkyBlock du repo NEU si elle est connue). */
-    private ItemStack tabIcon(String id) {
-        ItemStack c = tabIconCache.get(id);
-        if (c != null) return c;
-        ItemStack st = switch (id) {
-            case "sacks" -> skyHead("bundle", "SACK_OF_SACKS");
-            case "notifs" -> skyHead("bell", "ABIPHONE_XII_MEGA", "ABIPHONE_XI_ULTRA", "ABIPHONE_X_PLUS", "ABIPHONE_XIII_PRO", "ABIPHONE_XIV_ENORMOUS");
-            default -> client.icons().ofBase(switch (id) {
-                case "alerts" -> "gold_ingot";
-                case "sell" -> "emerald";            // tete du PNJ du Bazaar : pas de texture fiable disponible
-                case "craft" -> "crafting_table";
-                case "farm" -> "diamond_pickaxe";
-                case "pins" -> "name_tag";
-                case "hud" -> "painting";
-                case "cmds" -> "command_block";
-                default -> "paper";
-            });
-        };
-        if (st != null && !(id.equals("sacks") || id.equals("notifs")) || skyFound) tabIconCache.put(id, st);
-        return st;
-    }
-
-    private boolean skyFound;
-
-    /** Tete SkyBlock du premier id connu du repo ; sinon l'item vanilla de secours (re-essaye tant que le repo n'est pas charge). */
-    private ItemStack skyHead(String fallback, String... ids) {
-        skyFound = false;
-        for (String sid : ids) {
-            String tex = client.skullTexture(sid);
-            ItemStack h = tex == null ? null : client.icons().head(tex);
-            if (h != null) { skyFound = true; return h; }
-        }
-        return client.icons().ofBase(fallback);
-    }
-
-    /** Rectangle a coins arrondis (rayon R_BOX) avec contour fin. */
-    private void roundFrame(GuiGraphicsExtractor g, int x, int y, int w, int h, int border, int bg) {
-        roundFrameR(g, x, y, w, h, R_BOX, border, bg);
-    }
-
-    private void roundFrameR(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int border, int bg) {
-        roundBox(g, x, y, w, h, r, border);
-        roundBox(g, x + 1, y + 1, w - 2, h - 2, r - 1, bg);
-    }
-
-    /** Forme pleine a coins arrondis (quart de cercle en escalier, rayon r). */
-    static int inset(int r, int i) { return r - (int) Math.round(Math.sqrt(r * r - (r - i - 0.5) * (r - i - 0.5))); }
-
-    private void roundBox(GuiGraphicsExtractor g, int x, int y, int w, int h, int r, int c) {
-        r = Math.max(0, Math.min(r, Math.min(w, h) / 2));
-        for (int i = 0; i < r; i++) {
-            int in = inset(r, i);
-            rect(g, x + in, y + i, w - 2 * in, 1, c);
-            rect(g, x + in, y + h - 1 - i, w - 2 * in, 1, c);
-        }
-        rect(g, x, y + r, w, h - 2 * r, c);
-    }
-
-    private void drawToolbar(GuiGraphicsExtractor g, int mx, int my) {
-        for (int i = 0; i < ctls.size(); i++) {
-            Ctl c = ctls.get(i);
-            int t = c.tab();
-            if (t != -1 && t != -4 && t != -5 && t != -6 && t != -7 && t != -9) continue;
-            if (detail != null) continue;   // fiche ouverte : elle recouvre les barres
-            boolean hov = openDrop < 0 && mx >= c.x() && mx < c.x() + c.w() && my >= c.y() && my < c.y() + c.h();
-            int x = c.x(), y = c.y(), w = c.w(), h = c.h();
-            switch (t) {
-                case -1 -> {   // champ de saisie min / max : libelle gris, valeur claire (violette si un filtre est actif)
-                    boolean edit = numFocus >= 0 && isNumCtl(c, numFocus);
-                    button(g, "b" + i, x, y, w, h, edit ? ACCENT : c.selected() ? CARD_LINE : LINE, hov);
-                    int cut = c.label().indexOf("  ");
-                    String head = cut > 0 ? c.label().substring(0, cut) : c.label(), val = cut > 0 ? c.label().substring(cut + 2) : "";
-                    text(g, head, x + 8, y + 5, DIM);
-                    text(g, val, x + 8 + tw(head) + 5, y + 5, edit ? TEXT : c.selected() ? ACCENT : TEXT);
-                }
-                case -9 -> {   // case a cocher : cacher les prix suspects
-                    if (c.selected()) roundBox(g, x, y, w, h, h / 2, ACCENT); else button(g, "chk", x, y, w, h, LINE, hov);   // actif = pilule ivoire
-                    textC(g, c.label(), x + w / 2, y + 5, c.selected() ? INK : DIM);
-                }
-                case -6 -> {   // recherche : texte (ou invite grise) + loupe
-                    button(g, "search", x, y, w, h, searchFocus ? ACCENT : LINE, hov);
-                    boolean empty = client.config().search.isEmpty() && !searchFocus;
-                    roundBox(g, x, y, h, h, h / 2, ACCENT);
-                    loupe(g, x + 5, y + 5, INK);
-                    text(g, fit(c.label(), w - 30), x + h + 6, y + 5, empty ? DIM : TEXT);
-                }
-                case -4 -> {   // < >
-                    button(g, "nav" + c.label(), x, y, w, h, LINE, hov);
-                    textC(g, c.label(), x + w / 2, y + 5, TEXT);
-                }
-                case -5, -7 -> {   // vue grille / liste (deux boutons accoles)
-                    if (t == -5) button(g, "view", x, y, 44, h, LINE, false);
-                    if (c.selected()) roundBox(g, x + 1, y + 1, w - 2, h - 2, (h - 2) / 2, ACCENT);
-                    int col = c.selected() ? INK : hov ? TEXT : DIM;
-                    if (t == -5) { for (int a = 0; a < 3; a++) for (int b = 0; b < 3; b++) rect(g, x + 7 + a * 3, y + 5 + b * 3, 2, 2, col); }
-                    else for (int a = 0; a < 3; a++) { rect(g, x + 6, y + 5 + a * 3, 2, 2, col); rect(g, x + 9, y + 5 + a * 3, 8, 2, col); }
-                }
-                default -> { }
-            }
-        }
-        if (detail != null) return;
-        button(g, "page", pageLabelX, wy + wh - BOT_H - 1, pageLabelW, 18, LINE, false);
-        textC(g, pageLabel, pageLabelX + pageLabelW / 2, wy + wh - BOT_H + 4, TEXT);
-        if (pg.hidden() > 0) {
-            String h = pg.hidden() + " caché(s) par ton filtre";
-            if (tw(h) > cx + cw - pageLabelX - pageLabelW - 34) h = pg.hidden() + " caché(s)";   // sinon il recouvre la pagination
-            text(g, h, cx + cw - 2 - tw(h), wy + wh - BOT_H + 4, WARN);
-        }
-    }
-
-    /** Le ctl est-il le champ min (0) ou max (1) ? (repere par sa position, enregistree a la construction) */
-    private boolean isNumCtl(Ctl c, int i) { return dropBtn[i] != null && dropBtn[i][0] == c.x() && dropBtn[i][1] == c.y(); }
-
-    /** Bouton en pilule, contour qui s'eclaire au survol (anime). */
-    private void button(GuiGraphicsExtractor g, String key, int x, int y, int w, int h, int border, boolean hov) {
-        double hv = anim(key, hov);
-        roundFrameR(g, x, y, w, h, h / 2, lerpArgb(border, CARD_LINE, hv), lerpArgb(PANEL2, TILE_HOVER, hv));
-    }
-
-    /** Pastille pleine : texte noir sur la couleur donnee. Renvoie sa largeur. */
-    private int pill(GuiGraphicsExtractor g, int right, int y, String s, int col) {
-        int w = tw(s) + 10;
-        roundBox(g, right - w, y, w, 11, 5, col);
-        textC(g, s, right - w / 2, y + 2, INK);
-        return w;
-    }
-
-    /** Liste deroulante ouverte (dessinee par-dessus le contenu). */
-    private void drawDropdown(GuiGraphicsExtractor g, int mx, int my) {
-        if (openDrop < 0) { lastDrop = -1; return; }
-        int x0 = 0, y0 = 0, w = 0, n = 0;
-        for (Ctl c : ctls) if (c.tab() == -8) { if (n == 0) { x0 = c.x(); y0 = c.y(); w = c.w(); } n++; }
-        if (n == 0) return;
-        if (lastDrop != openDrop) { lastDrop = openDrop; dropNs = System.nanoTime(); }
-        double q = Math.min(1, (System.nanoTime() - dropNs) / 1e6 / 130.0);
-        double e = 1 - (1 - q) * (1 - q) * (1 - q);
-        int fullH = n * 12 + 4, vis = Math.max(6, (int) Math.round(fullH * e));
-        try { g.getClass().getMethod("nextStratum").invoke(g); } catch (Throwable ignored) { }
-        roundBox(g, x0 - 3, y0, w + 6, vis + 3, R_BOX + 2, 0x55000000);                 // ombre
-        roundFrame(g, x0 - 1, y0 - 2, w + 2, vis, CARD_LINE, 0xFA0D0F13);
-        for (Ctl c : ctls) {
-            if (c.tab() != -8) continue;
-            if (c.y() + c.h() > y0 - 2 + vis) continue;                                     // pas encore deroule
-            boolean hov = mx >= c.x() && mx < c.x() + c.w() && my >= c.y() && my < c.y() + c.h();
-            if (hov) { rect(g, c.x() + 1, c.y(), c.w() - 2, c.h(), TILE_HOVER); rect(g, c.x() + 1, c.y() + 2, 1, c.h() - 4, ACCENT); }
-            if (c.selected()) rect(g, c.x() + c.w() - 8, c.y() + 5, 3, 3, ACCENT);
-            text(g, c.label(), c.x() + 6, c.y() + 2, c.selected() ? ACCENT : TEXT);
-        }
-    }
-
-    /** Chevron 7 px (vers le bas, ou vers le haut si la liste est ouverte). */
-    private void chevron(GuiGraphicsExtractor g, int cxp, int y, int col, boolean up) {
-        for (int i = 0; i < 4; i++) {
-            int yy = up ? y + 3 - i : y + i;
-            rect(g, cxp - 3 + i, yy, 2, 1, col);
-            rect(g, cxp + 2 - i, yy, 2, 1, col);
-        }
-    }
-
-    /** Loupe 9 px : anneau + manche. */
-    private void loupe(GuiGraphicsExtractor g, int x, int y, int col) {
-        rect(g, x + 2, y, 3, 1, col); rect(g, x + 2, y + 6, 3, 1, col);
-        rect(g, x, y + 2, 1, 3, col); rect(g, x + 6, y + 2, 1, 3, col);
-        rect(g, x + 1, y + 1, 1, 1, col); rect(g, x + 5, y + 1, 1, 1, col);
-        rect(g, x + 1, y + 5, 1, 1, col); rect(g, x + 5, y + 5, 1, 1, col);
-        rect(g, x + 6, y + 6, 2, 2, col); rect(g, x + 8, y + 8, 2, 2, col);
-    }
-
-    private Ui.Card drawContent(GuiGraphicsExtractor g, int mx, int my) {
-        Ui.Card hovered = null;
-        firstOnPage = null;
-        if (pages.isEmpty()) return null;
-        int cols = Math.max(1, (cw + GAP) / (TW + GAP));
-        for (Pl p : pages.get(Math.min(pageIdx, pages.size() - 1))) {
-            Blk b = p.b;
-            int y = cy + p.y;
-            switch (b.kind) {
-                case 0 -> {
-                    int lw = listW();
-                    boolean hov = b.sec.collapsible() && mx >= cx && mx < cx + lw && my >= y && my < y + 15;
-                    String t = (b.sec.collapsible() ? (b.collapsed ? "[+] " : "[-] ") : "") + b.sec.title() + "  " + b.sec.size();
-                    text(g, fit(t, lw - 10), cx + 2, y + 3, hov ? ACCENT : INFO);
-                    hGrad(g, cx, y + 13, lw, 1, 0xFF3A4250, 0x002B323E);
-                    if (b.collapsed) text(g, fit("clique pour afficher", lw - tw(t) - 20), cx + 2 + tw(t) + 8, y + 3, DIM);
-                    else if (b.sec.subtitle() != null && !b.sec.subtitle().isEmpty()) text(g, fit(b.sec.subtitle(), lw - 4), cx + 2, y + 16, DIM);
-                }
-                case 1 -> {
-                    int cc = cardCols();
-                    if (md()) {
-                        int kw = listW(), kh = cardH();
-                        for (Ui.Card k : b.cards) {
-                            if (firstOnPage == null) { firstOnPage = k; selCard = findSel(); }
-                            boolean hov = mx >= cx && mx < cx + kw && my >= y && my < y + kh;
-                            drawMdRow(g, k, cx, y, kw, kh, hov);
-                            if (hov) hovered = k;
-                        }
-                        break;
-                    }
-                    if (cc > 0) {
-                        int kw = (cw - (cc - 1) * GAP) / cc, kh = cardH();
-                        for (int i = 0; i < b.cards.size(); i++) {
-                            Ui.Card k = b.cards.get(i);
-                            int x = cx + i * (kw + GAP);
-                            boolean hov = mx >= x && mx < x + kw && my >= y && my < y + kh;
-                            drawListRow(g, k, x, y, kw, kh, hov);
-                            if (hov) hovered = k;
-                        }
-                        break;
-                    }
-                    int col = 0;
-                    for (Ui.Card k : b.cards) {
-                        int span = isWide(k) ? Math.min(2, cols) : 1;
-                        int x = cx + col * (TW + GAP);
-                        int w = span * TW + (span - 1) * GAP;
-                        boolean hov = mx >= x && mx < x + w && my >= y && my < y + TH;
-                        drawTile(g, k, x, y, w, hov);
-                        if (hov) hovered = k;
-                        col += span;
-                    }
-                }
-                case 4 -> {
-                    for (int c = 0; c < 4; c++) text(g, fit(pg.headers()[c], colW(c) - 8), colX(c) + 4, y + 2, DIM);
-                    rect(g, cx, y + 11, cw, 1, LINE);
-                }
-                case 2 -> {
-                    if (multiCol()) {
-                        Ui.Row r = b.row;
-                        if (!r.id().isEmpty() && mx >= cx && mx < cx + cw - ROW_BTN - 4 && my >= y && my < y + b.h) rect(g, cx, y, cw, b.h - 1, 0x18FFFFFF);
-                        int col = tone(r.tone());
-                        boolean risky = r.a().startsWith("[!] ");
-                        String[] vals = {risky ? r.a().substring(4) : r.a(), r.b(), r.c(), r.d()};
-                        for (int c = 0; c < 4; c++) {
-                            int ly = y + 2;
-                            int off = c == 0 && risky ? tw("! ") : 0;
-                            List<String> ls = wrap(vals[c] == null ? "" : vals[c], colW(c) - 8 - off);
-                            for (String line : ls) { text(g, line, colX(c) + 4 + off, ly, c == 0 || c == 3 ? col : TEXT); ly += 10; }
-                        }
-                        if (risky) {
-                            text(g, "!", colX(0) + 4, y + 2, BAD);
-                            if (mx >= cx && mx < cx + cw && my >= y && my < y + b.h && r.hint() != null && !r.hint().isEmpty()) {
-                                List<Ui.Line> hl = new ArrayList<>();
-                                hl.add(Ui.Line.of(r.hint(), Ui.Tone.WARN));
-                                hoverRow = new Ui.Card("plain", "", "! Prix suspect", "", "", Ui.Tone.WARN, false, 0, hl, List.of());
-                            }
-                        }
-                        if (!r.id().isEmpty()) {
-                            boolean isBl = b.sec != null && b.sec.title().startsWith("Black list");
-                            int bx = cx + cw - ROW_BTN - 2, by = y + 1;
-                            boolean hb = mx >= bx && mx < bx + ROW_BTN + 2 && my >= y && my < y + b.h;
-                            frame(g, bx, by, ROW_BTN, ROW_BTN, isBl ? GOOD : BAD, hb ? 0xFF2F3744 : 0xFF1A1E26);
-                            textC(g, isBl ? "+" : "x", bx + ROW_BTN / 2, by + 2, isBl ? GOOD : BAD);
-                            if (hb) {
-                                List<Ui.Line> hl = new ArrayList<>();
-                                hl.add(Ui.Line.of(isBl ? "Remettre cet item dans la page Prix" : "Masquer cet item de la page Prix (black list). Clique + dans la section Black list pour le remettre.", Ui.Tone.INFO));
-                                hoverRow = new Ui.Card("plain", "", isBl ? "Remettre" : "Masquer", "", "", Ui.Tone.INFO, false, 0, hl, List.of());
-                            }
-                        }
-                        rect(g, cx, y + b.h - 2, cw, 1, 0x22FFFFFF);
-                    } else {
-                    int w0 = pg.widths().length > 0 ? pg.widths()[0] : 30;
-                    int colA = cw * w0 / 100;
-                    text(g, fit(b.row.a(), colA - 6), cx + 4, y + 1, tone(b.row.tone()));
-                    int ly = y + 1;
-                    for (String line : wrap(b.row.b(), cw - colA - 12)) { text(g, line, cx + colA, ly, TEXT); ly += 10; }
-                    }
-                }
-                default -> {
-                    int ly = y + 14;
-                    for (String line : wrap(b.text, cw - 24)) { text(g, line, cx + 10, ly, DIM); ly += 11; }
-                    if (pg.hidden() > 0) text(g, pg.hidden() + " tuile(s) cachée(s) par ton filtre de prix : change-le en haut.", cx + 10, ly + 6, WARN);
-                }
-            }
-        }
-        return hovered;
-    }
-
-    private static final java.util.Set<String> GENERIC = java.util.Set.of("paper", "player_head", "enchanted_book", "potion",
-            "splash_potion", "filled_map", "barrier", "air", "written_book", "name_tag", "firework_star");
-
-    private ItemStack stackFor(String kind, String id) {
-        if (kind.equals("sack")) {
-            String sid = client.sackItem(id);
-            ItemStack bag = sid == null ? null : client.skullTexture(sid) != null || client.useModels() ? stackFor("item", sid) : null;
-            if (bag != null) return bag;
-        }
-        if (kind.equals("sack")) return client.icons().ofBase(com.skyflip.core.Icons.sack(id));
-        if (kind.equals("plain")) return client.icons().ofBase("barrier");
-        ItemStack real = client.harvested(id);
-        if (real != null) return real;
-        String tex = client.skullTexture(id);
-        if (tex != null) {
-            ItemStack head = client.icons().head(tex);
-            if (head != null) return head;
-        }
-        com.skyflip.core.Icons.Spec sp = client.iconSpec(id);
-        if (!client.useModels() && GENERIC.contains(sp.base())) return null; // evite les "pages blanches" : tuile coloree a la place
-        if (client.useModels() && "paper".equals(sp.base()) && sp.model().isEmpty()) return null;   // pas de modele connu : tuile coloree
-        return client.icons().stack(sp, client.useModels());
-    }
-
-    private void drawIcon(GuiGraphicsExtractor g, String kind, String id, String title, int x, int y) {
-        ItemStack st = stackFor(kind, id);
-        if (client.icons().draw(g, st, x, y)) return;
-        int col = client.rarityArgb(id);
-        rect(g, x, y, 16, 16, col != 0 ? col : 0xFF3A4250);
-        String ini = title == null || title.isEmpty() ? "?" : title.substring(0, Math.min(2, title.length())).toUpperCase(Locale.ROOT);
-        textC(g, ini, x + 8, y + 4, 0xFF08090C);
-    }
-
-    private void drawTile(GuiGraphicsExtractor g, Ui.Card k, int x, int y, int w, boolean hov) {
-        int rar = k.kind().equals("item") ? client.rarityArgb(k.id()) : 0;
-        int border = rar != 0 ? (rar & 0x00FFFFFF) | 0xAA000000 : LINE;
-        y = shell(g, "t" + k.kind() + k.id(), x, y, w, TH, border, hov);
-        rect(g, x + 3, y + 1, w - 6, 2, tone(k.tone()));
-        if (k.warn()) {
-            rect(g, x + w - 11, y + 5, 9, 9, WARN);
-            textC(g, "!", x + w - 7, y + 6, INK);
-        }
-        if (isWide(k)) {
-            drawIcon(g, k.kind(), k.id(), k.title(), x + 5, y + 6);
-            text(g, fit(k.title(), w - 52), x + 26, y + 6, TEXT);
-            text(g, fit(k.badge(), w - 52), x + 26, y + 17, tone(k.tone()));
-            int px = x + 5;
-            int shown = 0;
-            for (Ui.Part p : k.parts()) {
-                if (px + 16 > x + w - 4) break;
-                drawIcon(g, "item", p.id(), p.label(), px, y + 33);
-                if (!p.have()) {
-                    rect(g, px, y + 33, 16, 16, 0xB0000000);
-                    rect(g, px, y + 33, 16, 1, BAD); rect(g, px, y + 48, 16, 1, BAD);
-                    rect(g, px, y + 33, 1, 16, BAD); rect(g, px + 15, y + 33, 1, 16, BAD);
-                }
-                px += 19;
-                shown++;
-            }
-            if (shown < k.parts().size()) text(g, "+" + (k.parts().size() - shown), px, y + 38, DIM);
-            else if (!pg.id().equals("farm") && k.sub() != null && !k.sub().isEmpty()) {
-                String s = fit(k.sub(), x + w - 4 - px);
-                if (!s.isEmpty() && px + tw(s) < x + w - 3) text(g, s, x + w - 4 - tw(s), y + 38, DIM);
-            }
-            return;
-        }
-        drawIcon(g, k.kind(), k.id(), k.title(), x + (w - 16) / 2, y + 5);
-        textC(g, fit(tw(k.title()) > w - 4 ? k.title().replace("Enchanted ", "Ench. ") : k.title(), w - 4), x + w / 2, y + 23, TEXT);
-        textC(g, fit(k.badge(), w - 4), x + w / 2, y + 33, tone(k.tone()));
-        textC(g, fit(k.sub(), w - 4), x + w / 2, y + 43, DIM);
-    }
-
-    /**
-     * Carte Crafts (2 colonnes, large) ou A farmer (3 colonnes, haute) : coins arrondis, contour violet,
-     * icone dans un carre a gauche, puis titre / gain / ingredients. Memes donnees et memes couleurs de sens que les tuiles.
-     */
-    // ================================================================ Crafts / A farmer : liste + panneau
-
-    private Ui.Card firstOnPage, selCard;
-    private String selKey;
-    private int[] panelBtn;
-    private long panelNs;
-
-    private boolean isSel(Ui.Card k) {
-        return k == selCard;
-    }
-
-    /** Ligne de la liste (Crafts / A farmer) : icone, nom, gain ; selection = carte ivoire. */
-    private void drawMdRow(GuiGraphicsExtractor g, Ui.Card k, int x, int y, int w, int h, boolean hov) {
-        boolean sel = isSel(k);
-        y = shell(g, "m" + key(k), x, y, w, h, sel ? ACCENT : LINE, hov);
-        if (sel) roundBox(g, x, y, w, h, R_BOX, ACCENT);                       // choisi = carte ivoire, texte noir
-        int main = sel ? INK : TEXT, soft = sel ? 0xFF565B64 : DIM;
-        drawIcon(g, k.kind(), k.id(), k.title(), x + 7, y + (h - 16) / 2);
-        String badge = k.badge() == null ? "" : k.badge();
-        int right = x + w - 8, tx = x + 29;
-        text(g, badge, right - tw(badge), y + 5, sel ? k.tone() == Ui.Tone.GOOD && !pageId.equals("sell") ? 0xFF1F6B42 : INK : badgeCol(k));
-        int nr = right - tw(badge) - 6;
-        if (k.warn()) { roundBox(g, nr - 8, y + 4, 9, 9, 4, WARN); textC(g, "!", nr - 3, y + 5, INK); nr -= 12; }
-        text(g, fit(k.title(), nr - tx), tx, y + 5, main);
-        if (k.parts().isEmpty() && pageId.equals("farm")) text(g, "masqué (black list)", tx, y + 16, soft);
-        else if (pageId.equals("farm")) {
-            int[] st = farmStatus(k);
-            boolean ok = st[1] >= st[0];
-            int pw = pill(g, right, y + 15, ok ? "Prêt" : "manque " + (st[0] - st[1]), ok ? GOOD : WARN);
-            String n = st[1] + "/" + st[0];
-            text(g, tw(n + " ingrédients") <= right - pw - 4 - tx ? n + " ingrédients" : n, tx, y + 16, soft);
-        } else if (pageId.equals("sell")) {
-            String adv = tipVal(k, "Conseil");
-            if (adv.isEmpty()) adv = tipVal(k, "Vente");
-            int pw = adv.isEmpty() ? 0 : pill(g, right, y + 15, w >= 175 ? adv : adv.equals("INSTA-SELL") ? "INSTA" : adv.equals("SELL ORDER") ? "ORDRE" : adv, adv.equals("INSTA-SELL") ? sel ? GOOD : ACCENT : adv.equals("SELL ORDER") ? INFO : CARD_LINE);
-            text(g, fit("x" + tipVal(k, "Quantité").replaceAll("\\(.*\\) ", ""), right - pw - 4 - tx), tx, y + 16, soft);
-        } else {
-            String n = craftCount(k);
-            String st = tipVal(k, "Étapes"), all = n + "  " + (k.sub() == null ? "" : k.sub());
-            int pw = st.isEmpty() ? 0 : pill(g, right, y + 15, st + " étapes", INFO);
-            text(g, tw(all) <= right - pw - 4 - tx ? all : n, tx, y + 16, soft);
-        }
-    }
-
-    /** Vert = gain ; un montant de vente reste clair. */
-    private int badgeCol(Ui.Card k) { return origin().equals("sell") || k.tone() == Ui.Tone.INFO ? TEXT : tone(k.tone()); }
-
-    /** Valeur d'une ligne du survol, "" si absente. */
-    private static String tipVal(Ui.Card k, String label) {
-        for (String[] e : kvs(k.tip())) if (e[0].equals(label)) return e[1];
-        return "";
-    }
-
-    /** {nombre de ressources, nombre deja completes} d'un objectif a farmer. */
-    private int[] farmStatus(Ui.Card k) {
-        Map<String, long[]> res = farmRes(k);
-        int ok = 0;
-        for (long[] hm : res.values()) if (hm[1] == 0) ok++;
-        return new int[]{res.size(), ok};
-    }
-
-    /** Ressources d'un objectif : id -> {utilise pour ces crafts, manquant, total dans les sacks}. */
-    private static Map<String, long[]> farmRes(Ui.Card k) {
-        Map<String, long[]> res = new java.util.LinkedHashMap<>();
-        for (Ui.Part p : k.parts()) res.computeIfAbsent(p.id(), z -> new long[]{0, 0, p.stock()})[p.have() ? 0 : 1] += digits(p.label());
-        return res;
-    }
-
-    /** "x 12" : nombre de crafts lu dans la ligne "Craft"/"Forge" du survol. */
-    private static String craftCount(Ui.Card k) {
-        for (String[] kv : kvs(k.tip())) if (kv[0].equals("Craft") || kv[0].equals("Forge")) { int end = kv[1].indexOf(" ("); return "x" + (end < 0 ? kv[1] : kv[1].substring(0, end)); }   // "1 200 (1 200 Item)" -> x1 200
-        return "";
-    }
-
-    /** Lignes "libelle / valeur" (style KV) d'une liste. */
-    private static List<String[]> kvs(List<Ui.Line> lines) {
-        List<String[]> out = new ArrayList<>();
-        for (Ui.Line l : lines) if ("KV".equals(l.style())) { int t = l.text().indexOf('\t'); if (t > 0) out.add(new String[]{l.text().substring(0, t), l.text().substring(t + 1), l.tone().name()}); }
-        return out;
-    }
-
-    private Ui.Card findSel() {
-        if (selKey != null) for (Ui.Section sc : pg.sections()) for (Ui.Card k : sc.cards()) if (selKey.equals(key(k))) return k;
-        return firstOnPage;
-    }
-
-    /** Panneau de droite : fiche de l'item choisi. Apparait en glissant (140 ms) a chaque nouvelle selection. */
-    private void drawPanel(GuiGraphicsExtractor g, int mx, int my) {
-        panelBtn = null;
-        selCard = findSel();
-        int px = cx + listW() + 8, pw = cx + cw - px, py = cy, ph = ch;
-        if (selCard == null || pw < 120 || ph < 120) return;
-        Ui.Card k = selCard;
-        double q = panelNs == 0 ? 1 : Math.min(1, (System.nanoTime() - panelNs) / 1e6 / 140.0);
-        double e = 1 - (1 - q) * (1 - q) * (1 - q);
-        boolean slid = q < 1 && Toasts.pushScale(g, (float) (8 * (1 - e)), 0, 1f);
-        // coque : ombre, contour, fond en degrade, lueur en haut
-        roundFrameR(g, px, py, pw, ph, R_WIN, 0xFF3A4250, 0xF008090C);
-        fade(g, px + 1, py + 1, pw - 2, ph - 2, R_WIN - 1, 0x70FFFFFF);
-        hGrad(g, px + R_WIN, py + 1, pw - 2 * R_WIN, 1, 0x00FFFFFF, 0x26FFFFFF);
-        // petite hauteur (grande echelle d'interface) : en-tete et bouton resserres, la place va aux ingredients
-        boolean small = ph < PANEL_SMALL;
-        // heros : piedestal lumineux + icone x2, nom, gain
-        int hx = px + 8, hy = py + 7;
-        int tx = hx + (small ? 24 : 44), tr = px + pw - 8;
-        String badge = k.badge() == null ? "" : k.badge();
-        if (small) {
-            roundFrameR(g, hx - 2, py + 4, 20, 20, 4, CARD_LINE, 0xFF1A1E26);
-            drawIcon(g, k.kind(), k.id(), k.title(), hx, py + 6);
-            text(g, fit(k.title(), tr - tx), tx, py + 5, TEXT);
-            text(g, badge, tx, py + 15, badgeCol(k));
-            if (k.warn()) text(g, fit("! prix suspect", tr - tx - tw(badge) - 6), tx + tw(badge) + 6, py + 15, WARN);
-        } else {
-        roundFrameR(g, hx + 1, hy + 1, 34, 34, 10, CARD_LINE, 0xFF1A1E26);
-        if (Toasts.pushScale(g, hx + 4, hy + 4, 1.5f)) { drawIcon(g, k.kind(), k.id(), k.title(), 0, 0); Toasts.popScale(g); }
-        else drawIcon(g, k.kind(), k.id(), k.title(), hx + 10, hy + 10);
-        text(g, fit(k.title(), tr - tx), tx, hy + 3, TEXT);
-        if (Toasts.pushScale(g, tx, hy + 15, 1.5f)) { text(g, fit(badge, (int) ((tr - tx) / 1.5)), 0, 0, badgeCol(k)); Toasts.popScale(g); }
-        else text(g, badge, tx, hy + 17, badgeCol(k));
-        if (k.warn()) text(g, "! prix suspect", tx, hy + 30, WARN);
-        }
-        int dy = py + (small ? 27 : 50), gap = small ? 4 : 6;
-        hGrad(g, px + 8, dy, pw - 16, 1, 0xFF3A4250, 0x002B323E);
-        // bouton bas : fiche complete
-        int bh = small ? 14 : 18, by = py + ph - bh - (small ? 4 : 7), bx = px + 8, bw = pw - 16;
-        boolean bhov = mx >= bx && mx < bx + bw && my >= by && my < by + bh && openDrop < 0;
-        roundBox(g, bx, by, bw, bh, bh / 2, bhov ? 0xFFFFFFFF : ACCENT);
-        textC(g, "Voir tout le détail  >", bx + bw / 2, by + (bh - 8) / 2, INK);
-        panelBtn = new int[]{bx, by, bw, bh};
-        if (pageId.equals("farm")) farmPanel(g, k, px, dy + gap, pw, by - gap - (dy + gap), small);
-        else if (pageId.equals("sell")) sellPanel(g, k, px, dy + gap, pw, by - gap - (dy + gap), small);
-        else craftPanel(g, k, px, dy + gap, pw, by - gap - (dy + gap), small);
-        if (slid) Toasts.popScale(g);
-    }
-
-    /** Vendre : quoi faire, en une phrase, puis les deux facons de vendre cote a cote et le craft plus rentable s'il y en a un. */
-    private void sellPanel(GuiGraphicsExtractor g, Ui.Card k, int px, int y, int pw, int h, boolean small) {
-        int x = px + 8, w = pw - 16, end = y + h;
-        String adv = tipVal(k, "Conseil");
-        boolean inst = adv.equals("INSTA-SELL");
-        String todo = inst ? "Au Bazaar : vends tout de suite (Sell Instantly)."
-                : adv.equals("SELL ORDER") ? "Au Bazaar : crée un ordre de vente (Create Sell Offer)."
-                : tipVal(k, "Vente").equals("BIN") ? "À l'Auction House : mets-le en vente en BIN."
-                : tipVal(k, "Vente").isEmpty() ? "Aucun prix connu : le mod ne conseille rien." : "Au Bazaar : crée un ordre de vente (aucun acheteur immédiat).";
-        for (String l : wrap(todo, w - 4)) { text(g, l, x + 2, y, TEXT); y += 10; }
-        y += 4;
-        int half = (w - 6) / 2;
-        if (!adv.isEmpty()) {
-            String[][] o = {{"Insta-sell", tipVal(k, "Insta-sell")}, {"Par ordre", tipVal(k, "Sell order").replaceAll(" \\(.*", "")}};
-            for (int i = 0; i < 2; i++) {
-                boolean best = inst == (i == 0);
-                int bx = x + i * (half + 6);
-                roundFrameR(g, bx, y, half, 28, R_BOX, best ? ACCENT : 0xFF262C37, best ? 0xFF1E232C : 0xFF121419);
-                text(g, fit(o[i][0], half - 12 - (best ? 12 : 0)), bx + 6, y + 5, DIM);
-                if (best) check(g, bx + half - 13, y + 6, GOOD);
-                text(g, fitCoins(o[i][1], half - 12), bx + 6, y + 16, best ? GOOD : TEXT);
-            }
-            y += 34;
-        }
-        for (String[] e : kvs(k.tip())) {
-            if (e[0].equals("Conseil") || e[0].equals("Insta-sell") || e[0].equals("Sell order") || e[0].equals("Vente") || y + 10 > end) continue;
-            String v = fitCoins(e[1], w * 3 / 5);
-            text(g, fit(e[0], w - tw(v) - 10), x + 2, y, DIM);
-            text(g, v, x + w - 2 - tw(v), y, toneOf(e[2]));
-            y += 13;
-        }
-        for (Ui.Line l : k.tip()) if (!l.icon().isEmpty() && l.style().isEmpty() && y + 24 <= end) {   // "Mieux : forger ..."
-            y += 2;
-            roundFrameR(g, x, y, w, 22, R_BOX, 0xFF3A5A49, 0xFF121A17);
-            drawIcon(g, "item", l.icon(), client.itemName(l.icon()), x + 5, y + 3);
-            text(g, fit(l.text(), w - 32), x + 26, y + 7, GOOD);
-            y += 26;
-        }
-    }
-
-    /** Petite coche 7 px. */
-    private void check(GuiGraphicsExtractor g, int x, int y, int col) {
-        int[] dy = {3, 4, 5, 4, 3, 2, 1};
-        for (int i = 0; i < 7; i++) rect(g, x + i, y + dy[i], 1, 2, col);
-    }
-
-    private static final int PANEL_SMALL = 230;   // hauteur du panneau sous laquelle il passe en version resserree
-
-    /** Petite tuile chiffre : libelle gris, valeur claire (ou couleur de sens), coins arrondis. */
-    private void statTile(GuiGraphicsExtractor g, int x, int y, int w, int h, String label, String value, int col) {
-        roundFrame(g, x, y, w, h, 0xFF262C37, 0xD815181E);
-        text(g, fit(label, w - 12), x + 6, y + 4, DIM);
-        text(g, fitCoins(value, w - 12), x + 6, y + 14, col);
-    }
-
-    /** Montant trop large : on retire le pourcentage, puis "coins", puis on abrege (134.1M) : jamais de chiffres coupes. */
-    private String fitCoins(String s, int px) {
-        if (tw(s) > px && s.contains(" coins")) { s = s.replaceAll(" \\(.*", ""); if (tw(s) > px) s = s.replace(" coins", ""); }
-        if (tw(s) > px && s.matches("[+-]?[\\d  ]+")) s = (s.startsWith("-") ? "-" : s.startsWith("+") ? "+" : "") + shortCoins(digits(s));
-        return fit(s, px);
-    }
-
-    private int toneOf(String name) {
-        try { return tone(Ui.Tone.valueOf(name)); } catch (Exception ex) { return TEXT; }
-    }
-
-    /**
-     * Crafts, "atelier" : les ingredients en colonne a gauche (case + nom + quantite), relies par des traits a un bus
-     * qui converge vers la case du resultat a droite. Dessous, les chiffres cles en tuiles.
-     */
-    private void craftPanel(GuiGraphicsExtractor g, Ui.Card k, int px, int y, int pw, int h, boolean small) {
-        List<String[]> kv = kvs(k.tip());
-        kv.removeIf(e -> e[0].equals("Craft") || e[0].equals("Forge"));   // deja sous le resultat
-        if (small) kv.removeIf(e -> !e[0].equals("Gain net") && !e[0].equals("Vente estimée"));   // le nombre de crafts est deja sous le resultat
-        if (small) for (String[] e : kv) if (e[0].equals("Vente estimée")) e[0] = "Vente";
-        int statRows = Math.min(2, (kv.size() + 1) / 2), statH = statRows * 30;
-        int areaH = h - statH - 4;
-        if (!small) text(g, "RECETTE", px + 10, y, 0xFF9299A5);
-        List<Ui.Part> ing = k.schema();
-        int rowH = small ? 20 : 24, top = small ? y : y + 12, maxRows = Math.max(1, (areaH - (small ? -4 : 14)) / rowH);
-        int n = Math.min(ing.size(), maxRows);
-        int busX = px + pw - 52, resX = px + pw - 38;
-        if (n > 0) {
-            int firstC = top + 10, lastC = top + (n - 1) * rowH + 10;
-            for (int i = 0; i < n; i++) {
-                Ui.Part p = ing.get(i);
-                int ry = top + i * rowH, sx = px + 10;
-                if (i == n - 1 && ing.size() > n) { text(g, "+ " + (ing.size() - i) + " ingrédients (fiche complète)", sx, ry + 6, DIM); lastC = ry - rowH + 10; break; }
-                roundFrameR(g, sx, ry, 20, 20, 6, 0xFF2B323E, 0xFF1A1E26);
-                drawIcon(g, "item", p.id(), client.itemName(p.id()), sx + 2, ry + 2);
-                int nx = sx + 25, nr = busX - 14;
-                text(g, fit(client.itemName(p.id()), nr - nx), nx, ry + 2, TEXT);
-                text(g, fit("x" + p.label() + (p.have() ? "" : " : à fabriquer"), nr - nx), nx, ry + 12, p.have() ? GOOD : WARN);
-                // trait : du nom vers le bus (pointe lumineuse au depart)
-                int cyy = ry + 10;
-                hGrad(g, nr, cyy, busX - nr, 1, 0x002B323E, 0xFF6B7484);
-                rect(g, busX - 1, cyy - 1, 2, 2, ACCENT);
-            }
-            int midY = (firstC + lastC) / 2;
-            if (small) midY = Math.max(midY, top + 18);   // la case resultat ne remonte pas sur l'en-tete
-            int busEnd = Math.max(lastC, midY);
-            if (busEnd > firstC) vGrad(g, busX, firstC, 1, busEnd - firstC + 1, 0xFF6B7484, 0xFF6B7484);
-            hGrad(g, busX, midY, resX - busX, 1, 0xFF6B7484, ACCENT);
-            // case resultat : contour ivoire
-            roundFrameR(g, resX, midY - 14, 28, 28, 8, ACCENT, 0xFF272E3A);
-            drawIcon(g, k.kind(), k.id(), k.title(), resX + 6, midY - 8);
-            String cnt = craftCount(k);
-            if (!cnt.isEmpty()) textC(g, cnt, resX + 14, midY + 17, DIM);
-        } else text(g, "Recette indisponible : ouvre la fiche complète.", px + 10, top + 4, DIM);
-        // chiffres cles
-        int sy = y + h - statH, tw2 = (pw - 22) / 2;
-        for (int i = 0; i < Math.min(4, kv.size()); i++) {
-            String[] e = kv.get(i);
-            statTile(g, px + 8 + (i % 2) * (tw2 + 6), sy + (i / 2) * 30, tw2, 26, e[0], e[1], toneOf(e[2]));
-        }
-    }
-
-    /**
-     * A farmer, "fiche de collecte" : trois compteurs (ressources, pretes, a recuperer), puis un tableau
-     * ressource / il faut / tu as / reste (OK en vert quand c'est complet), puis les infos utiles.
-     */
-    private void farmPanel(GuiGraphicsExtractor g, Ui.Card k, int px, int y, int pw, int h, boolean small) {
-        Map<String, long[]> res = farmRes(k);
-        if (res.isEmpty()) { int ly = y + 4; for (String l : wrap("Item masqué : ouvre le plan pour le retirer de la black list.", pw - 20)) { text(g, l, px + 10, ly, DIM); ly += 10; } return; }
-        int[] st = farmStatus(k);
-        int tw3 = (pw - 16 - 8) / 3;
-        if (!small) {   // sinon : deja ecrit sur la ligne de la liste
-        statTile(g, px + 8, y, tw3, 26, "Ressources", Integer.toString(st[0]), TEXT);
-        statTile(g, px + 12 + tw3, y, tw3, 26, "Prêtes", Integer.toString(st[1]), st[1] > 0 ? GOOD : TEXT);
-        statTile(g, px + 16 + 2 * tw3, y, tw3, 26, "À récupérer", Integer.toString(st[0] - st[1]), st[0] > st[1] ? WARN : GOOD);
-        }
-        // tableau : chaque colonne prend la largeur de son plus grand nombre, le nom garde le reste
-        String[] hd = {"IL FAUT", "TU AS", "RESTE"};
-        int[] wd = {tw(hd[0]), tw(hd[1]), tw(hd[2])};
-        for (long[] v : res.values()) {
-            long[] n = {v[0] + v[1], v[2], v[1]};
-            for (int i = 0; i < 3; i++) wd[i] = Math.max(wd[i], tw(Fmt_exact(n[i])));
-        }
-        int ty = small ? y : y + 34, c3 = px + pw - 9, c2 = c3 - wd[2] - 7, c1 = c2 - wd[1] - 7, nameR = c1 - wd[0] - 6;
-        boolean needCol = nameR - (px + 23) >= 50;      // nombres enormes : on retire "il faut" plutot que d'abreger
-        if (!needCol) nameR = c1;
-        text(g, fit("RESSOURCE", nameR - px - 10), px + 10, ty, 0xFF9299A5);
-        int[] cr = {c1, c2, c3};
-        for (int i = needCol ? 0 : 1; i < 3; i++) text(g, hd[i], cr[i] - tw(hd[i]), ty, 0xFF9299A5);
-        rect(g, px + 8, ty + 10, pw - 16, 1, 0xFF262C37);
-        List<String[]> info = new ArrayList<>();
-        for (String[] e : kvs(k.tip())) if (!e[0].startsWith("Il te manque")) info.add(e);
-        int infoN = Math.min(small ? 2 : 3, info.size());
-        int infoH = infoN * 11 + (info.isEmpty() ? 0 : 8);
-        int ry = ty + 14, rowsMax = Math.max(1, (y + h - infoH - ry) / 15), i = 0;
-        for (Map.Entry<String, long[]> e : res.entrySet()) {
-            if (i == rowsMax - 1 && res.size() > rowsMax) { text(g, "+ " + (res.size() - i) + " ressources", px + 10, ry + 3, DIM); ry += 15; break; }
-            long have = e.getValue()[2], miss = e.getValue()[1], need = e.getValue()[0] + miss;
-            if (i % 2 == 0) roundBox(g, px + 6, ry - 1, pw - 12, 14, 3, 0x0AFFFFFF);
-            drawIconSmall(g, e.getKey(), px + 9, ry + 1);
-            text(g, fit(client.itemName(e.getKey()), nameR - (px + 23)), px + 23, ry + 2, TEXT);
-            String a = Fmt_exact(need), b = Fmt_exact(have);
-            if (needCol) text(g, a, c1 - tw(a), ry + 2, TEXT);
-            text(g, b, c2 - tw(b), ry + 2, have > 0 ? GOOD : DIM);
-            if (miss == 0) {
-                String ok = "OK";
-                text(g, ok, c3 - tw(ok), ry + 2, GOOD);
-                check(g, c3 - tw(ok) - 10, ry + 2, GOOD);
-            } else {
-                String m = Fmt_exact(miss);
-                text(g, m, c3 - tw(m), ry + 2, WARN);
-            }
-            ry += 15;
-            i++;
-        }
-        if (!info.isEmpty()) {
-            int iy = y + h - infoH + 6;
-            rect(g, px + 8, iy - 5, pw - 16, 1, 0xFF262C37);
-            for (int j = 0; j < infoN; j++) {
-                String[] e = info.get(j);
-                text(g, fit(e[0], pw / 2 - 12), px + 10, iy + j * 11, DIM);
-                String v = fitCoins(e[1], pw / 2 - 4);
-                text(g, v, px + pw - 10 - tw(v), iy + j * 11, toneOf(e[2]));
-            }
-        }
-    }
-
-    /** Icone d'item reduite a 10 px (ou un point de couleur si le dessin echoue). */
-    private void drawIconSmall(GuiGraphicsExtractor g, String id, int x, int y) {
-        if (Toasts.pushScale(g, x, y, 0.625f)) { drawIcon(g, "item", id, id, 0, 0); Toasts.popScale(g); }
-        else rect(g, x + 2, y + 2, 6, 6, DIM);
-    }
-
-    private static long digits(String s) {
-        String d = s == null ? "" : s.replaceAll("[^0-9]", "");
-        try { return d.isEmpty() ? 0 : Long.parseLong(d); } catch (NumberFormatException e) { return 0; }
-    }
-
-    private static String Fmt_exact(long n) { return String.format(Locale.ROOT, "%,d", n).replace(',', ' '); }
-
-
-    /** Vue liste : une ligne par item (icone, nom, valeur ; ingredients ou detail a droite). Memes donnees que la tuile. */
-    private void drawListRow(GuiGraphicsExtractor g, Ui.Card k, int x, int y, int w, int h, boolean hov) {
-        int rar = k.kind().equals("item") ? client.rarityArgb(k.id()) : 0;
-        int border = rar != 0 ? (rar & 0x00FFFFFF) | 0xAA000000 : LINE;
-        y = shell(g, "l" + k.kind() + k.id(), x, y, w, h, border, hov);
-        rect(g, x + 1, y + 4, 2, h - 8, tone(k.tone()));
-        drawIcon(g, k.kind(), k.id(), k.title(), x + 5, y + (h - 16) / 2);
-        int right = x + w - 4;
-        if (k.warn()) {
-            rect(g, right - 9, y + (h - 9) / 2, 9, 9, WARN);
-            textC(g, "!", right - 5, y + (h - 9) / 2 + 1, INK);
-            right -= 12;
-        }
-        int tx = x + 25;
-        int px = right;
-        if (!k.parts().isEmpty()) {                 // ingredients alignes a droite (cadre rouge s'il en manque)
-            int n = Math.min(k.parts().size(), Math.max(0, (w - 140) / 19));
-            px = right - n * 19 + 3;
-            for (int i = 0; i < n; i++) {
-                Ui.Part p = k.parts().get(i);
-                int ix = px + i * 19, iy = y + (h - 16) / 2;
-                drawIcon(g, "item", p.id(), p.label(), ix, iy);
-                if (!p.have()) {
-                    rect(g, ix, iy, 16, 16, 0xB0000000);
-                    rect(g, ix, iy, 16, 1, BAD); rect(g, ix, iy + 15, 16, 1, BAD);
-                    rect(g, ix, iy, 1, 16, BAD); rect(g, ix + 15, iy, 1, 16, BAD);
-                }
-            }
-            if (n < k.parts().size() && n > 0) { String more = "+" + (k.parts().size() - n); px -= tw(more) + 3; text(g, more, px, y + 8, DIM); }
-            px -= 4;
-        } else if (k.sub() != null && !k.sub().isEmpty()) {
-            String sub = fit(k.sub(), Math.max(0, (w - 30) / 2));
-            px = right - tw(sub);
-            text(g, sub, px, y + 8, DIM);
-            px -= 6;
-        }
-        text(g, fit(k.title(), px - tx), tx, y + 3, TEXT);
-        text(g, fit(k.badge(), px - tx), tx, y + 13, tone(k.tone()));
-    }
-
-    /** Ligne de popup deja decoupee : texte, valeur (lignes "libelle ..... valeur"), couleur, icone d'item, style. */
-    private record Ent(String text, String val, int col, String icon, boolean first, String style) {
-        boolean tall() { return first && !icon.isEmpty() && !icon.startsWith("-"); }
-        int h() {
-            return switch (style) {
-                case "H" -> 16;
-                case "ARROW" -> 7;
-                case "STEP" -> first ? 16 : 10;
-                case "SP" -> 6;
-                default -> tall() ? 18 : 10;
-            };
-        }
-    }
-
-    private List<Ent> layoutTip(List<Ui.Line> lines, int maxW) {
-        List<Ent> out = new ArrayList<>();
-        for (Ui.Line l : lines) {
-            String st = l.style() == null ? "" : l.style();
-            String ic = l.icon() == null ? "" : l.icon();
-            int col = tone(l.tone());
-            switch (st) {
-                case "H" -> out.add(new Ent(l.text(), "", INFO, "", true, "H"));
-                case "ARROW", "SP" -> out.add(new Ent("", "", DIM, "", true, st));
-                case "KV" -> {
-                    int tab = l.text().indexOf('\t');
-                    String label = tab < 0 ? l.text() : l.text().substring(0, tab), val = tab < 0 ? "" : l.text().substring(tab + 1);
-                    int indent = ic.isEmpty() ? 0 : 20;
-                    int vw = tw(val);
-                    if (tw(label) + vw + 10 > maxW - indent) { // trop long pour une ligne : la valeur passe dessous, alignee a droite
-                        out.add(new Ent(fit(label, maxW - indent), "", DIM, ic, true, "KVL"));
-                        for (String w : wrap(val, maxW - 8)) out.add(new Ent("", w, col, "", true, "KV"));
-                    } else {
-                        out.add(new Ent(label, val, col, ic, true, "KV"));
-                    }
-                }
-                default -> {
-                    int indent = st.equals("STEP") || ic.equals("--") ? 37 : ic.isEmpty() ? 0 : 20;
-                    List<String> w = wrap(l.text(), Math.max(40, maxW - indent));
-                    if (w.isEmpty()) w = List.of("");
-                    for (int j = 0; j < w.size(); j++)
-                        out.add(new Ent(w.get(j), "", col, j == 0 || ic.equals("--") ? ic : ic.isEmpty() ? "" : "-", j == 0, st));
-                }
-            }
-        }
-        return out;
-    }
-
-    private void arrowRight(GuiGraphicsExtractor g, int x, int cyp, int color) {
-        rect(g, x, cyp - 1, 6, 2, color);
-        rect(g, x + 6, cyp - 3, 1, 6, color);
-        rect(g, x + 7, cyp - 2, 1, 4, color);
-        rect(g, x + 8, cyp - 1, 1, 2, color);
-    }
-
-    private void drawEnt(GuiGraphicsExtractor g, Ent e, int x, int y, int w) {
-        switch (e.style()) {
-            case "H" -> {
-                text(g, e.text().toUpperCase(Locale.ROOT), x, y + 4, INFO);
-                rect(g, x, y + 14, w, 1, LINE);
-                return;
-            }
-            case "ARROW" -> { rect(g, x + 6, y, 1, 6, 0xFF3A4250); return; }
-            case "STEP" -> {
-                int dot = e.first() ? e.text().indexOf(". ") : -1, ix = x + 17;
-                if (dot > 0) { roundBox(g, x, y + 1, 14, 14, 7, ACCENT); textC(g, e.text().substring(0, dot), x + 7, y + 4, INK); }
-                if (dot > 0 && !e.icon().isEmpty()) drawIcon(g, "item", e.icon(), e.icon(), ix, y);
-                text(g, dot > 0 ? e.text().substring(dot + 2) : e.text(), x + 37, dot > 0 ? y + 4 : y, e.col());
-                return;
-            }
-            case "SP" -> { return; }
-            default -> { }
-        }
-        boolean has = !e.icon().isEmpty() && !e.icon().startsWith("-");
-        boolean cont = e.icon().equals("-");
-        if (has) drawIcon(g, "item", e.icon(), e.icon(), x, y);
-        int tx = x + (e.icon().equals("--") ? 37 : has || cont ? 20 : 0);
-        int ty = e.tall() ? y + 5 : y;
-        if (e.style().equals("KV")) {
-            text(g, e.text(), tx, ty, DIM);
-            text(g, e.val(), x + w - tw(e.val()), ty, e.col());
-        } else if (e.style().equals("KVL")) {
-            text(g, e.text(), tx, ty, DIM);
-        } else {
-            text(g, e.text(), tx, ty, e.col());
-        }
-    }
-
-    private void drawTooltip(GuiGraphicsExtractor g, Ui.Card k, int mx, int my) {
-        int maxW = Math.max(150, Math.min(250, this.width / 2));
-        List<Ent> ents = layoutTip(k.tip(), maxW);
-        int avail = this.height - 70, used = 0, keep = 0;
-        for (Ent e : ents) { if (used + e.h() > avail) break; used += e.h(); keep++; }
-        if (keep < ents.size()) {   // petit ecran : on coupe le popup au lieu de deborder
-            ents = new ArrayList<>(ents.subList(0, Math.max(1, keep - 1)));
-            ents.add(new Ent("... (clique pour tout lire)", "", DIM, "", true, ""));
-        }
-        int boxW = Math.max(110, tw(k.title()) + 36);
-        int bodyH = 0;
-        for (Ent e : ents) {
-            int need = e.style().equals("KV") ? tw(e.text()) + tw(e.val()) + 24 : tw(e.text()) + 14;
-            boxW = Math.max(boxW, need + (e.icon().isEmpty() ? 0 : 20));
-            bodyH += e.h();
-        }
-        boxW = Math.min(boxW, this.width - 12);
-        int boxH = 26 + bodyH + 6;
-        int x = mx + 12, y = my + 8;
-        if (x + boxW > this.width - 4) x = Math.max(4, mx - boxW - 8);
-        if (y + boxH > this.height - 4) y = Math.max(4, this.height - boxH - 4);
-        try { g.getClass().getMethod("nextStratum").invoke(g); } catch (Throwable ignored) { } // passe au-dessus des icones
-        rect(g, x + 2, y + 2, boxW, boxH, 0x70000000);
-        frame(g, x, y, boxW, boxH, k.warn() ? WARN : ACCENT, 0xFA0D0F13);
-        drawIcon(g, k.kind(), k.id(), k.title(), x + 6, y + 5);
-        text(g, fit(k.title(), boxW - 36), x + 28, y + 9, TEXT);
-        rect(g, x + 6, y + 23, boxW - 12, 1, LINE);
-        int ly = y + 28;
-        for (Ent e : ents) { drawEnt(g, e, x + 7, ly, boxW - 14); ly += e.h(); }
-    }
-
-    private static String compact(String l) {
-        try {
-            long n = Long.parseLong(l.replace(" ", "").replace("\u00a0", ""));
-            if (n >= 1_000_000) return String.format(Locale.ROOT, "%.1fM", n / 1e6);
-            if (n >= 10_000) return String.format(Locale.ROOT, "%.0fk", n / 1e3);
-            if (n >= 1_000) return String.format(Locale.ROOT, "%.1fk", n / 1e3);
-            return Long.toString(n);
-        } catch (Exception e) { return l; }
+    private static boolean inBox(int[] q, int x, int y, int m) {
+        return x >= q[0] - m && x < q[0] + q[2] + m && y >= q[1] - m && y < q[1] + q[3] + m;
     }
 }
