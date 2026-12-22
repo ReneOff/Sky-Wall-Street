@@ -314,7 +314,39 @@ final class Canvas {
     // ---------------------------------------------------------------- images
 
     /** Fondu noir / ardoise / ivoire de la fenetre ; coins ronds et contour sont dans l'image, le jeu transparait a peine. */
-    void fond() { g.blit(RenderPipelines.GUI_TEXTURED, FOND, 0, 0, 0f, 0f, p(w), p(h), 1574, 907, 1574, 907, 0xF4FFFFFF); }
+    private static final int FW = 1574, FH = 907, SHIFT_X = 36, SHIFT_Y = 20;
+
+    /**
+     * Fond de la fenetre. px, py de -1 a 1 : la lumiere glisse derriere un contour fixe (contour et coins ronds sont dans l'image).
+     * Le reste de l'interface ne bouge pas : textes et items restent nets, les boutons restent sous la souris.
+     */
+    void fond(double px, double py) {
+        int pw = p(w), ph = p(h), edge = (int) Math.ceil(32.0 * ph / FH);
+        for (int y = 0; y < ph; y++) {
+            int n = y == edge ? Math.max(1, ph - 2 * edge) : 1, in = (int) Math.ceil(inner((y + 0.5) * FH / ph) * pw / FW);
+            double sy = y * (double) FH / ph, sh = n * (double) FH / ph;
+            slice(0, y, in, n, 0, sy, in * (double) FW / pw, sh);
+            slice(pw - in, y, in, n, FW - in * (double) FW / pw, sy, in * (double) FW / pw, sh);
+            int mx = SHIFT_X + 4, my = SHIFT_Y + 4;
+            double zx = (FW - 2.0 * mx) / pw, zy = (FH - 2.0 * my) / ph;
+            slice(in, y, pw - 2 * in, n, mx + SHIFT_X * px + in * zx, my + SHIFT_Y * py + y * zy, (pw - 2 * in) * zx, n * zy);
+            y += n - 1;
+        }
+    }
+
+    /** blit n'accepte que des tailles entieres : tout est compte en 64e de point, sinon les coins ondulent hors 1080p. */
+    private void slice(int x, int y, int w, int h, double u, double v, double sw, double sh) {
+        if (w > 0) g.blit(RenderPipelines.GUI_TEXTURED, FOND, x, y, (float) (u * 64), (float) (v * 64), w, h, (int) Math.round(sw * 64), (int) Math.round(sh * 64), FW * 64, FH * 64, 0xF4FFFFFF);
+    }
+
+    /** Largeur du contour fixe sur une ligne de l'image du fond : 3 points, plus l'arrondi des coins (rayon 32). */
+    static double inner(double y) {
+        double d = Math.min(y, FH - y) - 3;
+        return d < 0 ? FW / 2.0 : d >= 29 ? 3 : 32 - Math.sqrt(29 * 29 - (29 - d) * (29 - d));
+    }
+
+    /** Lissage exponentiel : meme mouvement quel que soit le nombre d'images par seconde. */
+    static double ease(double v, double to, double dtMs, double tauMs) { return Double.isNaN(v) ? to : to + (v - to) * Math.exp(-dtMs / tauMs); }
 
     void icon(Icon i, double x, double y, int size, int color) {
         g.blit(RenderPipelines.GUI_TEXTURED, ICONS, p(x), p(y), i.ordinal() * 48f, 0f, p(size), p(size), 48, 48, 1056, 148, color);

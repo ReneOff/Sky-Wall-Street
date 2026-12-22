@@ -67,6 +67,8 @@ public final class SkyFlipScreen extends Screen {
     private final Map<String, Double> anims = new HashMap<>();
     private long frameNs = 0, transNs = 0;
     private double frameDt = 0;
+    /** Parallaxe du fond, de -1 a 1 : suit la souris avec retard. */
+    private double lightX = Double.NaN, lightY = Double.NaN;
     private final long openedAt = System.nanoTime();
     /** Couleur de depart du fondu d'entree, posee par l'ecran d'accueil juste avant l'ouverture (0 = fondu noir classique). */
     static int pendingEnterColor = 0;
@@ -553,7 +555,9 @@ public final class SkyFlipScreen extends Screen {
             c.window();
             mx -= c.ox;
             my -= c.oy;
-            c.fond();
+            lightX = Canvas.ease(lightX, Math.max(-1, Math.min(1, 2.0 * mx / c.w - 1)), frameDt, 180);
+            lightY = Canvas.ease(lightY, Math.max(-1, Math.min(1, 2.0 * my / c.h - 1)), frameDt, 180);
+            c.fond(lightX, lightY);
             drawNav();
             findCurrent();
             if (todo != null) restore();

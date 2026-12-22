@@ -20,6 +20,7 @@ Le jar est dans `build\libs\skyflip-2.1.0.jar` (PAS le `-sources`). Mets-le dans
 - Reglages : une colonne a gauche mene a Sacks (contenu lu, rangements, ce qu'il reste a ouvrir), Notifications,
   HUD (position, taille et opacite des fenetres), Commandes et Credits (auteur, sources des donnees, licences).
 Bouton "Trier", "Cacher les suspects", recherche et "Blacklister" dans les onglets qui en ont besoin. Triangle orange = prix suspect.
+Le fond du menu glisse legerement avec la souris ; textes, items et boutons ne bougent pas.
 Texte et images d'items ont la meme taille et la meme nettete quel que soit le "GUI Scale" de Minecraft.
 
 Clavier : tape une lettre pour chercher, fleches = item suivant ou precedent dans un volet ou un detail.
