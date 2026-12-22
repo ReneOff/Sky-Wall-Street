@@ -68,7 +68,8 @@ public final class SkyFlipClient implements ClientModInitializer {
         String[][] a = {{"home", "cmds"}, {"menu", "cmds"}, {"sell", "sell"}, {"vendre", "sell"}, {"craft", "craft"},
                 {"crafts", "craft"}, {"farm", "farm"}, {"farmer", "farm"}, {"prix", "alerts"}, {"alerts", "alerts"},
                 {"alertes", "alerts"}, {"sacks", "sacks"}, {"sack", "sacks"}, {"cmds", "cmds"},
-                {"commandes", "cmds"}, {"help", "cmds"}, {"aide", "cmds"}, {"pins", "pins"}, {"epingles", "pins"}, {"notifs", "notifs"}, {"notifications", "notifs"}, {"hud", "hud"}};
+                {"commandes", "cmds"}, {"help", "cmds"}, {"aide", "cmds"}, {"pins", "pins"}, {"epingles", "pins"}, {"notifs", "notifs"}, {"notifications", "notifs"}, {"hud", "hud"},
+                {"reglages", "sacks"}, {"settings", "sacks"}, {"credits", "credits"}};
         for (String[] x : a) PAGES.put(x[0], x[1]);
     }
 
@@ -188,7 +189,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         Ui.Page p = pages.get(id);
         if (p != null) return p;
         String title = id;
-        for (String[] t : Ui.TABS) if (t[0].equals(id)) title = t[1];
+        for (String[][] l : new String[][][]{Ui.TABS, Ui.SETTINGS}) for (String[] t : l) if (t[0].equals(id)) title = t[1];
         return new Ui.Page(id, title, id.equals("notifs") || id.equals("hud") ? "" : status, new String[]{"", "", "", ""}, new int[]{40, 20, 20, 20}, List.of(),
                 "Données en cours de chargement (" + status + "). Reviens dans quelques secondes.");
     }
@@ -278,6 +279,14 @@ public final class SkyFlipClient implements ClientModInitializer {
         PriceBook.Bz b = p == null ? null : p.bz(n);
         double ask = b == null ? 0 : b.lowestAsk(), bid = b == null ? 0 : b.highestBid();
         history.request(curves, n, ask, bid, version::incrementAndGet);
+    }
+
+    /** Item vendu a l'AH dont le mod n'a pas encore vu assez de ventes : demande une estimation. */
+    void loadSales(String id) {
+        PriceBook p = prices;
+        String n = Ids.norm(id);
+        if (p == null || p.bz(n) != null || p.ahBin(n) == null || p.sell(n, cfg).volumeKnown()) return;
+        history.requestSales(n, () -> dirty.set(true));
     }
 
     private static String pinKey(String page, String id) { return page + "|" + Ids.norm(id); }
@@ -565,6 +574,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         p.setAhSalesSource(id -> {
             synchronized (lock) { return ahVol.salesPerDay(id, System.currentTimeMillis()); }
         });
+        p.ahEstimate = id -> history.salesPerDay(id, System.currentTimeMillis());
         return p;
     }
 
@@ -1104,9 +1114,9 @@ public final class SkyFlipClient implements ClientModInitializer {
     }
 
     /** Sous-commandes proposees avec Tab apres "/sws ". */
-    static final String[] SUBS = {"sell", "craft", "farm", "prix", "pins", "sacks", "notifs", "hud", "cmds", "chat", "price",
+    static final String[] SUBS = {"sell", "craft", "farm", "prix", "pins", "sacks", "notifs", "hud", "cmds", "credits", "chat", "price",
             "tax", "check", "search", "refresh", "icons", "config", "dump", "debug", "test"};
-    static final String[] PAGE_ARGS = {"sell", "craft", "farm", "prix", "pins", "sacks", "cmds"};
+    static final String[] PAGE_ARGS = {"sell", "craft", "farm", "prix", "pins", "sacks", "cmds", "credits"};
 
     /** Autocompletion : 1er mot = sous-commande ; puis pages (chat), noms d'items (price), cles de reglage (config). */
     private java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggest(com.mojang.brigadier.suggestion.SuggestionsBuilder b) {

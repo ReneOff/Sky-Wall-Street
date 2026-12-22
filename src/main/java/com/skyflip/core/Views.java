@@ -59,6 +59,7 @@ public final class Views {
         m.put("pins", pins(c, m));
         m.put("sacks", sacks(c));
         m.put("cmds", cmds());
+        m.put("credits", credits());
         return m;
     }
 
@@ -140,7 +141,7 @@ public final class Views {
 
     /** Temps de vente approximatif en texte (jamais vide : l'info doit toujours etre la). */
     static String sellTime(double days, boolean known) {
-        if (!known || Double.isNaN(days)) return "inconnu (volume pas encore observé)";
+        if (!known || Double.isNaN(days)) return "pas encore connu";
         if (Double.isInfinite(days)) return "très lent (presque personne n'achète)";
         String d = Fmt.days(days);
         return d.startsWith("<") || d.startsWith(">") ? d : "~" + d;
@@ -285,17 +286,20 @@ public final class Views {
                 else other.add(item(c, id, Fmt.coins(shown), shortQ(qty), Tone.DIM, !reasons.isEmpty(), shown, tip).withDetail(det, List.of(), 0).withSale(qty, instRec ? 0 : days));
             } else if (v != null) {
                 double total = qty * v.netPerUnit();
-                double days = v.volumeKnown() ? (v.demandPerDay() > 0 ? qty / (v.demandPerDay() * (v.bazaar() ? cfg.fillShare : cfg.ahFillShare)) : Double.POSITIVE_INFINITY) : Double.NaN;
+                double seen = v.volumeKnown() ? v.demandPerDay() : c.pb().ahEstimate.applyAsDouble(id);
+                double days = seen < 0 ? Double.NaN : seen > 0 ? qty / (seen * (v.bazaar() ? cfg.fillShare : cfg.ahFillShare)) : Double.POSITIVE_INFINITY;
                 String how = v.bazaar() ? "Ordre de vente au Bazaar (personne n'achète tout de suite)" : "Auction House, en BIN";
                 tip.add(Line.kv("Vente", v.bazaar() ? "SELL ORDER" : "BIN", Tone.INFO));
                 tip.add(Line.kv("Net après taxes", Fmt.coinsExact(total), Tone.NORMAL));
-                tip.add(Line.kv("Vente estimée", sellTime(days, v.volumeKnown()), Tone.NORMAL));
+                tip.add(Line.kv("Vente estimée", sellTime(days, true), Tone.NORMAL));
                 det.add(Line.h("Prix"));
                 det.add(Line.kv("Mode de vente", how, Tone.INFO));
                 if (!v.bazaar()) det.add(Line.kv("BIN le plus bas", Fmt.unit(v.listPrice() / (1 - cfg.ahUndercutPct)) + " coins", Tone.NORMAL));
                 det.add(Line.kv("Mets-le en vente à", Fmt.unit(v.listPrice()) + " coins l'unité", Tone.NORMAL));
                 det.add(Line.kv("Tu reçois, taxe déduite", Fmt.coinsExact(total), Tone.NORMAL));
-                det.add(Line.kv("Temps pour tout vendre", v.volumeKnown() ? Fmt.days(days) : "inconnu (le mod observe l'AH)", Tone.NORMAL));
+                det.add(Line.kv("Temps pour tout vendre", sellTime(days, true), Tone.NORMAL));
+                if (!v.bazaar() && seen >= 0) det.add(Line.kv("Ventes par jour", Fmt.unit(seen), Tone.NORMAL));
+                if (!v.volumeKnown() && seen >= 0) det.add(Line.of("Estimation d'après les ventes des 2 derniers jours (SkyCofl), toutes versions de l'item confondues. Au prix le plus bas seulement.", Tone.DIM));
                 if (use != null) {
                     tip.add(Line.of("Mieux : " + (use.forge() ? "forger " : "crafter ") + nm(c, use.item()), Tone.GOOD, use.item()));
                     det.add(Line.h("Mieux : un craft"));
@@ -321,7 +325,7 @@ public final class Views {
         sell.sort(byValue); unsure.sort(byValue); other.sort(byValue);
         List<Section> secs = new ArrayList<>();
         secs.add(Section.ofCards("À vendre", "", false, false, sell));
-        secs.add(Section.ofCards("Vente incertaine (AH)", "Prix affiché, mais aucune vente observée pour l'instant.", true, true, unsure));
+        secs.add(Section.ofCards("Vente incertaine (AH)", "Le mod n'a pas encore vu assez de ventes. Clique un item pour une estimation.", true, true, unsure));
         secs.add(Section.ofCards("Petits montants et items sans prix", "", true, true, other));
         return new Page("sell", "Vendre", "Tes items, du plus gros montant au plus petit.",
                 new String[]{}, new int[]{}, secs,
@@ -727,7 +731,8 @@ public final class Views {
                 if (v != null) {
                     det.add(Line.kv("Mets-le en vente à", Fmt.unit(v.listPrice()) + " coins", Tone.NORMAL));
                     det.add(Line.kv("Tu reçois, taxe déduite", Fmt.unit(v.netPerUnit()) + " coins", Tone.GOOD));
-                    det.add(Line.kv("Ventes par jour", v.volumeKnown() ? Fmt.unit(v.demandPerDay()) : "aucune vue pour l'instant", v.volumeKnown() ? Tone.NORMAL : Tone.WARN));
+                    double seen = v.volumeKnown() ? v.demandPerDay() : c.pb().ahEstimate.applyAsDouble(id);
+                    det.add(Line.kv("Ventes par jour", seen < 0 ? "pas encore connu" : Fmt.unit(seen) + (v.volumeKnown() ? "" : " (SkyCofl)"), seen >= 0 ? Tone.NORMAL : Tone.WARN));
                 }
                 det.add(Line.h("À savoir"));
                 det.add(Line.of("Les courbes existent seulement pour les items du Bazaar.", Tone.DIM));
@@ -872,6 +877,7 @@ public final class Views {
             {"/sws sacks", "Sacks, ender chest et backpacks lus par le mod"},
             {"/sws notifs", "Choisir les notifications"},
             {"/sws hud", "Placer et agrandir les fenêtres affichées en jeu"},
+            {"/sws credits", "Qui a fait le mod et d'où viennent les données"},
             {"Dans le chat"},
             {"/sws price <item>", "Prix d'un item, par exemple /sws price enchanted coal"},
             {"/sws search <texte>", "Filtre les listes (vide = tout)"},
@@ -887,28 +893,40 @@ public final class Views {
             {"/sws debug", "Messages de diagnostic"}
     };
 
-    static final String[][] SOURCES = {
-            {"Prix Bazaar / AH en direct", "API publique Hypixel (api.hypixel.net)"},
-            {"Historique 24 h / Semaine / Mois", "Prix fournis par SkyCofl (sky.coflnet.com)"},
-            {"Recettes craft et forge", "NotEnoughUpdates-REPO (github.com/NotEnoughUpdates)"},
-            {"Récente", "Tes propres mesures pendant ta session de jeu"},
-            {"Hypixel", "Sky Wall Street n'est ni affilié ni approuvé par Hypixel."},
+    /** Credits ; meme format que COMMANDS. La mention SkyCofl est une condition de leur API. */
+    static final String[][] CREDITS = {
+            {"Le mod"},
+            {"Sky Wall Street", "Créé par ReneOff. Tous droits réservés."},
+            {"Code du mod", "github.com/ReneOff/Sky-Wall-Street"},
+            {"Sources des données"},
+            {"API publique Hypixel", "Prix du Bazaar et de l'Auction House, items officiels (api.hypixel.net)"},
+            {"SkyCofl", "Courbes 24 h, semaine et mois, ventes à l'AH : prix fournis par SkyCofl (sky.coflnet.com/data)"},
+            {"NotEnoughUpdates", "Recettes de craft et de forge, noms des items (NotEnoughUpdates-REPO, licence MIT)"},
+            {"Outils"},
+            {"Fabric", "Fabric Loader et Fabric API (fabricmc.net)"},
+            {"Space Grotesk", "Police d'écriture, par The Space Grotesk Project Authors (licence SIL OFL 1.1)"},
+            {"Mentions"},
+            {"Hypixel", "Sky Wall Street n'est ni affilié à Hypixel, ni approuvé par Hypixel."},
+            {"Minecraft", "Produit non officiel, ni approuvé par Mojang ou Microsoft, ni associé à eux."}
     };
 
     private static Page cmds() {
+        return new Page("cmds", "Commandes", "Tape-les dans le chat. Clique une commande du premier groupe pour l'ouvrir ici.",
+                new String[]{"Commande", "Ce que ça fait"}, new int[]{30, 70}, groups(COMMANDS), "");
+    }
+
+    private static Page credits() {
+        return new Page("credits", "Crédits", "Qui a fait le mod et d'où viennent les données.", new String[]{"", ""}, new int[]{24, 76}, groups(CREDITS), "");
+    }
+
+    private static List<Section> groups(String[][] lines) {
         List<Section> secs = new ArrayList<>();
         List<Row> rows = null;
-        for (String[] c : COMMANDS) {
+        for (String[] c : lines) {
             if (c.length == 1) secs.add(new Section(c[0], "", false, false, rows = new ArrayList<>()));
             else rows.add(Row.of(c[0], c[1], "", "", Tone.NORMAL, ""));
         }
-        // provisoire : en attendant une rubrique Credits dediee. La mention SkyCofl est une condition de leur API.
-        List<Row> src = new ArrayList<>();
-        for (String[] c : SOURCES) src.add(Row.of(c[0], c[1], "", "", Tone.NORMAL, ""));
-        secs.add(new Section("Sources des données", "", false, false, src));
-        return new Page("cmds", "Commandes", "Tape-les dans le chat. Clique une commande du premier groupe pour l'ouvrir ici.",
-                new String[]{"Commande", "Ce que ça fait"}, new int[]{30, 70},
-                secs, "");
+        return secs;
     }
 
     // ------------------------------------------------------------------ CHAT

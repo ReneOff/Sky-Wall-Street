@@ -17,8 +17,8 @@ Le jar est dans `build\libs\skyflip-2.1.0.jar` (PAS le `-sources`). Mets-le dans
   les etapes a droite : ce que tu mets, une fleche, ce que tu obtiens. Croix ou nouveau clic : le volet se referme. Clic sur un resultat : sa recette dans le jeu.
 - A farmer : nombre de crafts, tableau Il faut / Tu as / Reste (ce qui manque en premier), puis ce qu'il faudra fabriquer.
 - Prix : hausses, baisses et courbes. Epingles : tes items suivis et leur etape en cours.
-- Sacks : contenu lu, rangements hors sacks, et ce qu'il reste a ouvrir.
-- Notifications, HUD (position, taille et opacite des fenetres), Commandes.
+- Reglages : une colonne a gauche mene a Sacks (contenu lu, rangements, ce qu'il reste a ouvrir), Notifications,
+  HUD (position, taille et opacite des fenetres), Commandes et Credits (auteur, sources des donnees, licences).
 Bouton "Trier", "Cacher les suspects", recherche et "Blacklister" dans les onglets qui en ont besoin. Triangle orange = prix suspect.
 Texte et images d'items ont la meme taille et la meme nettete quel que soit le "GUI Scale" de Minecraft.
 
@@ -45,7 +45,8 @@ et relit a chaque ouverture. L'inventaire est suivi en direct. L'equipement amel
 ## Donnees
 Recettes (craft + forge) : NotEnoughUpdates-REPO, verifie via son dernier commit et recoupe avec la liste officielle Hypixel
 `/v2/resources/skyblock/items`. Decrafts et recettes circulaires filtres.
-Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour observees). Prix "normal" = moyenne glissante 24 h gardee sur disque.
+Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour observees ; tant que le mod
+a moins de 6 h d'observation sur 24 h, la fiche d'un item AH affiche une estimation SkyCofl, qui ne sert jamais a conseiller un craft). Prix "normal" = moyenne glissante 24 h gardee sur disque.
 
 ## Nouveautes 2.1.0
 **Nouvelle interface**

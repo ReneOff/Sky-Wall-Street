@@ -100,8 +100,11 @@ public final class Ui {
 
     /** Onglets (id, libelle) dans l'ordre d'affichage. */
     public static final String[][] TABS = {
-            {"sell", "Vendre"}, {"craft", "Crafts"}, {"farm", "À farmer"}, {"alerts", "Prix"}, {"pins", "Épingles"},
-            {"sacks", "Sacks"}, {"notifs", "Notifications"}, {"hud", "HUD"}, {"cmds", "Commandes"}
+            {"sell", "Vendre"}, {"craft", "Crafts"}, {"farm", "À farmer"}, {"alerts", "Prix"}, {"pins", "Épingles"}, {"settings", "Réglages"}
+    };
+    /** Pages rangees dans l'onglet Reglages. */
+    public static final String[][] SETTINGS = {
+            {"sacks", "Sacks"}, {"notifs", "Notifications"}, {"hud", "HUD"}, {"cmds", "Commandes"}, {"credits", "Crédits"}
     };
 
     private static final String[] FAST = {"vite", "Vente la plus rapide"}, NAME = {"nom", "Nom, de A à Z"},

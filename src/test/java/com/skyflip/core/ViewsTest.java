@@ -52,6 +52,18 @@ class ViewsTest {
         assertEquals(109_900 * (1 - cfg.bzTax), k.value(), 0.01);
     }
 
+    @Test void estimationAhAfficheeMaisPasConseillee() {
+        pb.putBz("FER", new PriceBook.Bz(10, 9, 1e6, 1e6));
+        pb.putAhLowestBin("SHARD", 5_000_000);
+        sack.put("SHARD", 36L); sack.put("FER", 1000L);
+        Recipe r = new Recipe("SHARD", 1, Map.of("FER", 10));
+        assertEquals("pas encore connu", line(card(pages(r).get("sell"), "SHARD").detail(), "Temps pour tout vendre"));
+        pb.ahEstimate = id -> 72;
+        Map<String, Ui.Page> m = pages(r);
+        assertEquals("~1.0 j", line(card(m.get("sell"), "SHARD").detail(), "Temps pour tout vendre"));   // 36 / (72 x 50 %)
+        assertTrue(m.get("craft").sections().stream().filter(s -> !s.collapsible()).allMatch(s -> s.cards().isEmpty()));
+    }
+
     @Test void trisDeVendre() {
         pb.putBz("CHER", new PriceBook.Bz(1100, 1090, 1e6, 1e6));
         pb.putBz("GROS", new PriceBook.Bz(11, 10.9, 1e6, 1e6));

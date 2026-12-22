@@ -41,6 +41,8 @@ public final class History {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).followRedirects(HttpClient.Redirect.NORMAL).build();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "SWS-history"); t.setDaemon(true); return t; });
     private final Map<String, long[]> fetchedAt = new ConcurrentHashMap<>();   // id -> date du dernier chargement par echelle
+    /** id -> {ventes par jour a l'AH, date de la reponse}. */
+    private final Map<String, double[]> sales = new ConcurrentHashMap<>();
     private volatile String wanted = "";
     private long lastRequest = 0;
 
@@ -50,6 +52,30 @@ public final class History {
     public void request(Curves curves, String id, double liveAsk, double liveBid, Runnable onUpdate) {
         wanted = id;
         worker.execute(() -> load(curves, id, liveAsk, liveBid, onUpdate));
+    }
+
+    /** Ventes AH d'un item, relues au plus toutes les 2 h. */
+    public void requestSales(String id, Runnable onUpdate) {
+        wanted = "";                                          // l'historique d'un autre item peut attendre
+        worker.execute(() -> {
+            double[] s = sales.get(id);
+            if (s != null && System.currentTimeMillis() - s[1] < 2 * 3600_000L) return;
+            String body = body("https://sky.coflnet.com/api/item/price/" + java.net.URLEncoder.encode(id, java.nio.charset.StandardCharsets.UTF_8));
+            double v = body == null ? -1 : salesPerDay(body);
+            if (v >= 0) { sales.put(id, new double[]{v, System.currentTimeMillis()}); onUpdate.run(); }
+        });
+    }
+
+    /** -1 = pas encore demande ou source muette. */
+    public double salesPerDay(String id, long now) {
+        double[] s = sales.get(id);
+        return s == null || now - s[1] > DAY ? -1 : s[0];
+    }
+
+    /** "volume" = nombre de ventes des 2 derniers jours. -1 si illisible. */
+    static double salesPerDay(String json) {
+        try { return Math.max(-1, JsonParser.parseString(json).getAsJsonObject().get("volume").getAsDouble() / 2); }
+        catch (RuntimeException e) { return -1; }
     }
 
     private void load(Curves curves, String id, double liveAsk, double liveBid, Runnable onUpdate) {
@@ -100,6 +126,11 @@ public final class History {
 
     /** Une requete, espacee d'au moins 1,1 s de la precedente ; null si la source ne repond pas (la courbe reste celle du mod). */
     private Series get(String url, long bucketMs, double liveAsk, double liveBid) {
+        String body = body(url);
+        try { return body == null ? null : parse(body, bucketMs, liveAsk, liveBid); } catch (RuntimeException e) { return null; }
+    }
+
+    private String body(String url) {
         try {
             long wait = lastRequest + 1100 - System.currentTimeMillis();
             if (wait > 0) Thread.sleep(wait);
@@ -108,7 +139,7 @@ public final class History {
             HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
             if (res.statusCode() == 429) { Thread.sleep(10_000); return null; }   // trop de requetes : on se calme
             if (res.statusCode() != 200 || res.body().length() > 12_000_000) return null;
-            return parse(res.body(), bucketMs, liveAsk, liveBid);
+            return res.body();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return null;

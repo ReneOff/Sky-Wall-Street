@@ -43,7 +43,8 @@ public final class SkyFlipScreen extends Screen {
             TOOL = new Fill(120, 0xE0263042, 0xD8202836, 0.5, 0xD1181E29, 0x2ED6DEEA),
             HOVER = Fill.flat(0x14FFFFFF, 0), SHINE = Fill.flat(0x40FFFFFF, 0), KNOB = Fill.flat(0xFF12161D, 0), KNOB_OFF = Fill.flat(0xFFC2CAD6, 0);
     private static final int M = 24, TOP = 122;           // marge dans la fenetre, haut du contenu
-    private static final Icon[] TAB_ICONS = {Icon.SELL, Icon.CRAFT, Icon.FARM, Icon.PRICE, Icon.PIN, Icon.SACK, Icon.BELL, Icon.HUD, Icon.CMDS};
+    private static final Icon[] TAB_ICONS = {Icon.SELL, Icon.CRAFT, Icon.FARM, Icon.PRICE, Icon.PIN, Icon.GEAR},
+            SET_ICONS = {Icon.SACK, Icon.BELL, Icon.HUD, Icon.CMDS, Icon.INFO};
 
     private final SkyFlipClient client;
     private final MouseKeys keys = new MouseKeys();
@@ -338,8 +339,13 @@ public final class SkyFlipScreen extends Screen {
         if (done) c.icon(Icon.CHECK, x + 7, y + 7, 20, GOOD); else c.textC(Integer.toString(n), x + 17, y + 17, 18, true, INK);
     }
 
+    private String salesOf = "";                            // dernier item dont on a demande les ventes AH
+
+    private boolean settings() { return java.util.Arrays.stream(Ui.SETTINGS).anyMatch(t -> t[0].equals(pageId)); }
+
     private void switchTo(String id) {
         fiche = false;
+        if (id.equals("settings")) id = settings() ? pageId : "sacks";
         if (id.equals(pageId)) return;
         if (id.equals("hud")) backPage = pageId;
         pageId = id;
@@ -554,6 +560,7 @@ public final class SkyFlipScreen extends Screen {
             c.fond();
             drawNav();
             findCurrent();
+            if (cur != null && !salesOf.equals(cur.id())) client.loadSales(salesOf = cur.id());
             if (todo != null) restore();
             if (fiche && cur == null) fiche = false;
             // changement d'onglet ou de vue : glisse de 14 points vers le haut
@@ -617,7 +624,7 @@ public final class SkyFlipScreen extends Screen {
         int x = M + w - 10;
         for (int i = Ui.TABS.length - 1; i >= 0; i--) {
             String id = Ui.TABS[i][0], lab = Ui.TABS[i][1];
-            boolean on = id.equals(pageId), txt = names || on;
+            boolean on = id.equals(pageId) || id.equals("settings") && settings(), txt = names || on;
             int tw = (txt ? c.tw(lab, 18, on) + 10 : 0) + 24 + 36;
             x -= tw;
             boolean hov = zone(x, M + 10, tw, 54, () -> switchTo(id));
@@ -634,17 +641,38 @@ public final class SkyFlipScreen extends Screen {
 
     // ---------------------------------------------------------------- page : titre, filtres, liste, panneau
 
-    private int panelW() { return pageId.equals("pins") ? c.w * 54 / 100 : Math.max(600, Math.min(640, (int) (c.w * 0.36))); }
+    private int panelW() { return pageId.equals("pins") ? c.w * 54 / 100 : settings() ? 480 : Math.max(600, Math.min(640, (int) (c.w * 0.36))); }
+
+    private static final int SET_W = 250;
+
+    /** Colonne de l'onglet Reglages. */
+    private void settingsMenu() {
+        c.box(M, TOP, SET_W, c.h - M - TOP, 26, GLASS);
+        c.text("Réglages", M + 26, TOP + 42, 26, true, TEXT);
+        for (int i = 0; i < Ui.SETTINGS.length; i++) {
+            String id = Ui.SETTINGS[i][0];
+            int y = TOP + 78 + i * 56;
+            boolean on = id.equals(pageId), hov = zone(M + 14, y, SET_W - 28, 52, () -> switchTo(id));
+            double a = anim("set" + id, on);
+            c.box(M + 14, y, SET_W - 28, 52, 18, HOVER, anim("seth" + id, hov && !on));
+            c.box(M + 14, y, SET_W - 28, 52, 18, MAIN, a);
+            int col = Canvas.mix(hov ? TEXT : SOFT, INK, a);
+            c.icon(SET_ICONS[i], M + 30, y + 14, 24, col);
+            c.text(Ui.SETTINGS[i][1], M + 66, y + 26, 18, on, col);
+        }
+    }
 
     private void drawPage() {
         if (pageId.equals("pins") && pg.rowCount() == 0) { noPins(); return; }
-        int lw = c.w - 2 * M - 24 - panelW(), right = M + lw - 6;
-        c.text(pg.title(), M + 6, 169, 72, true, TEXT);
+        boolean set = settings(), wide = pageId.equals("credits");
+        if (set) settingsMenu();
+        int l = set ? M + SET_W + 24 : M, lw = c.w - M - l - (wide ? 0 : 24 + panelW()), right = l + lw - 6;
+        c.text(pg.title(), l + 6, 169, 72, true, TEXT);
         // fraicheur des prix
         long age = client.pricesAgeSec();
         String upd = age < 0 ? "Chargement des prix..." : "Prix mis à jour il y a " + age + " s";
         int ux = right - c.tw(upd, 16, false);
-        if (pageId.equals("notifs") || pageId.equals("cmds")) ux = right + 40;
+        if (pageId.equals("notifs") || textPage()) ux = right + 40;
         else {
             c.text(upd, ux, 227, 16, false, TEXT);
             c.box(ux - 18, 223, 9, 9, 5, Fill.flat(age >= 0 && age < 90 ? GOOD : WARN, 0));
@@ -668,14 +696,15 @@ public final class SkyFlipScreen extends Screen {
         }
         String hid = pg.hidden() > 0 ? pg.hidden() + (pg.hidden() > 1 ? " cachés" : " caché") + " par tes filtres" : "";
         int subR = ux - 40;
-        c.text(c.fit(pg.summary(), subR - M - 6 - c.tw(hid, 18, false) - 20, 18, false), M + 6, 227, 18, false, SOFT);
+        c.text(c.fit(pg.summary(), subR - l - 6 - c.tw(hid, 18, false) - 20, 18, false), l + 6, 227, 18, false, SOFT);
         c.textR(hid, subR, 227, 18, false, WARN);
         int y = 254;
-        if (!pg.filterKey().isEmpty()) { filters(M + 6, M + lw - 6, y, 9999); y += 82; } else y += 4;
+        if (!pg.filterKey().isEmpty()) { filters(l + 6, l + lw - 6, y, 9999); y += 82; } else y += 4;
         int h = c.h - M - y;
-        c.box(M, y, lw, h, 26, GLASS);
-        if (pageId.equals("notifs")) drawNotifs(M + 10, y + 10, lw - 20); else drawList(M + 10, y + 10, lw - 20, h - 20);
-        int px = M + lw + 24, pw = panelW();
+        c.box(l, y, lw, h, 26, GLASS);
+        if (pageId.equals("notifs")) drawNotifs(l + 10, y + 10, lw - 20); else drawList(l + 10, y + 10, lw - 20, h - 20);
+        if (wide) return;
+        int px = l + lw + 24, pw = panelW();
         c.box(px, TOP, pw, c.h - M - TOP, 26, GLASS);
         if (pageId.equals("notifs")) notifPanel(px, TOP, pw, c.h - M - TOP);
         else if (pageId.equals("cmds")) helpPanel(px, TOP, pw);
@@ -1001,6 +1030,9 @@ public final class SkyFlipScreen extends Screen {
         for (int i = 0; i < l.size(); i++) c.text(l.get(i), tx, y + (l.size() == 1 ? 56 : 50 + i * 22), 16, false, SOFT);
     }
 
+    /** Commandes et Credits : des lignes de texte, pas d'items. */
+    private boolean textPage() { return pageId.equals("cmds") || pageId.equals("credits"); }
+
     private boolean grid() { return pageId.equals("craft") || pageId.equals("sacks") && !client.config().listView; }
 
     // ---- filtres
@@ -1124,12 +1156,12 @@ public final class SkyFlipScreen extends Screen {
         for (int si = 0; si < pg.sections().size(); si++) {
             Ui.Section s = pg.sections().get(si);
             if (s.size() == 0) continue;
-            boolean obvious = out.isEmpty() && !s.collapsible() && !pageId.equals("pins") && !pageId.equals("cmds") && !pageId.equals("sacks") && !pageId.equals("alerts");
+            boolean obvious = out.isEmpty() && !s.collapsible() && !pageId.equals("pins") && !textPage() && !pageId.equals("sacks") && !pageId.equals("alerts");
             if (!obvious) { It t = new It(s.subtitle().isEmpty() || collapsed(si) ? 62 : 84); t.head = s; t.si = si; out.add(t); }
             if (collapsed(si)) continue;
             if (grid() || pageId.equals("sell")) for (int i = 0; i < s.cards().size(); i += cols) { It t = new It(grid() ? tileH() + 8 : 58); t.tiles = s.cards().subList(i, Math.min(s.cards().size(), i + cols)); t.sec = s; out.add(t); }
             else for (Ui.Card k : s.cards()) { It t = new It(75); t.card = k; t.sec = s; out.add(t); }
-            for (Ui.Row r : s.rows()) { It t = new It(pageId.equals("cmds") ? 52 : PRICE_ROW); t.row = r; t.sec = s; out.add(t); }
+            for (Ui.Row r : s.rows()) { It t = new It(textPage() ? 52 : PRICE_ROW); t.row = r; t.sec = s; out.add(t); }
         }
         return out;
     }

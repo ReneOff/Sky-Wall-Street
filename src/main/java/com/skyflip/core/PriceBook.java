@@ -31,6 +31,9 @@ public final class PriceBook {
     public void putBz(String id, Bz b) { bz.put(Ids.norm(id), b); }
     public void putAhLowestBin(String id, double bin) { ahLowestBin.put(Ids.norm(id), bin); }
     public void setAhSalesSource(ToDoubleFunction<String> f) { this.ahSalesPerDay = f; }
+
+    /** Ventes par jour vues par SkyCofl, toutes versions de l'item confondues ; -1 = inconnu. Pour l'affichage seulement : aucun craft ne s'appuie dessus. */
+    public ToDoubleFunction<String> ahEstimate = id -> -1;
     public boolean hasBz(String id) { return bz.containsKey(Ids.norm(id)); }
     public Bz bz(String id) { return bz.get(Ids.norm(id)); }
     public Double ahBin(String id) { return ahLowestBin.get(Ids.norm(id)); }
