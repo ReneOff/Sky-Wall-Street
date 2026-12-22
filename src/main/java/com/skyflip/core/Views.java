@@ -254,7 +254,7 @@ public final class Views {
                 det.add(Line.h("Conseil"));
                 det.add(Line.of(why, instRec ? Tone.GOOD : Tone.INFO));
                 if (use != null) {
-                    String l1 = (use.forge() ? "Forger " : "Crafter ") + nm(c, use.item()) + " rapporte " + Fmt.coinsExact(use.profit());
+                    String l1 = (use.forge() ? "Forger " : "Crafter ") + nm(c, use.item()) + " rapporte " + Fmt.coinsExact(use.profit()) + " de plus";
                     tip.add(Line.of("Mieux : " + (use.forge() ? "forger " : "crafter ") + nm(c, use.item()), Tone.GOOD, use.item()));
                     det.add(Line.h("Mieux : un craft"));
                     det.add(Line.of(l1 + " (onglet Crafts)", Tone.GOOD, use.item()));
@@ -283,7 +283,7 @@ public final class Views {
                 if (use != null) {
                     tip.add(Line.of("Mieux : " + (use.forge() ? "forger " : "crafter ") + nm(c, use.item()), Tone.GOOD, use.item()));
                     det.add(Line.h("Mieux : un craft"));
-                    det.add(Line.of((use.forge() ? "Forger " : "Crafter ") + nm(c, use.item()) + " rapporte " + Fmt.coinsExact(use.profit()) + " (onglet Crafts)", Tone.GOOD, use.item()));
+                    det.add(Line.of((use.forge() ? "Forger " : "Crafter ") + nm(c, use.item()) + " rapporte " + Fmt.coinsExact(use.profit()) + " de plus (onglet Crafts)", Tone.GOOD, use.item()));
                 }
                 List<String> reasons = risk(c, id);
                 if (!reasons.isEmpty()) { tip.add(Line.of("! Prix suspect (clique pour la raison)", Tone.WARN)); addRisk(det, reasons); }
@@ -330,10 +330,8 @@ public final class Views {
         tip.add(Line.kv("Gain net", Fmt.coinsExact(a.profit()) + " (" + pctOf(a) + ")", Tone.GOOD));
         tip.add(Line.kv("Gain par craft", Fmt.coinsExact(a.profitPerCraft()), Tone.GOOD));
         tip.add(Line.kv("Vente estimée", sellTime(a.daysToSell(), a.volumeKnown()), Tone.NORMAL));
-        if (a.forge()) {
-            long rounds = (a.batches() + FORGE_SLOTS - 1) / FORGE_SLOTS;
-            tip.add(Line.kv("Durée", Fmt.duration(a.forgeSeconds()) + (a.batches() > 1 ? " (" + FORGE_SLOTS + " slots libres : " + Fmt.duration(rounds * a.forgeSeconds()) + ")" : ""), Tone.NORMAL));
-        }
+        if (a.forgeWork() > 0) tip.add(Line.kv("Forge", Fmt.duration(a.forgeElapsed(FORGE_SLOTS)) + " (" + FORGE_SLOTS + " slots libres)", Tone.NORMAL));
+        if (a.steps().size() > 1) tip.add(Line.of(a.steps().size() + " étapes : il y a des items à fabriquer d'abord.", Tone.WARN));
         if (risky) tip.add(Line.of("! Prix suspect (clique pour la raison)", Tone.WARN));
         tip.add(Line.of("Clique pour le détail", Tone.DIM));
         return tip;
@@ -341,52 +339,44 @@ public final class Views {
 
     /** Tout le detail d'un craft (vue ouverte au clic). */
     private static List<Line> planTip(Ctx c, Advice a, long allForges) {
-        Config cfg = c.cfg();
         List<Line> tip = new ArrayList<>();
-        String out = nm(c, a.item());
         tip.add(Line.h("Résultat"));
-        tip.add(Line.kv(a.forge() ? "Forges" : "Crafts", Fmt.exact(a.batches()) + " pour obtenir " + Fmt.exact(a.units()) + " " + out, Tone.NORMAL));
+        tip.add(Line.kv("Tu obtiens", Fmt.exact(a.units()) + " " + nm(c, a.item()), Tone.NORMAL, a.item()));
         tip.add(Line.kv("Gain net", Fmt.coinsExact(a.profit()) + " (" + pctOf(a) + ")", Tone.GOOD));
-        tip.add(Line.kv("Gain par craft", Fmt.coinsExact(a.profitPerCraft()), Tone.GOOD));
-        long n = a.craftsForGain(cfg.minProfitCoins);
-        tip.add(Line.kv("Rentable à partir de", n <= 1 ? "1 craft" : Fmt.exact(n) + " crafts", Tone.NORMAL));
-        double be = a.breakEvenPrice();
-        if (!Double.isNaN(be) && a.listPrice() > 0) {
-            tip.add(Line.kv("Prix plancher", Fmt.unit(be) + " coins l'unité", Tone.NORMAL));
-            tip.add(Line.kv("Prix actuel de vente", Fmt.unit(a.listPrice()) + " coins (marge " + String.format(Locale.ROOT, "%.1f%%", (1 - be / a.listPrice()) * 100) + ")", Tone.NORMAL));
-        }
-        tip.add(Line.kv("Vente estimée de tout", sellTime(a.daysToSell(), a.volumeKnown()), Tone.NORMAL));
-        if (a.forge()) {
-            long rounds = (a.batches() + FORGE_SLOTS - 1) / FORGE_SLOTS;   // chaque slot forge un item a la fois
-            tip.add(Line.h("Forge"));
-            tip.add(Line.kv("Durée par item", Fmt.duration(a.forgeSeconds()), Tone.NORMAL));
-            if (a.batches() > 1) tip.add(Line.kv("Cet item, " + FORGE_SLOTS + " slots libres", Fmt.duration(rounds * a.forgeSeconds()), Tone.NORMAL));
-            if (allForges > 0) tip.add(Line.kv("Toutes les forges conseillées", "~" + Fmt.duration(allForges) + " (" + FORGE_SLOTS + " slots partagés)", Tone.WARN));
-            tip.add(Line.kv("Gain par heure et par slot", Fmt.coinsExact(a.profitPerCraft() / (a.forgeSeconds() / 3600.0)), Tone.NORMAL));
-        }
-        tip.add(Line.h("Ce que tu utilises"));
+        tip.add(Line.kv("Gain par " + (a.forge() ? "forge" : "craft"), Fmt.coinsExact(a.profitPerCraft()), Tone.GOOD));
+        tip.add(Line.h("Le calcul"));
+        tip.add(Line.kv("Vente, taxe déduite", Fmt.coinsExact(a.revenue()), Tone.NORMAL));
+        tip.add(Line.kv("Matières, si tu les vendais", "-" + Fmt.coinsExact(a.opportunity()), Tone.NORMAL));
+        if (a.purchase() > 0) tip.add(Line.kv("Coins demandés par la recette", "-" + Fmt.coinsExact(a.purchase()), Tone.NORMAL));
+        tip.add(Line.h("Ce qui sort de tes sacks"));
         for (Map.Entry<String, Long> u : a.usedFromSack().entrySet())
-            tip.add(Line.kv(nm(c, u.getKey()), Fmt.exact(u.getValue()), Tone.NORMAL, u.getKey()));
-        boolean chain = a.recipe() != null && a.usedFromSack().keySet().stream().anyMatch(k -> !a.recipe().ingredients().containsKey(k));
-        if (chain && c.advisor() != null) {   // craft en chaine : les crafts intermediaires a faire d'abord
-            tip.add(Line.h("Étapes"));
-            tip.addAll(stepLines(c, c.advisor().plan(a, c.sack()), FORGE_SLOTS));
+            tip.add(Line.kv(nm(c, u.getKey()), Fmt.exact(u.getValue()) + " sur " + Fmt.exact(c.sack().getOrDefault(u.getKey(), 0L)), Tone.NORMAL, u.getKey()));
+        tip.add(Line.h(a.steps().size() > 1 ? "Étapes, dans l'ordre" : "À faire"));
+        tip.addAll(stepLines(c, a.steps(), FORGE_SLOTS));
+        tip.add(Line.h("Vente"));
+        double be = a.breakEvenPrice();
+        if (a.listPrice() > 0) tip.add(Line.kv("Prix de vente", Fmt.unit(a.listPrice()) + " l'unité", Tone.NORMAL));
+        if (!Double.isNaN(be) && a.listPrice() > 0)
+            tip.add(Line.kv("Ne vends pas sous", Fmt.unit(be) + " l'unité", Tone.WARN));
+        tip.add(Line.kv("Temps pour tout vendre", sellTime(a.daysToSell(), a.volumeKnown()), Tone.NORMAL));
+        if (a.forgeWork() > 0) {
+            tip.add(Line.h("Forge"));
+            tip.add(Line.kv("Durée avec " + FORGE_SLOTS + " slots libres", Fmt.duration(a.forgeElapsed(FORGE_SLOTS)), Tone.NORMAL));
+            if (allForges > 0) tip.add(Line.kv("Toutes les forges conseillées", "~" + Fmt.duration(allForges), Tone.WARN));
+            tip.add(Line.kv("Gain par heure et par slot", Fmt.coinsExact(a.profit() / (a.forgeWork() / 3600.0)), Tone.NORMAL));
         }
         String note = c.advisor() == null ? "" : c.advisor().note(a.item());
-        if (!a.viaCraft().isEmpty() || !note.isEmpty()) tip.add(Line.h("À savoir"));
-        if (!a.viaCraft().isEmpty()) tip.add(Line.of("Utilise un item fabriqué à une étape précédente : fais les crafts dans l'ordre de la liste.", Tone.NORMAL));
-        if (!note.isEmpty()) tip.add(Line.of(note, Tone.WARN));
+        if (!note.isEmpty()) { tip.add(Line.h("À savoir")); tip.add(Line.of(note, Tone.WARN)); }
         return tip;
     }
 
-    private static List<Part> craftSchema(Advice a) {
+    /** have = pris tel quel dans les sacks ; sinon l'ingredient est fabrique par une etape precedente. */
+    private static List<Part> craftSchema(Ctx c, Advice a) {
         List<Part> out = new ArrayList<>();
-        if (a.recipe() == null) return out;
-        for (Map.Entry<String, Integer> e : a.recipe().ingredients().entrySet())
-            {
-            long need = (long) e.getValue() * a.batches();
-            // craft en chaine : un ingredient a crafter d'abord n'est pas encore dans les sacks
-            out.add(new Part(e.getKey(), Fmt.exact(need), Ids.norm(e.getKey()).equals(Ids.COIN) || a.usedFromSack().getOrDefault(Ids.norm(e.getKey()), 0L) >= need));
+        for (Map.Entry<String, Integer> e : a.recipe().ingredients().entrySet()) {
+            String id = Ids.norm(e.getKey());
+            boolean made = a.steps().stream().anyMatch(s -> s.item().equals(id));
+            out.add(new Part(e.getKey(), Fmt.exact(e.getValue() * a.batches()), !made, c.sack().getOrDefault(id, 0L)));
         }
         return out;
     }
@@ -404,7 +394,7 @@ public final class Views {
         long forgeSecs = 0;
         int forges = 0;
         for (Advice a : an.advice)
-            if (a.kind() == Advisor.Kind.CRAFT && a.missing().isEmpty() && a.forge()) { forges++; forgeSecs += a.batches() * a.forgeSeconds(); }
+            if (a.kind() == Advisor.Kind.CRAFT && a.missing().isEmpty() && a.forgeWork() > 0) { forges++; forgeSecs += a.forgeWork(); }
         long allForges = forges > 1 ? forgeSecs / FORGE_SLOTS : 0;   // chaque fiche suppose les slots libres : on annonce aussi le total
         double total = 0;
         for (Advice a : an.advice) {
@@ -414,7 +404,7 @@ public final class Views {
             addRisk(det, reasons);
             double cost = a.opportunity() + a.purchase();
             cards.add(item(c, a.item(), "+" + Fmt.coins(a.profit()), cost > 0 ? Fmt.pct(a.profit() / cost) : (a.forge() ? "forge" : "craft"),
-                    Tone.GOOD, !reasons.isEmpty(), a.profit(), craftShort(c, a, !reasons.isEmpty())).withDetail(det, craftSchema(a), 0));
+                    Tone.GOOD, !reasons.isEmpty(), a.profit(), craftShort(c, a, !reasons.isEmpty())).withDetail(det, craftSchema(c, a), 0));
             total += a.profit();
         }
         cards.sort(Comparator.comparingDouble(Card::value).reversed());
@@ -438,10 +428,10 @@ public final class Views {
     }
 
     /** Etapes a faire, dans l'ordre, reliees par des fleches (ce que tu as deja n'est pas une etape). */
-    private static List<Line> stepLines(Ctx c, Advisor.Plan plan, int slots) {
+    private static List<Line> stepLines(Ctx c, List<Advisor.Step> steps, int slots) {
         List<Line> out = new ArrayList<>();
         int n = 0;
-        for (Advisor.Step s : plan.steps()) {
+        for (Advisor.Step s : steps) {
             if (s.kind().equals("HAVE")) continue;
             String name = nm(c, s.item());
             String t = switch (s.kind()) {
@@ -455,6 +445,11 @@ public final class Views {
             if (n > 0) out.add(Line.arrow());
             out.add(Line.step((++n) + ". " + t, s.kind().equals("BUY") || s.kind().equals("FARM") || s.kind().equals("COINS") ? Tone.WARN : Tone.NORMAL,
                     s.kind().equals("COINS") ? "" : s.item()));
+            if (!s.inputs().isEmpty()) {
+                List<String> in = new ArrayList<>();
+                s.inputs().forEach((k, q) -> in.add(Fmt.exact(q) + " " + (k.equals(Ids.COIN) ? "coins" : nm(c, k))));
+                out.add(Line.of("avec " + String.join(" + ", in), Tone.DIM));
+            }
         }
         return out;
     }
@@ -474,7 +469,7 @@ public final class Views {
         Recipe r = a0.recipe();
         long perBatchUnits = Math.max(1, a0.units() / a0.batches());
         Advice a = new Advice(a0.kind(), a0.item(), perBatchUnits * n, n, a0.revenue() * n / a0.batches(), 0, 0, 0,
-                a0.daysToSell() * n / a0.batches(), a0.volumeKnown(), a0.missing(), a0.usedFromSack(), a0.listPrice(), a0.viaCraft(), a0.forgeSeconds(), r);
+                a0.daysToSell() * n / a0.batches(), a0.volumeKnown(), a0.missing(), a0.usedFromSack(), a0.listPrice(), a0.steps(), a0.forgeSeconds(), r);
         Advisor.Plan plan = c.advisor().plan(a, c.sack());
         double opp = 0;
         Map<String, Long> have = new LinkedHashMap<>(), buy = new LinkedHashMap<>();
@@ -596,7 +591,7 @@ public final class Views {
                 }
                 if (!req.isEmpty()) { det.add(Line.h("Prérequis")); det.add(Line.of(req, Tone.WARN)); }
                 det.add(Line.h("Étapes"));
-                det.addAll(stepLines(c, plan, FORGE_SLOTS));
+                det.addAll(stepLines(c, plan.steps(), FORGE_SLOTS));
                 if (plan.longChain()) {
                     det.add(Line.h("Chaîne longue"));
                     det.add(Line.of(plan.craftSteps() + " crafts/forges d'affilée" + (plan.forgeSeconds() > 0 ? ", forge cumulée : " + Fmt.duration(plan.forgeSeconds()) : "") + ".", Tone.WARN));

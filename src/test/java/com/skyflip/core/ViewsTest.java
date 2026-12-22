@@ -79,4 +79,24 @@ class ViewsTest {
         Ui.Page p = pages(new Recipe("FA", 1, Map.of("A", 1), "", 3600), new Recipe("FB", 1, Map.of("B", 1), "", 7200)).get("craft");
         assertEquals("Toutes les forges : ~3 h avec 7 slots", p.summary());   // 7 x 1 h + 7 x 2 h sur 7 slots
     }
+
+    /** Umber Plate : je n'ai que de l'Enchanted Umber, jamais presente comme du Refined Umber. */
+    @Test void itemAFabriquerJamaisPresenteCommePossede() {
+        pb.putBz("ENCHANTED_UMBER", new PriceBook.Bz(1100, 1000, 1e6, 1e6));
+        pb.putBz("REFINED_UMBER", new PriceBook.Bz(220_000, 200_000, 1e6, 1e6));
+        pb.putBz("UMBER_PLATE", new PriceBook.Bz(3_300_000, 3_000_000, 1e6, 1e6));
+        sack.put("ENCHANTED_UMBER", 160L * 25);
+        Recipe refined = new Recipe("REFINED_UMBER", 1, Map.of("ENCHANTED_UMBER", 160), "", 3600), plate = new Recipe("UMBER_PLATE", 1, Map.of("REFINED_UMBER", 4), "", 7200);
+        Map<String, Ui.Page> m = pages(refined, plate);
+        List<Advisor.Advice> ad = new Advisor(pb, cfg, List.of(refined, plate)).advise(sack).stream().filter(a -> a.kind() == Advisor.Kind.CRAFT).toList();
+        Advisor.Advice p = ad.stream().filter(a -> a.item().equals("UMBER_PLATE")).findFirst().orElseThrow();
+        assertEquals(Map.of("ENCHANTED_UMBER", 160L * 4 * p.batches()), p.usedFromSack());
+        assertEquals(List.of("FORGE REFINED_UMBER", "FORGE UMBER_PLATE"), p.steps().stream().map(s -> s.kind() + " " + s.item()).toList());
+        assertEquals(p.revenue() - p.usedFromSack().get("ENCHANTED_UMBER") * pb.sell("ENCHANTED_UMBER", cfg).netPerUnit(), p.profit(), 0.01);
+        assertTrue(ad.stream().mapToLong(a -> a.usedFromSack().get("ENCHANTED_UMBER")).sum() <= 160L * 25);   // rien de compte deux fois
+        Ui.Card k = card(m.get("craft"), "UMBER_PLATE");
+        assertFalse(k.schema().get(0).have());
+        assertTrue(k.detail().stream().noneMatch(l -> l.style().equals("KV") && l.icon().equals("REFINED_UMBER")));
+        assertTrue(k.detail().stream().anyMatch(l -> l.style().equals("STEP") && l.text().contains("Forger") && l.text().contains("REFINED_UMBER")));
+    }
 }
