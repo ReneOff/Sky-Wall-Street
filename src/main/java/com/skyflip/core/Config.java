@@ -110,6 +110,28 @@ public final class Config {
     /** Suivi HUD des crafts epingles : "page|ID" (craft ou farm) -> etapes. */
     public java.util.Map<String, Track> tracks = new java.util.LinkedHashMap<>();
 
+    /** Baisse d'un item epingle, prix choisi atteint, silence pendant un donjon ou un boss. */
+    public boolean nDrop = true, nTarget = true, nQuiet = true;
+    /** Baisse signalee : ecart avec le prix moyen recent. */
+    public double dropPct = 0.10;
+    /** Alertes a un prix choisi : id -> prix (une seule par item, effacee quand elle sonne). */
+    public java.util.Map<String, Target> targets = new java.util.LinkedHashMap<>();
+    public static final class Target {
+        public double price;
+        /** true = previens au-dessus du prix, false = en dessous. */
+        public boolean above;
+        public Target() {}
+        public Target(double price, boolean above) { this.price = price; this.above = above; }
+        public boolean hit(double now) { return now > 0 && (above ? now >= price : now <= price); }
+        public String text() { return (above ? "dépasse " : "descend sous ") + Fmt.unit(price); }
+    }
+
+    // ---- ouverture et petits PC
+    /** Ouvre directement le menu, sans l'accueil. */
+    public boolean skipSplash = false;
+    /** Ni animations ni flou. */
+    public boolean light = false;
+
     // ---- icones
     /** true = essaie les modeles d'items du resource pack Hypixel (sinon : icones Minecraft classiques). */
     public boolean useServerModels = false;

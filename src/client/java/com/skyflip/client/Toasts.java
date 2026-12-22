@@ -173,7 +173,7 @@ final class Toasts {
         for (Toast t : live) {
             long age = now - t.born();
             // e : 0..1 (1 = pleinement affiche). Entree ease-out, sortie ease-in-out : pas d'a-coup aux extremites.
-            double e = age < IN_MS ? easeOut((double) age / IN_MS)
+            double e = cfg.light ? 1 : age < IN_MS ? easeOut((double) age / IN_MS)
                     : age > life - OUT_MS ? 1 - easeInOut((double) (age - (life - OUT_MS)) / OUT_MS) : 1;
             List<String> w = wrapAll(t.lines());
             box(bx + (int) Math.round((1 - e) * 30), Math.round(ly), t.title(), w, t.accent(), clampA(cfg.hudAlpha), e);   // glisse depuis la droite en fondu

@@ -133,8 +133,8 @@ class ViewsTest {
         pf.add("SUR", 1000, 500, 0);
         pf.add("LOUCHE", 1000, 500, 0);
         List<Ui.Section> s = pages().get("alerts").sections();
-        assertEquals(List.of("SUR"), s.get(0).rows().stream().map(Ui.Row::id).toList());
-        assertEquals(List.of("LOUCHE"), s.get(1).rows().stream().map(Ui.Row::id).toList());
+        assertEquals(List.of("SUR"), s.get(1).rows().stream().map(Ui.Row::id).toList());
+        assertEquals(List.of("LOUCHE"), s.get(2).rows().stream().map(Ui.Row::id).toList());
     }
 
     @Test void forgesPartagentLesSlots() {

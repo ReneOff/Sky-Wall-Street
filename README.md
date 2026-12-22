@@ -1,4 +1,4 @@
-# Sky Wall Street (SWS) 2.1.0 (Fabric 26.2, Java 25)
+# Sky Wall Street (SWS) 2.2.0 (Fabric 26.2, Java 25)
 
 Mod client Hypixel SkyBlock : lit tes sacks, dit quoi vendre / crafter / forger / farmer (jamais a perte), previent quand un prix monte,
 et signale les prix suspects (manipulation possible).
@@ -7,7 +7,7 @@ et signale les prix suspects (manipulation possible).
     set JAVA_HOME=C:\java\jdk-25.0.5.1+2
     set PATH=%JAVA_HOME%\bin;%PATH%
     gradlew build
-Le jar est dans `build\libs\skyflip-2.1.0.jar` (PAS le `-sources`). Mets-le dans `.minecraft\mods` (ou le dossier mods de ton modpack).
+Le jar est dans `build\libs\skyflip-2.2.0.jar` (PAS le `-sources`). Mets-le dans `.minecraft\mods` (ou le dossier mods de ton modpack).
 
 ## Interface (`/sws`)
 `/sws` ouvre l'ecran d'accueil : clique sur le logo pour entrer (Echap pour fermer). Les onglets sont en haut.
@@ -17,8 +17,10 @@ Le jar est dans `build\libs\skyflip-2.1.0.jar` (PAS le `-sources`). Mets-le dans
   les etapes a droite : ce que tu mets, une fleche, ce que tu obtiens. Croix ou nouveau clic : le volet se referme. Clic sur un resultat : sa recette dans le jeu.
 - A farmer : nombre de crafts, tableau Il faut / Tu as / Reste (ce qui manque en premier), puis ce qu'il faudra fabriquer.
 - Prix : hausses, baisses et courbes. Epingles : tes items suivis et leur etape en cours.
-- Reglages : une colonne a gauche mene a Sacks (contenu lu, rangements, ce qu'il reste a ouvrir), Notifications,
-  HUD (position, taille et opacite des fenetres), Commandes et Credits (auteur, sources des donnees, licences).
+- Reglages : une colonne a gauche mene a Sacks (contenu lu, rangements, ce qu'il reste a ouvrir), Notifications, Historique,
+  Discord, HUD (position, taille et opacite des fenetres), Ouverture (passer l'accueil, mode leger), Commandes et Credits (auteur, sources des donnees, licences).
+Clic droit sur un item : epingler, blacklister, ouvrir au Bazaar, alerte de prix.
+Touche Y (reglable dans les controles de Minecraft) : ouvre le mod, comme `/sws`.
 Bouton "Trier", "Cacher les suspects", recherche et "Blacklister" dans les onglets qui en ont besoin. Triangle orange = prix suspect.
 Le fond du menu est un peu transparent et glisse avec la souris ; textes, items et boutons ne bougent pas.
 Texte et images d'items ont la meme taille et la meme nettete quel que soit le "GUI Scale" de Minecraft.
@@ -35,6 +37,11 @@ ce qu'elle demande : ressources reunies, puis chaque craft ou forge, jusqu'au re
 Tape /storage puis ouvre chaque page et chaque backpack une fois : le mod retient ce qu'ils contiennent, quel que soit leur nombre,
 et relit a chaque ouverture. L'inventaire est suivi en direct. L'equipement ameliore ou "Soulbound" n'est jamais compte.
 
+### Discord
+Chaque joueur colle ses propres webhooks dans Reglages, Discord : un pour la forge, un pour le Bazaar, un pour l'AH. Ils sont dans
+`config/skyflip/webhooks.json`, ranges par compte Minecraft, et ne sont envoyes qu'a Discord. Ne partage jamais ce fichier.
+Le jeu doit rester ouvert, et le menu The Forge doit etre ouvert une fois apres avoir lance un item.
+
 ## Commandes
 - `/sws` : ouvre le mod. Tout le reste se fait dans les onglets.
 - `/sws tax [pct]` : voir ou fixer ta taxe Bazaar · `/sws config [cle valeur]` : reglages avances
@@ -46,6 +53,28 @@ Recettes (craft + forge) : NotEnoughUpdates-REPO, verifie via son dernier commit
 `/v2/resources/skyblock/items`. Decrafts et recettes circulaires filtres.
 Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour observees pendant que tu joues,
 sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, gardees sur disque ; un trait pale = jeu ferme. Prix "normal" = moyenne glissante 24 h gardee sur disque.
+
+## Nouveautes 2.2.0
+**Plus rapide à utiliser**
+- Une touche ouvre le mod (Y par défaut, réglable dans les contrôles de Minecraft).
+- Clic droit sur un item : épingler, blacklister, ouvrir au Bazaar ou créer une alerte de prix.
+- Option pour passer l'accueil.
+
+**Mieux décider**
+- Vendre : ce que ton stock a gagné ou perdu depuis ta dernière visite.
+- Flèche de tendance à côté des prix du Bazaar, sur la dernière heure.
+- Gain par heure de forge, et tri pour comparer un craft court et un craft long.
+- À farmer : section « Presque prêt », quand il ne manque qu'un ingrédient.
+- Épinglés : liste de courses qui regroupe tout ce qui manque pour tes crafts suivis.
+
+**Notifications**
+- Discord : un message quand une forge, un ordre du Bazaar ou une vente à l'AH se termine, avec tes propres webhooks.
+- Alerte à un prix choisi, et alerte quand un item épinglé baisse.
+- Silence pendant les donjons et les boss, et historique des 100 dernières notifications.
+
+**Plus léger**
+- Beaucoup moins de requêtes et de données téléchargées, rien hors d'Hypixel quand le menu est fermé, pause si Hypixel refuse.
+- Calculs moins gourmands, et mode léger sans animations ni flou pour les petits PC.
 
 ## Nouveautes 2.1.0
 **Nouvelle interface**

@@ -315,12 +315,14 @@ final class Canvas {
 
     /** Fondu noir / ardoise / ivoire de la fenetre ; coins ronds et contour sont dans l'image, le jeu transparait a peine. */
     private static final int FW = 1574, FH = 907, SHIFT_X = 110, SHIFT_Y = 60;
+    private int tint;
 
     /**
      * Fond de la fenetre. px, py de -1 a 1 : la lumiere glisse derriere un contour fixe (contour et coins ronds sont dans l'image).
      * Le reste de l'interface ne bouge pas : textes et items restent nets, les boutons restent sous la souris.
      */
-    void fond(double px, double py) {
+    void fond(double px, double py, boolean solid) {
+        tint = solid ? 0xFFFFFFFF : 0xD2FFFFFF;
         int pw = p(w), ph = p(h), edge = (int) Math.ceil(32.0 * ph / FH);
         for (int y = 0; y < ph; y++) {
             int n = y == edge ? Math.max(1, ph - 2 * edge) : 1, in = (int) Math.ceil(inner((y + 0.5) * FH / ph) * pw / FW);
@@ -336,7 +338,7 @@ final class Canvas {
 
     /** blit n'accepte que des tailles entieres : tout est compte en 64e de point, sinon les coins ondulent hors 1080p. */
     private void slice(int x, int y, int w, int h, double u, double v, double sw, double sh) {
-        if (w > 0) g.blit(RenderPipelines.GUI_TEXTURED, FOND, x, y, (float) (u * 64), (float) (v * 64), w, h, (int) Math.round(sw * 64), (int) Math.round(sh * 64), FW * 64, FH * 64, 0xD2FFFFFF);
+        if (w > 0) g.blit(RenderPipelines.GUI_TEXTURED, FOND, x, y, (float) (u * 64), (float) (v * 64), w, h, (int) Math.round(sw * 64), (int) Math.round(sh * 64), FW * 64, FH * 64, tint);
     }
 
     /** Largeur du contour fixe sur une ligne de l'image du fond : 3 points, plus l'arrondi des coins (rayon 32). */

@@ -52,12 +52,12 @@ public final class SplashScreen extends Screen {
 
     @Override
     protected void init() {
-        SkyFlipScreen.softBlur(true);   // meme flou que dans le mod : pas de saut a l'ouverture
+        SkyFlipScreen.softBlur(true, client.config().light);   // meme flou que dans le mod : pas de saut a l'ouverture
         keys.reset();
     }
 
     // pas d'@Override, comme SkyFlipScreen
-    public void removed() { SkyFlipScreen.softBlur(false); }
+    public void removed() { SkyFlipScreen.softBlur(false, false); }
 
     private void openMod() {
         if (opened) return;
@@ -198,7 +198,7 @@ public final class SplashScreen extends Screen {
         super.extractRenderState(g, mouseX, mouseY, delta);          // fond vanilla : flou + voile, derriere le logo uniquement
 
         long now = System.nanoTime();
-        double t = (now - t0) / 1e6 * INTRO;
+        double t = client.config().light ? D_END : (now - t0) / 1e6 * INTRO;   // sans animations : le logo est deja pose
         double dt = lastFrame == 0 ? 0 : (now - lastFrame) / 1e6 * SPEED;
         lastFrame = now;
 
@@ -240,6 +240,7 @@ public final class SplashScreen extends Screen {
         }
 
         if (keys.leftClicked() && t >= A_END && over) {
+            if (client.config().light) { openMod(); return; }
             clickAt = now;
             clickScale = base * f;
         }

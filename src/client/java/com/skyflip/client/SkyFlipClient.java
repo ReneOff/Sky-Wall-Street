@@ -5,6 +5,7 @@ import com.skyflip.core.AhVolume;
 import com.skyflip.core.Config;
 import com.skyflip.core.Risk;
 import com.skyflip.core.Fmt;
+import com.skyflip.core.GameText;
 import com.skyflip.core.Icons;
 import com.skyflip.core.Ids;
 import com.skyflip.core.Portfolio;
@@ -18,6 +19,8 @@ import com.skyflip.core.Storage;
 import com.skyflip.core.Track;
 import com.skyflip.core.Ui;
 import com.skyflip.core.Views;
+import com.skyflip.core.Visits;
+import com.skyflip.data.Discord;
 import com.skyflip.data.HypixelApi;
 import com.skyflip.data.OfficialItems;
 import com.skyflip.data.RecipeRepo;
@@ -26,6 +29,7 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -101,6 +105,12 @@ public final class SkyFlipClient implements ClientModInitializer {
     final Toasts toasts = new Toasts();
     final com.skyflip.core.Curves curves = new com.skyflip.core.Curves();
     private int tick = 0;
+    /** Touche pour ouvrir le mod : reglable dans les controles de Minecraft. [API MC] */
+    private KeyMapping openKey;
+    private Discord discord;
+    private Visits visits;
+    /** Le stock par rapport a la derniere visite, ou null. */
+    volatile Visits.Change visit;
     /** Ticks avant d'ouvrir l'accueil : laisse le chat se fermer. */
     private volatile int openIn = 0;
 
@@ -115,6 +125,11 @@ public final class SkyFlipClient implements ClientModInitializer {
         ahVol = store.ahVolume();
         sack = store.load("sack.json", SackState.class, new SackState());
         hist = store.load("price_history.json", PriceHistory.class, new PriceHistory());
+        discord = store.load("webhooks.json", Discord.class, new Discord());
+        visits = store.load("visits.json", Visits.class, new Visits());
+        log.addAll(List.of(store.load("notifs.json", Note[].class, new Note[0])));
+        openKey = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(new KeyMapping("key.skyflip.open", org.lwjgl.glfw.GLFW.GLFW_KEY_Y,
+                KeyMapping.Category.register(net.minecraft.resources.Identifier.fromNamespaceAndPath("skyflip", "main"))));
 
         curves.load(dir.resolve("curves.bin"));
         toasts.screen = () -> currentScreen(Minecraft.getInstance());
@@ -132,14 +147,20 @@ public final class SkyFlipClient implements ClientModInitializer {
         });
         // [API MC] messages de chat [Sacks]
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
-            if (!overlay) onChat(message);
+            if (overlay) return;
+            onChat(message);
+            onSale(message);
         });
+        ClientReceiveMessageEvents.GAME_CANCELED.register((message, overlay) -> { if (!overlay) onSale(message); });   // cache par un autre mod : la vente a quand meme eu lieu
         // [API MC] scan du GUI des sacks + ouverture differee de l'interface
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            if (openIn > 0 && --openIn == 0) mc.gui.setScreen(new SplashScreen(this)); // [API MC] documente pour 26.2
+            while (openKey.consumeClick()) openIn = 1;   // [API MC] ne compte pas pendant qu'un menu ou le chat est ouvert
+            if (openIn > 0 && --openIn == 0) mc.gui.setScreen(cfg.skipSplash ? new SkyFlipScreen(this, cfg.place.page) : new SplashScreen(this)); // [API MC] documente pour 26.2
             if (++tick % 10 != 0) return;
+            if (tick % 20 == 0) try { fighting = inFight(mc); } catch (Throwable t) { fighting = false; }
             if (currentScreen(mc) instanceof AbstractContainerScreen<?> acs) {
                 try { harvestScreen(acs); } catch (Throwable t) { LOG.debug("harvest : {}", t.toString()); }
+                try { if (acs.getTitle().getString().trim().equals("The Forge")) scanForge(acs); } catch (Throwable t) { LOG.debug("forge : {}", t.toString()); }
                 if (acs.getTitle().getString().contains("Sack")) scanGui(acs);
             }
             try { scanStorage(mc); } catch (Throwable t) { LOG.debug("rangements : {}", t.toString()); }
@@ -152,6 +173,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         online(this::pollEnded, 45);                            // liste des 60 dernieres secondes : 45 s pour n'en rater aucune (sans nouveaute : quelques octets)
         online(this::checkMayor, 600);
         safeLater(this::checkAlerts, 40, 60);
+        safeLater(() -> { for (GameText.Done d : discord.finished(player(), System.currentTimeMillis())) { tell(d); saveDiscord(); } }, 5, 5);
         safeLater(this::rebuildIfDirty, 6, 2);
         safeLater(this::saveAll, 300, 300);
         safeLater(this::saveSackIfDirty, 10, 10);              // sacks : ecrits ~10 s apres un changement (survit a un arret force du jeu)
@@ -194,11 +216,17 @@ public final class SkyFlipClient implements ClientModInitializer {
     // ---------------------------------------------------------------- acces pour l'ecran
 
     public Ui.Page page(String id) {
+        if (id.equals("hist")) return histPage();
         Ui.Page p = pages.get(id);
         if (p != null) return p;
         String title = id;
         for (String[][] l : new String[][][]{Ui.TABS, Ui.SETTINGS}) for (String[] t : l) if (t[0].equals(id)) title = t[1];
-        return new Ui.Page(id, title, id.equals("notifs") || id.equals("hud") ? "" : status, new String[]{"", "", "", ""}, new int[]{40, 20, 20, 20}, List.of(),
+        return new Ui.Page(id, title, switch (id) {
+                    case "notifs", "hud" -> "";
+                    case "discord" -> "Ce qui se finit dans le jeu t'est envoyé sur ton Discord.";
+                    case "prefs" -> "Comment le menu s'ouvre, et ce qu'il demande à ton PC.";
+                    default -> status;
+                }, new String[]{"", "", "", ""}, new int[]{40, 20, 20, 20}, List.of(),
                 "Données en cours de chargement (" + status + "). Reviens dans quelques secondes.");
     }
 
@@ -681,7 +709,137 @@ public final class SkyFlipClient implements ClientModInitializer {
             store.write("sack.json", s);
             store.write("ah_volume.json", a);
             store.save("price_history.json", hist.copy());
+            synchronized (log) { a = store.json(log); }
+            store.write("notifs.json", a);
         }
+    }
+
+    private void saveDiscord() {
+        synchronized (saving) {
+            String s;
+            synchronized (discord) { s = store.json(discord); }
+            store.write("webhooks.json", s);
+        }
+    }
+
+    // ---------------------------------------------------------------- derniere visite
+
+    private boolean menuOpen;
+
+    void menuOpened() {
+        ex.execute(() -> { if (!menuOpen) { menuOpen = true; visits.open(System.currentTimeMillis()); dirty.set(true); } });
+    }
+
+    void menuClosed() {
+        ex.execute(() -> {
+            menuOpen = false;
+            Map<String, double[]> now = prices == null ? Map.of() : stockValues(ctx());
+            if (now.isEmpty()) return;                          // prix ou sacks pas encore la : on garde la visite d'avant
+            visits.close(new Visits.Snap(System.currentTimeMillis(), now));
+            synchronized (saving) { store.save("visits.json", visits); }
+        });
+    }
+
+    /** id -> {quantite, valeur a l'unite} ; 0 pour un item jamais vendu a l'AH : son prix n'est pas sur. */
+    private Map<String, double[]> stockValues(Views.Ctx c) {
+        Map<String, double[]> m = new HashMap<>();
+        if (ahSnapshot.isEmpty()) return m;                     // sans les prix de l'AH, la moitie du stock manquerait
+        c.sack().forEach((id, q) -> {
+            PriceBook.Valuation v = c.pb().sell(id, cfg);
+            if (q > 0) m.put(id, new double[]{q, v == null || !v.volumeKnown() ? 0 : v.netPerUnit()});
+        });
+        return m;
+    }
+
+    // ---------------------------------------------------------------- tendance des prix
+
+    private final Map<String, Double> trends = new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile PriceBook trendsOf;
+
+    /** Evolution du prix depuis environ une heure (0.03 = +3 %), NaN si pas encore mesuree. Calculee une fois par mise a jour des prix. */
+    double trend(String id) {
+        PriceBook p = prices;
+        if (p == null) return Double.NaN;
+        if (trendsOf != p) { trends.clear(); trendsOf = p; }
+        return trends.computeIfAbsent(Ids.norm(id), k -> {
+            PriceBook.Bz b = p.bz(k);
+            double[] then = b == null || b.lowestAsk() <= 0 ? null : curves.askThen(k, 3600_000L, System.currentTimeMillis());
+            return then == null ? Double.NaN : b.lowestAsk() / then[0] - 1;
+        });
+    }
+
+    double priceNow(String id) { return Views.priceNow(prices, id); }
+
+    /** price <= 0 : retire l'alerte. Le sens est deduit du prix actuel. */
+    void setTarget(String id, double price) {
+        synchronized (lock) {
+            if (price <= 0) cfg.targets.remove(Ids.norm(id)); else cfg.targets.put(Ids.norm(id), new Config.Target(price, price >= priceNow(id)));
+        }
+        dirty.set(true);
+        configChanged();
+    }
+
+    // ---------------------------------------------------------------- ventes, forges et Discord
+
+    String player() { return Minecraft.getInstance().getUser().getProfileId().toString(); } // [API MC]
+
+    Discord discord() { return discord; }
+
+    /** Colle l'adresse du presse-papiers ; "" si elle est acceptee, sinon la raison. */
+    String pasteWebhook(String kind) {
+        String no = discord.set(player(), kind, Minecraft.getInstance().keyboardHandler.getClipboard()); // [API MC]
+        if (no.isEmpty()) ex.execute(this::saveDiscord);
+        return no;
+    }
+
+    void removeWebhook(String kind) { discord.remove(player(), kind); ex.execute(this::saveDiscord); }
+
+    private void onSale(Component message) {
+        GameText.Done d = GameText.sale(message.getString());
+        if (d != null && inUse()) tell(d);
+    }
+
+    /** Une attente est finie : Discord, et une ligne dans l'historique. */
+    private void tell(GameText.Done d) {
+        discord.send(player(), d);
+        remember(d.title(), d.body());
+    }
+
+    /** Menu The Forge : note quand chaque emplacement finira. */
+    private void scanForge(AbstractContainerScreen<?> acs) {
+        Map<Integer, Discord.Job> run = new HashMap<>();
+        Set<Integer> ready = new HashSet<>();
+        long now = System.currentTimeMillis();
+        boolean loaded = false;
+        for (Slot s : acs.getMenu().slots) { // [API MC]
+            ItemStack st = s.getItem();
+            if (s.container instanceof net.minecraft.world.entity.player.Inventory || st.isEmpty()) continue;
+            loaded = true;
+            ItemLore lore = st.get(DataComponents.LORE);
+            if (lore != null) for (Component l : lore.lines()) {
+                long ms = GameText.forgeMs(l.getString());
+                if (l.getString().contains("Completed")) ready.add(s.index);
+                if (ms < 0) continue;
+                Discord.Job j = new Discord.Job();
+                j.item = Ids.stripColor(st.getHoverName().getString()).trim();
+                j.end = now + ms;
+                run.put(s.index, j);
+            }
+        }
+        if (loaded && discord.forge(player(), run, ready, now)) ex.execute(this::saveDiscord);
+    }
+
+    /** Donjon, Kuudra ou boss en cours, d'apres le tableau de score. */
+    private volatile boolean fighting;
+
+    private static boolean inFight(Minecraft mc) {
+        if (mc.level == null) return false;
+        var sb = mc.level.getScoreboard(); // [API MC]
+        var side = sb.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR);
+        if (side == null) return false;
+        for (var e : sb.listPlayerScores(side))
+            if (GameText.fight(net.minecraft.world.scores.PlayerTeam.formatNameForTeam(sb.getPlayersTeam(e.owner()), e.ownerName()).getString())) return true;
+        return false;
     }
 
     // ---------------------------------------------------------------- pages (recalculees des que quelque chose change)
@@ -691,7 +849,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         synchronized (lock) {
             SackState st = sack.copy();
             return new Views.Ctx(cfg, prices, advisor, st.all(), st, portfolio.copy(), watch,
-                    id -> repo.displayName(id), System.currentTimeMillis(), status + " | " + recipeInfo, hist, curves);
+                    id -> repo.displayName(id), System.currentTimeMillis(), status + " | " + recipeInfo, hist, curves, List.copyOf(cfg.tracks.values()));
         }
     }
 
@@ -709,7 +867,11 @@ public final class SkyFlipClient implements ClientModInitializer {
         dirty.set(false);
         inventoryDirty = false;
         rebuiltAt = System.currentTimeMillis();
-        try { pages = Views.buildAll(ctx()); }
+        try {
+            Views.Ctx c = ctx();
+            pages = Views.buildAll(c);
+            visit = visits.base == null || ahSnapshot.isEmpty() ? null : visits.change(stockValues(c));
+        }
         catch (RuntimeException e) { dirty.set(true); throw e; }   // on reessaie au prochain passage au lieu de rester sur d'anciennes pages
         syncTracks();
         version.incrementAndGet();
@@ -898,9 +1060,34 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     // ---------------------------------------------------------------- pings
 
+    /** Dernier prix annonce en baisse par item epingle. */
+    private final Map<String, Double> dropped = new HashMap<>();
+
+    /** Items epingles en baisse et prix choisis atteints. */
+    private void checkPrices(PriceBook p) {
+        Set<String> pinned = new LinkedHashSet<>();
+        Map<String, Config.Target> hit = new HashMap<>();
+        synchronized (lock) {
+            for (String k : cfg.pins) pinned.add(k.substring(k.indexOf('|') + 1));
+            cfg.targets.entrySet().removeIf(e -> e.getValue().hit(Views.priceNow(p, e.getKey())) && hit.put(e.getKey(), e.getValue()) == null);
+        }
+        hit.forEach((id, t) -> notify(cfg.nTarget, "PRIX ATTEINT  " + itemName(id), "Il " + t.text() + " : " + Fmt.unit(Views.priceNow(p, id)) + " coins maintenant.", Toasts.WARN));
+        if (!hit.isEmpty()) { saveConfig(); dirty.set(true); }
+        for (String id : pinned) {
+            double now = Views.priceNow(p, id), usual = hist.baseline(id, System.currentTimeMillis(), cfg.riskMinHistoryHours);
+            if (now <= 0 || !(usual > 0)) continue;
+            if (now > usual * (1 - cfg.dropPct / 2)) dropped.remove(id);
+            else if (now <= usual * (1 - cfg.dropPct) && now <= dropped.getOrDefault(id, Double.MAX_VALUE) * 0.95) {
+                dropped.put(id, now);
+                notify(cfg.nDrop, "BAISSE  " + itemName(id) + "  " + Math.round((now / usual - 1) * 100) + "%", Fmt.unit(now) + " coins, contre " + Fmt.unit(usual) + " en moyenne ces derniers temps.", Toasts.INFO);
+            }
+        }
+    }
+
     private void checkAlerts() {
         PriceBook p = prices;
         if (p == null) return;
+        checkPrices(p);
         List<Portfolio.Alert> alerts = new ArrayList<>();
         synchronized (lock) {
             for (String id : new ArrayList<>(portfolio.lots.keySet())) {
@@ -945,10 +1132,47 @@ public final class SkyFlipClient implements ClientModInitializer {
     /** Notification automatique : popup a l'ecran (position / taille dans l'onglet HUD) ; chat seulement si le HUD n'est pas disponible. */
     void notify(boolean enabled, String title, String body, int accent) {
         if (!enabled) return;
+        remember(title, body);
+        if (cfg.nQuiet && fighting) return;                    // a relire dans l'historique
         if (toasts.hudOk) toasts.push(title, body, accent);
         else say("§6" + title + " §f" + body.replace("\n", " §7| §f"));
         if (cfg.nSound) ping();
     }
+
+    /** Une notification passee. */
+    public static final class Note { public long ts; public String title = "", body = ""; }
+
+    private final java.util.ArrayDeque<Note> log = new java.util.ArrayDeque<>();
+
+    private void remember(String title, String body) {
+        Note n = new Note();
+        n.ts = System.currentTimeMillis();
+        n.title = title;
+        n.body = body == null ? "" : body;
+        synchronized (log) { log.addFirst(n); while (log.size() > 100) log.removeLast(); }
+        version.incrementAndGet();
+    }
+
+    /** Les 100 dernieres notifications, par jour, la plus recente en haut. */
+    private Ui.Page histPage() {
+        List<Ui.Section> days = new ArrayList<>();
+        java.time.ZoneId z = java.time.ZoneId.systemDefault();
+        java.time.LocalDate today = java.time.LocalDate.now(z), day = null;
+        synchronized (log) {
+            for (Note n : log) {
+                var t = java.time.Instant.ofEpochMilli(n.ts).atZone(z);
+                if (!t.toLocalDate().equals(day)) {
+                    day = t.toLocalDate();
+                    days.add(new Ui.Section(day.equals(today) ? "Aujourd'hui" : day.equals(today.minusDays(1)) ? "Hier" : t.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM", Locale.FRENCH)), "", false, false, new ArrayList<>()));
+                }
+                days.get(days.size() - 1).rows().add(Ui.Row.of(t.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + "   " + n.title.replace("\u25B2 ", "").replace("\u2713 ", ""), n.body.replace("\n", ", "), "", "", Ui.Tone.NORMAL, ""));
+            }
+        }
+        return new Ui.Page("hist", "Historique", "Tes 100 dernières notifications, même celles arrivées en mode silencieux.", new String[]{"", ""}, new int[]{38, 62}, days, "Aucune notification pour l'instant.");
+    }
+
+    /** Touche qui ouvre le mod, "" si aucune. */
+    String openKeyName() { return openKey.isUnbound() ? "" : openKey.getTranslatedKeyMessage().getString(); } // [API MC]
 
     Views.Ctx viewCtx() { return ctx(); }
 
