@@ -15,7 +15,7 @@ import java.util.zip.GZIPOutputStream;
  * (une pause du mod laisse un vrai trou dans la courbe, jamais une courbe inventee).
  */
 public final class Curves {
-    public static final String[] NAMES = {"Recente", "24 h", "Semaine", "Mois"};
+    public static final String[] NAMES = {"Récente", "24 h", "Semaine", "Mois"};
     /** Debut de la session de jeu (Recente ne montre que ce qui a ete mesure depuis). */
     private final long sessionStart = System.currentTimeMillis();
 

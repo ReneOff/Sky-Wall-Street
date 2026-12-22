@@ -97,7 +97,7 @@ public final class RecipeRepo {
                     Files.write(cacheZip, res.body());
                     if (remote != null) Files.writeString(shaFile, remote);
                 } else if (!Files.exists(cacheZip)) {
-                    throw new IllegalStateException("telechargement NEU : HTTP " + res.statusCode());
+                    throw new IllegalStateException("téléchargement NEU : HTTP " + res.statusCode());
                 }
             } catch (Exception e) {
                 if (!Files.exists(cacheZip)) throw e;

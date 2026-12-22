@@ -18,22 +18,22 @@ public final class Risk {
         PriceBook.Bz b = pb.bz(id);
         if (b != null && b.lowestAsk() > 0) {
             if (b.highestBid() <= 0) {
-                r.add("Aucun ordre d'achat : personne n'a prouve qu'il paierait ce prix");
+                r.add("Aucun ordre d'achat : personne n'a prouvé qu'il paierait ce prix");
             } else {
                 double spread = b.lowestAsk() / b.highestBid() - 1;
                 if (spread > cfg.riskSpread)
-                    r.add("Ecart de +" + Math.round(spread * 100) + "% entre l'offre de vente (" + Fmt.coins(b.lowestAsk())
-                            + ") et l'ordre d'achat (" + Fmt.coins(b.highestBid()) + ") : le prix affiche n'est pas confirme");
+                    r.add("Écart de +" + Math.round(spread * 100) + "% entre l'offre de vente (" + Fmt.coins(b.lowestAsk())
+                            + ") et l'ordre d'achat (" + Fmt.coins(b.highestBid()) + ") : le prix affiché n'est pas confirmé");
             }
             if (b.instantBuysPerDay() < cfg.riskMinBzVolume)
-                r.add("Tres peu d'achats par jour (" + Math.round(b.instantBuysPerDay()) + ") : marche facile a manipuler");
+                r.add("Très peu d'achats par jour (" + Math.round(b.instantBuysPerDay()) + ") : marché facile à manipuler");
             spike(r, id, b.lowestAsk(), hist, cfg, now);
         } else {
             Double bin = pb.ahBin(id);
             if (bin != null && bin > 0) {
                 PriceBook.Valuation v = pb.sell(id, cfg);
                 if (v != null && v.volumeKnown() && v.demandPerDay() < cfg.riskMinAhSales)
-                    r.add("Moins de " + Math.round(cfg.riskMinAhSales) + " ventes par jour a l'AH : le prix BIN n'est pas fiable");
+                    r.add("Moins de " + Math.round(cfg.riskMinAhSales) + " ventes par jour à l'AH : le prix BIN n'est pas fiable");
                 spike(r, id, bin, hist, cfg, now);
             }
         }
@@ -46,6 +46,6 @@ public final class Risk {
         if (Double.isNaN(base) || base <= 0) return;
         double up = price / base - 1;
         if (up > cfg.riskSpikePct)
-            r.add("Prix +" + Math.round(up * 100) + "% au-dessus de sa moyenne recente (" + Fmt.coins(base) + ") : pic, peut retomber");
+            r.add("Prix +" + Math.round(up * 100) + "% au-dessus de sa moyenne récente (" + Fmt.coins(base) + ") : pic, peut retomber");
     }
 }

@@ -13,11 +13,15 @@ import java.util.List;
  * Le dessin passe par le HUD de Fabric (enregistre par reflexion : si ca echoue, tout retombe dans le chat, rien n'est perdu).
  */
 final class Toasts {
-    static final int W = 230, PAD = 6, LINE_H = 10;
-    static final int GOOD = 0xFF5BE49B, WARN = 0xFFFFB454, INFO = 0xFF6CB6FF, BAD = 0xFFFF6B6B, TEXT = 0xFFE6EAF2, DIM = 0xFF8A94A6;
+    /** Largeur maximale en points (demi-pixels GUI) : chaque fenetre se serre sur son contenu. */
+    private static final int MAX = 360, PAD = 12, GAP = 18, LINE_H = 21;
+    static final int GOOD = 0xFFB7D8C4, WARN = 0xFFE6C79C, INFO = 0xFFA6B7CE, BAD = 0xFFE79C97, TEXT = 0xFFFFFFFF, DIM = 0xFFE3E7ED;
+    private static final Canvas.Fill BACK = Canvas.Fill.flat(0xF00B0E13, 0x40D6DEEA);   // presque noir : le texte se lit sur n'importe quel decor
+    private final Canvas c = new Canvas();
 
     record GoalRow(String name, long have, long need) {}
-    record Goal(String title, List<GoalRow> rows, boolean done) {}
+    /** state = "2 / 3", head = ce que demande l'etape, next = l'etape d'apres ("" si c'est la derniere). */
+    record Goal(String title, String state, String head, List<GoalRow> rows, String next, boolean done) {}
     java.util.function.Supplier<List<Goal>> goals = List::of;
 
     private record Toast(String title, List<String> lines, int accent, long born) {}
@@ -38,18 +42,7 @@ final class Toasts {
 
     private static double easeOut(double t) { t = Math.max(0, Math.min(1, t)); double u = 1 - t; return 1 - u * u * u; }
     private static double easeInOut(double t) { t = Math.max(0, Math.min(1, t)); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
-    private Method widthM;
-    Object fontObj;   // renseigne aussi par l'ecran (sa propre police) ; sinon retrouve par reflexion
     java.util.function.Supplier<Object> screen = () -> null;
-
-    private Object font() {
-        if (fontObj != null) return fontObj;
-        Minecraft mc = Minecraft.getInstance();
-        try { fontObj = Minecraft.class.getField("font").get(mc); } catch (Throwable t) {
-            try { fontObj = Minecraft.class.getMethod("font").invoke(mc); } catch (Throwable t2) { /* pas de police : rien ne s'affiche */ }
-        }
-        return fontObj;
-    }
 
     /** {largeur, hauteur} de l'ecran en pixels GUI. */
     static int[] guiSize() {
@@ -58,142 +51,96 @@ final class Toasts {
             return new int[]{(Integer) w.getClass().getMethod("getGuiScaledWidth").invoke(w), (Integer) w.getClass().getMethod("getGuiScaledHeight").invoke(w)};
         } catch (Throwable t) { return new int[]{427, 240}; }
     }
-    private boolean widthTried;
 
     synchronized void push(String title, String body, int accent) {
         list.add(new Toast(title, body == null || body.isEmpty() ? List.of() : List.of(body.split("\n")), accent, System.currentTimeMillis()));
         while (list.size() > 5) list.remove(0);
     }
 
-    int width(String s) {
-        Minecraft mc = Minecraft.getInstance();
-        if (!widthTried) {
-            widthTried = true;
-            if (font() != null) for (Method m : font().getClass().getMethods())
-                if (m.getName().equals("width") && m.getParameterCount() == 1 && m.getParameterTypes()[0] == String.class) { widthM = m; break; }
-        }
-        try { if (widthM != null) return (Integer) widthM.invoke(font(), s); } catch (Throwable ignored) { widthM = null; }
-        return s.length() * 6;
-    }
+    private static int height(int lines) { return PAD * 2 + 16 + lines * LINE_H; }
 
-    private List<String> wrap(String s, int px) {
-        List<String> out = new ArrayList<>();
-        StringBuilder line = new StringBuilder();
-        for (String word : s.split(" ")) {
-            String t = line.length() == 0 ? word : line + " " + word;
-            if (width(t) > px && line.length() > 0) { out.add(line.toString()); line = new StringBuilder(word); }
-            else line = new StringBuilder(t);
-        }
-        if (line.length() > 0) out.add(line.toString());
-        return out;
-    }
-
-    /** Hauteur d'un popup (en unites avant mise a l'echelle). */
-    private int height(List<String> wrapped) { return PAD * 2 + 12 + wrapped.size() * LINE_H; }
-
-    private String fit(String s, int px) {
-        if (width(s) <= px) return s;
-        int n = s.length();
-        while (n > 1 && width(s.substring(0, n) + "..") > px) n--;
-        return s.substring(0, n) + "..";
-    }
-
-    /** Lignes coupees pour une largeur locale bw (avant mise a l'echelle du texte). */
-    private List<String> wrapAll(List<String> lines, int bw) {
+    private List<String> wrapAll(List<String> lines) {
         List<String> w = new ArrayList<>();
-        for (String l : lines) w.addAll(wrap(l, bw - PAD * 2 - 3));
+        for (String l : lines) w.addAll(c.wrap(l, MAX - PAD * 2 - GAP, 15, true));
         return w;
     }
 
-    /** bg = opacite du fond (0..255), fg = opacite du texte / bords (0..255, seulement < 255 pendant l'animation). */
-    private void box(GuiGraphicsExtractor g, int x, int y, int bw, String title, List<String> w, int accent, int bg, int fg) {
-        int h = height(w);
-        int a = fg << 24;
-        if (bg > 0) g.fill(x, y, x + bw, y + h, (0xE6 * bg / 255 << 24) | 0x0E1420);
-        if (fg < 8) return;   // texte quasi invisible : MC le dessinerait opaque sous ~4
-        g.fill(x, y, x + 3, y + h, a | (accent & 0xFFFFFF));
-        g.fill(x, y, x + bw, y + 1, a | 0x2B3548);
-        g.fill(x, y + h - 1, x + bw, y + h, a | 0x2B3548);
-        g.fill(x + bw - 1, y, x + bw, y + h, a | 0x2B3548);
-        g.text((net.minecraft.client.gui.Font) font(), fit(title, bw - PAD * 2 - 3), x + PAD + 3, y + PAD, a | (accent & 0xFFFFFF), false);
-        int ly = y + PAD + 12;
-        for (String l : w) { g.text((net.minecraft.client.gui.Font) font(), l, x + PAD + 3, ly, a | (TEXT & 0xFFFFFF), false); ly += LINE_H; }
+    /** Toile a la taille choisie par le joueur : un point = un demi-pixel GUI x l'echelle du popup. */
+    private void begin(GuiGraphicsExtractor g, double scale) {
+        c.begin(g, Math.max(1, Minecraft.getInstance().getWindow().getGuiScale()) * scale / 2);
     }
 
-    private static Object pose(GuiGraphicsExtractor g) {
-        try { return g.getClass().getMethod("pose").invoke(g); } catch (Throwable t) { return null; }
-    }
+    /** Point de la toile qui correspond a un pixel GUI. */
+    private static int at(double gui, double scale) { return (int) Math.round(gui * 2 / scale); }
 
-    /** Applique translation + echelle ; false si l'echelle n'est pas disponible (on dessine alors a taille normale). */
-    static boolean pushScale(GuiGraphicsExtractor g, float x, float y, float s) {
-        Object p = pose(g);
-        if (p == null) return false;
-        try {
-            p.getClass().getMethod("pushMatrix").invoke(p);
-            p.getClass().getMethod("translate", float.class, float.class).invoke(p, x, y);
-            p.getClass().getMethod("scale", float.class, float.class).invoke(p, s, s);
-            return true;
-        } catch (Throwable t) { return false; }
-    }
-
-    static void translate(GuiGraphicsExtractor g, float x, float y) {
-        Object p = pose(g);
-        try { if (p != null) p.getClass().getMethod("translate", float.class, float.class).invoke(p, x, y); } catch (Throwable ignored) { }
-    }
-
-    static void popScale(GuiGraphicsExtractor g) {
-        Object p = pose(g);
-        try { if (p != null) p.getClass().getMethod("popMatrix").invoke(p); } catch (Throwable ignored) { }
+    /** Dessine un popup et retourne sa largeur. bg = opacite du fond (reglage du joueur), a = opacite de l'ensemble pendant l'animation. */
+    private int box(int x, int y, String title, List<String> w, int accent, double bg, double a) {
+        int al = (int) Math.round(255 * a) << 24, tw = c.tw(title, 16, true);
+        for (String l : w) tw = Math.max(tw, c.tw(l, 15, true));
+        int pw = Math.min(MAX, tw + PAD * 2 + GAP);
+        c.box(x, y, pw, height(w.size()), 14, BACK, bg * a);
+        c.box(x + PAD, y + PAD + 4, 8, 8, 4, Canvas.Fill.flat(accent, 0), a);
+        c.text(c.fit(title, pw - PAD * 2 - GAP, 16, true), x + PAD + GAP, y + PAD + 8, 16, true, al | TEXT & 0xFFFFFF);
+        int ly = y + PAD + 29;
+        for (String l : w) { c.text(l, x + PAD + GAP, ly, 15, true, al | DIM & 0xFFFFFF); ly += LINE_H; }
+        return pw;
     }
 
     private static String num(long n) { return String.format(java.util.Locale.ROOT, "%,d", n).replace(',', ' '); }
 
-    /** Suivi d'objectifs A farmer : une ligne par ingredient (orange tant qu'il manque, vert quand complet). Retourne la hauteur dessinee. */
-    int drawGoals(GuiGraphicsExtractor g, List<Goal> gs, int x, int y, int bw, double alpha) {
-        int ly = y;
-        int al = 0xFF << 24;
-        int bg = (int) (0xCC * clampA(alpha));
-        int tx = bw - PAD * 2 - 3;
+    private static final int ROWS = 6;
+
+    /** Crafts suivis : l'etape en cours, ce qu'il reste a y mettre, puis l'etape suivante. Retourne {largeur, hauteur}. */
+    private int[] drawGoals(List<Goal> gs, int x, int y, double alpha) {
+        int ly = y, pw = 0;
         for (Goal go : gs) {
-            int accent = go.done() ? GOOD : WARN;
-            int h = PAD * 2 + 12 + go.rows().size() * LINE_H;
-            if (bg > 0) g.fill(x, ly, x + bw, ly + h, (bg << 24) | 0x0E1420);
-            g.fill(x, ly, x + 3, ly + h, al | (accent & 0xFFFFFF));
-            g.text((net.minecraft.client.gui.Font) font(), fit((go.done() ? "\u2713 " : "") + go.title(), tx), x + PAD + 3, ly + PAD, al | (accent & 0xFFFFFF), false);
-            int ry = ly + PAD + 12;
-            for (GoalRow r : go.rows()) {
-                boolean full = r.have() >= r.need();
-                String qty = "  " + num(r.have()) + "/" + num(r.need());
-                String t = fit(r.name(), Math.max(20, tx - width(qty))) + qty;   // la quantite reste toujours lisible
-                g.text((net.minecraft.client.gui.Font) font(), t, x + PAD + 3, ry, al | ((full ? GOOD : TEXT) & 0xFFFFFF), false);
-                ry += LINE_H;
-            }
-            ly += h + 4;
+            pw = Math.max(pw, Math.max(c.tw(go.title(), 16, true) + GAP + c.tw(state(go), 15, true), c.tw(go.next(), 15, true)));
+            for (GoalRow r : go.rows()) pw = Math.max(pw, c.tw(r.name(), 15, true) + GAP + c.tw(num(r.have()) + " / " + num(r.need()), 15, true));
         }
-        return ly - y;
+        pw = Math.min(MAX, pw + PAD * 2);
+        for (Goal go : gs) {
+            int more = Math.max(0, go.rows().size() - ROWS);
+            List<GoalRow> rows = more == 0 ? go.rows() : go.rows().subList(0, ROWS);
+            int h = height(go.done() ? 0 : 1 + rows.size() + (more > 0 ? 1 : 0) + (go.next().isEmpty() ? 0 : 1)), left = x + PAD, right = x + pw - PAD, iw = pw - PAD * 2;
+            String st = state(go);
+            c.box(x, ly, pw, h, 14, BACK, clampA(alpha));
+            c.textR(st, right, ly + PAD + 8, 15, true, go.done() ? GOOD : WARN);
+            c.text(c.fit(go.title(), iw - 10 - c.tw(st, 15, true), 16, true), left, ly + PAD + 8, 16, true, go.done() ? GOOD : TEXT);
+            int ry = ly + PAD + 29;
+            if (!go.done()) {
+                c.text(go.head(), left, ry, 15, true, INFO);
+                for (GoalRow r : rows) {
+                    ry += LINE_H;
+                    String qty = num(r.have()) + " / " + num(r.need());   // la quantite reste toujours lisible
+                    c.textR(qty, right, ry, 15, true, TEXT);
+                    c.text(c.fit(r.name(), iw - 10 - c.tw(qty, 15, true), 15, true), left, ry, 15, true, DIM);
+                }
+                if (more > 0) c.text("et " + more + (more > 1 ? " autres" : " autre"), left, ry += LINE_H, 15, true, DIM);
+                if (!go.next().isEmpty()) c.text(c.fit(go.next(), iw, 15, true), left, ry + LINE_H, 15, true, INFO);
+            }
+            ly += h + 6;
+        }
+        return new int[]{pw, Math.max(0, ly - y - 6)};
     }
-
-    /** Exemple pour l'editeur HUD. */
+    private static String state(Goal go) { return go.done() ? "Terminé" : go.state(); }
+    /** Exemple pour l'editeur HUD. Retourne {largeur, hauteur} en pixels GUI. */
     int[] drawGoalSample(GuiGraphicsExtractor g, Config cfg, int sw, int sh) {
-        List<Goal> sample = List.of(new Goal("Enchanted Gold Block", List.of(new GoalRow("Enchanted Gold", 96, 160), new GoalRow("Gold Ingot", 64, 64)), false));
-        int x = (int) (cfg.goalX * sw), y = (int) (cfg.goalY * sh);
-        float s = (float) cfg.goalScale;
-        boolean scaled = pushScale(g, x, y, s);
-        int h = drawGoals(g, sample, scaled ? 0 : x, scaled ? 0 : y, W, cfg.goalAlpha);
-        if (scaled) popScale(g);
-        return new int[]{Math.round(W * (scaled ? s : 1)), Math.round(Math.max(0, h - 4) * (scaled ? s : 1))};
+        double s = cfg.goalScale;
+        begin(g, s);
+        int[] d = drawGoals(List.of(new Goal("Enchanted Gold Block", "1 / 3", "Réunis", List.of(new GoalRow("Gold Ingot", 15_360, 25_600)), "Ensuite : fabrique Enchanted Gold", false)),
+                at((int) (cfg.goalX * sw), s), at((int) (cfg.goalY * sh), s), cfg.goalAlpha);
+        c.end();
+        return new int[]{(int) Math.round(d[0] * s / 2), (int) Math.round(d[1] * s / 2)};
     }
 
-    /** Dessine un popup d'exemple (editeur HUD). Retourne {largeur, hauteur} a l'ecran. */
+    /** Popup d'exemple (editeur HUD). Retourne {largeur, hauteur} en pixels GUI. */
     int[] drawSample(GuiGraphicsExtractor g, Config cfg, int sw, int sh) {
-        float s = (float) cfg.hudScale;
-        int x = (int) (cfg.hudX * sw), y = (int) (cfg.hudY * sh);
-        List<String> lines = List.of("Exemple de notification.", "Glisse-moi ou tu veux.");
-        boolean scaled = pushScale(g, x, y, s);
-        List<String> w = wrapAll(lines, W);
-        box(g, scaled ? 0 : x, scaled ? 0 : y, W, "\u25B2 HAUSSE  Enchanted Coal", w, WARN, (int) (255 * clampA(cfg.hudAlpha)), 255);
-        if (scaled) popScale(g);
-        return new int[]{Math.round(W * (scaled ? s : 1)), Math.round(height(w) * (scaled ? s : 1))};
+        double s = cfg.hudScale;
+        begin(g, s);
+        List<String> w = List.of("1.2k -> 1.5k l'unité, 3 000 en stock");
+        int pw = box(at((int) (cfg.hudX * sw), s), at((int) (cfg.hudY * sh), s), "Enchanted Coal en hausse", w, WARN, clampA(cfg.hudAlpha), 1);
+        c.end();
+        return new int[]{(int) Math.round(pw * s / 2), (int) Math.round(height(w.size()) * s / 2)};
     }
 
     /** Appele a chaque image par le HUD. */
@@ -205,11 +152,11 @@ final class Toasts {
         if (scr instanceof SkyFlipScreen || scr instanceof SplashScreen) return;
         try {
             List<Goal> gl = goals.get();
-            if (!gl.isEmpty() && font() != null) {
-                int[] gs0 = guiSize();
-                boolean sc = pushScale(g, (int) (cfg.goalX * gs0[0]), (int) (cfg.goalY * gs0[1]), (float) cfg.goalScale);
-                drawGoals(g, gl, sc ? 0 : (int) (cfg.goalX * gs0[0]), sc ? 0 : (int) (cfg.goalY * gs0[1]), W, cfg.goalAlpha);
-                if (sc) popScale(g);
+            if (!gl.isEmpty()) {
+                int[] gs = guiSize();
+                begin(g, cfg.goalScale);
+                drawGoals(gl, at((int) (cfg.goalX * gs[0]), cfg.goalScale), at((int) (cfg.goalY * gs[1]), cfg.goalScale), cfg.goalAlpha);
+                c.end();
             }
         } catch (Throwable ignored) { }
         List<Toast> live;
@@ -219,30 +166,21 @@ final class Toasts {
         }
         if (live.isEmpty()) return;
         int[] gs = guiSize();
-        int sw = gs[0], sh = gs[1];
-        float s = (float) cfg.hudScale;
-        int x = (int) (cfg.hudX * sw), y = (int) (cfg.hudY * sh);
-        boolean scaled = pushScale(g, x, y, s);
-        float ly = scaled ? 0 : y;
-        int bx = scaled ? 0 : x;
-        int bw = W;
+        double s = cfg.hudScale;
+        begin(g, s);
+        int bx = at((int) (cfg.hudX * gs[0]), s);
+        float ly = at((int) (cfg.hudY * gs[1]), s);
         for (Toast t : live) {
             long age = now - t.born();
             // e : 0..1 (1 = pleinement affiche). Entree ease-out, sortie ease-in-out : pas d'a-coup aux extremites.
             double e = age < IN_MS ? easeOut((double) age / IN_MS)
                     : age > life - OUT_MS ? 1 - easeInOut((double) (age - (life - OUT_MS)) / OUT_MS) : 1;
-            List<String> w = wrapAll(t.lines(), bw);
-            int h = height(w);
-            float cx = bx + bw / 2f, cy = ly + h / 2f;
-            // leger glissement depuis la droite + zoom 0.92 -> 1 + fondu
-            boolean pop = e < 1 && pushScale(g, cx + (float) ((1 - e) * 10), cy, (float) (0.92 + 0.08 * e));
-            if (pop) translate(g, -cx, -cy);
-            box(g, bx, Math.round(ly), bw, t.title(), w, t.accent(), (int) (255 * e * clampA(cfg.hudAlpha)), (int) (255 * e));
-            if (pop) popScale(g);
+            List<String> w = wrapAll(t.lines());
+            box(bx + (int) Math.round((1 - e) * 30), Math.round(ly), t.title(), w, t.accent(), clampA(cfg.hudAlpha), e);   // glisse depuis la droite en fondu
             // a la sortie, la place se referme en douceur : les popups suivants remontent sans sauter
-            ly += (h + 4) * (float) (age > life - OUT_MS ? e : 1);
+            ly += (height(w.size()) + 6) * (float) (age > life - OUT_MS ? e : 1);
         }
-        if (scaled) popScale(g);
+        c.end();
     }
 
     /** Branche le dessin sur le HUD Fabric par reflexion. La police n'existe pas encore au demarrage : elle est lue au dessin. */
@@ -265,7 +203,7 @@ final class Toasts {
                 } catch (Throwable ignored) { }
                 if (id != null) break;
             }
-            if (id == null) { hudError = "creation de l'identifiant impossible"; return; }
+            if (id == null) { hudError = "création de l'identifiant impossible"; return; }
             Object proxy = java.lang.reflect.Proxy.newProxyInstance(elem.getClassLoader(), new Class<?>[]{elem}, (p, m, a) -> {
                 if (m.getDeclaringClass() == Object.class) {   // le registre peut hasher / comparer l'element
                     switch (m.getName()) {
@@ -284,7 +222,7 @@ final class Toasts {
             Object chat = van.getField("CHAT").get(null);
             for (Method m : reg.getMethods())
                 if (m.getName().equals("attachElementAfter") && m.getParameterCount() == 3) { m.invoke(null, chat, id, proxy); hudOk = true; hudError = ""; return; }
-            hudError = "aucune methode d'enregistrement trouvee (Fabric API)";
+            hudError = "aucune méthode d'enregistrement trouvée (Fabric API)";
         } catch (Throwable t) {
             hudOk = false;
             Throwable c = t.getCause() != null ? t.getCause() : t;

@@ -1,4 +1,4 @@
-# Sky Wall Street (SWS) 2.0.1 (Fabric 26.2, Java 25)
+# Sky Wall Street (SWS) 2.1.0 (Fabric 26.2, Java 25)
 
 Mod client Hypixel SkyBlock : lit tes sacks, dit quoi vendre / crafter / forger / farmer (jamais a perte), previent quand un prix monte,
 et signale les prix suspects (manipulation possible).
@@ -7,19 +7,30 @@ et signale les prix suspects (manipulation possible).
     set JAVA_HOME=C:\java\jdk-25.0.5.1+2
     set PATH=%JAVA_HOME%\bin;%PATH%
     gradlew build
-Le jar est dans `build\libs\skyflip-2.0.1.jar` (PAS le `-sources`). Mets-le dans `.minecraft\mods` (ou le dossier mods de ton modpack).
+Le jar est dans `build\libs\skyflip-2.1.0.jar` (PAS le `-sources`). Mets-le dans `.minecraft\mods` (ou le dossier mods de ton modpack).
 
 ## Interface (`/sws`)
-`/sws` ouvre d'abord l'ecran d'accueil : le logo SWS seul au centre, jeu floute derriere. Clique sur le logo pour entrer (Echap pour fermer).
-Cadre sombre violet sur le jeu floute. Colonne a gauche avec le logo et les onglets : Vendre, Crafts, A farmer, Prix, Epingles,
-Sacks, Notifications, HUD, Commandes. Choisir un onglet replie la colonne (icones seules, nom au survol) ; clic sur le logo = deplier / replier.
-Crafts et A farmer : liste a gauche, panneau de l'item choisi a droite. Autres pages : grille de tuiles.
-- Chaque item = une tuile avec son icone. Passe la souris dessus : popup avec le detail (insta-sell, sell order, craft, forge, seuil de rentabilite).
-- Badge orange `!` = prix suspect (ecart offre/ordre, marche vide, pic de prix...). L'item reste visible, a tes risques.
-- En haut (Vendre / Crafts / A farmer / Prix) : champs min / max a taper (5k, 1,2m, 2.5b, 150000 ; vide = pas de borne ;
-  Entree ou clic ailleurs pour valider), case a cocher "Cacher suspects", barre de recherche.
-- En bas : a gauche, vue grille ou liste (retenue) ; au centre, pages `<` `Page x/y` `>` (ou fleches du clavier).
-- Sections grisees/repliables : clique sur leur titre.
+`/sws` ouvre l'ecran d'accueil : clique sur le logo pour entrer (Echap pour fermer). Les onglets sont en haut.
+- Vendre : tes items ranges par sack ("Hors des sacks" = inventaire, ender chest, backpacks), le total, et en bas quoi faire de l'item choisi.
+  Le detail dit quoi faire, combien tu recois et montre la courbe de prix ; l'endroit ou l'item est range est ecrit sous son nom.
+- Crafts : ce que tu peux fabriquer tout de suite. Grille pleine page (tous, a la main, forge). Un clic deplie
+  les etapes a droite : ce que tu mets, une fleche, ce que tu obtiens. Croix, Echap ou nouveau clic : le volet se referme. Clic sur un resultat : sa recette dans le jeu.
+- A farmer : nombre de crafts, tableau Il faut / Tu as / Reste (ce qui manque en premier), puis ce qu'il faudra fabriquer.
+- Prix : hausses, baisses et courbes. Epingles : tes items suivis et leur etape en cours.
+- Sacks : contenu lu, rangements hors sacks, et ce qu'il reste a ouvrir.
+- Notifications, HUD (position, taille et opacite des fenetres), Commandes.
+Bouton "Trier", "Cacher les suspects", recherche et "Blacklister" dans les onglets qui en ont besoin. Triangle orange = prix suspect.
+Texte et images d'items ont la meme taille et la meme nettete quel que soit le "GUI Scale" de Minecraft.
+
+Clavier : tape une lettre pour chercher, Echap revient d'un cran, fleches = item suivant ou precedent dans un volet ou un detail.
+
+### Suivre un craft
+"Suivre a l'ecran" (Crafts ou A farmer) affiche l'etape en cours pendant que tu joues. Elle avance toute seule des que tu possedes
+ce qu'elle demande : ressources reunies, puis chaque craft ou forge, jusqu'au resultat.
+
+### Ender chest et backpacks
+Tape /storage puis ouvre chaque page et chaque backpack une fois : le mod retient ce qu'ils contiennent, quel que soit leur nombre,
+et relit a chaque ouverture. L'inventaire est suivi en direct. L'equipement ameliore ou "Soulbound" n'est jamais compte.
 
 ## Commandes
 - `/sws` menu · `/sws sell` · `craft` · `farm` · `prix` · `sacks` · `cmds`
@@ -33,6 +44,34 @@ Crafts et A farmer : liste a gauche, panneau de l'item choisi a droite. Autres p
 Recettes (craft + forge) : NotEnoughUpdates-REPO, verifie via son dernier commit et recoupe avec la liste officielle Hypixel
 `/v2/resources/skyblock/items`. Decrafts et recettes circulaires filtres.
 Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour observees). Prix "normal" = moyenne glissante 24 h gardee sur disque.
+
+## Nouveautes 2.1.0
+**Nouvelle interface**
+- Tout le menu est refait : noir, ardoise et ivoire, onglets en haut, jeu visible autour de la fenêtre.
+- Texte lisse et images d'items nettes, à la même taille quel que soit le GUI Scale de Minecraft.
+- Bouton Trier dans les onglets, à la place des champs minimum et maximum. Le choix est retenu.
+- Clavier : tape pour chercher, Échap revient d'un cran, flèches pour passer d'un item à l'autre.
+- Notifications et suivi à l'écran plus compacts.
+
+**Crafts**
+- Grille sur toute la page. Un clic déplie les étapes : ce que tu mets, ce que tu obtiens, dans l'ordre.
+- Filtres « À la main » et « Forge », nombre d'étapes et durée de forge sur chaque craft.
+- Les crafts en chaîne partent seulement de ce que tu possèdes vraiment, et toutes les étapes sont affichées.
+
+**Suivre un craft**
+- « Suivre à l'écran » affiche l'étape en cours pendant que tu joues. Elle avance toute seule.
+
+**Vendre**
+- Items rangés par sack, avec la valeur de chaque sack, et blacklist pour cacher ceux que tu gardes.
+- Le détail dit quoi faire, combien tu reçois taxe déduite, et montre la courbe de prix.
+- Un ordre de vente trop lent ou au prix non confirmé n'est plus compté dans la valeur.
+
+**À farmer et Prix**
+- À farmer : choix du nombre de crafts, ce qui manque en premier.
+- Prix : les hausses suspectes ont leur propre section.
+
+**Sacks et rangements**
+- Inventaire, ender chest et backpacks sont comptés aussi : ouvre chaque page une fois depuis /storage.
 
 ## Nouveautes 2.0.1
 Sacks :

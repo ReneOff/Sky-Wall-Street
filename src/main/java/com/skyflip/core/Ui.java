@@ -14,7 +14,7 @@ public final class Ui {
         public static Row of(String a, String b, String c, String d, Tone tone, String hint) {
             return new Row(0, a, b, c, d, tone, hint, "", 0);
         }
-        /** id = item concerne (pour la black list), value = prix unitaire actuel (pour le filtre de prix). */
+        /** id = item concerne (pour la black list), value = prix unitaire actuel (pour le tri). */
         public static Row of(String a, String b, String c, String d, Tone tone, String hint, String id, double value) {
             return new Row(0, a, b, c, d, tone, hint, id == null ? "" : id, value);
         }
@@ -39,23 +39,39 @@ public final class Ui {
         public static Line sp() { return new Line("", Tone.DIM, "", "SP"); }
     }
 
-    /** Ingredient d'un craft (tuile "a farmer") : have=false -> affiche grise (il manque). */
-    public record Part(String id, String label, boolean have) {}
+    /** Ingredient d'un craft (tuile "a farmer") : have=false -> affiche grise (il manque). stock = total reel dans les sacks (A farmer). */
+    public record Part(String id, String label, boolean have, long stock) {
+        public Part(String id, String label, boolean have) { this(id, label, have, 0); }
+    }
 
     /**
      * Tuile carree. kind : "item" (id = ID SkyBlock), "sack" (id = titre du sack), "plain" (id = texte).
-     * value = valeur en coins utilisee pour le tri et le filtre de tranche de prix.
+     * value = valeur en coins utilisee pour le tri.
      * tip = l'essentiel (survol) ; detail = tout (vue ouverte au clic, vide = on reprend tip) ;
      * schema = ingredients -> resultat dessines en haut de la vue detail ; max = nombre de crafts maximum (0 = n/a).
+     * steps = etapes du craft (Crafts, A farmer).
+     * stock et days (temps de vente estime) servent au tri de Vendre ; parts d'un sack = les items qu'il contient.
      */
     public record Card(String kind, String id, String title, String badge, String sub, Tone tone, boolean warn,
-                       double value, List<Line> tip, List<Part> parts, List<Line> detail, List<Part> schema, long max) {
+                       double value, List<Line> tip, List<Part> parts, List<Line> detail, List<Part> schema, long max, long stock, double days, List<Advisor.Step> steps) {
         public Card(String kind, String id, String title, String badge, String sub, Tone tone, boolean warn,
                     double value, List<Line> tip, List<Part> parts) {
-            this(kind, id, title, badge, sub, tone, warn, value, tip, parts, List.of(), List.of(), 0);
+            this(kind, id, title, badge, sub, tone, warn, value, tip, parts, List.of(), List.of(), 0, 0, Double.POSITIVE_INFINITY, List.of());
         }
         public Card withDetail(List<Line> d, List<Part> sch, long max) {
-            return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, d, sch, max);
+            return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, d, sch, max, stock, days, steps);
+        }
+        public Card withSale(long stock, double days) {
+            return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, detail, schema, max, stock, Double.isNaN(days) ? Double.POSITIVE_INFINITY : days, steps);
+        }
+        public Card withSteps(List<Advisor.Step> s) {
+            return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, detail, schema, max, stock, days, s);
+        }
+        /** Nombre de crafts ou forges a la suite. */
+        public long makes() { return steps.stream().filter(s -> s.kind().equals("CRAFT") || s.kind().equals("FORGE")).count(); }
+        /** Ressources qu'il reste a farmer ou acheter. */
+        public long missing() {
+            return steps.isEmpty() ? parts.stream().filter(x -> !x.have()).count() : steps.stream().filter(s -> s.kind().equals("BUY") || s.kind().equals("FARM")).map(Advisor.Step::item).distinct().count();
         }
     }
 
@@ -69,7 +85,7 @@ public final class Ui {
         public int size() { return rows.size() + cards.size(); }
     }
 
-    /** filterKey : "sell", "craft", "farm" (filtres de tranche de prix) ou "". hidden = tuiles cachees par les filtres. */
+    /** filterKey : "sell", "craft", "farm" ou "alerts" (recherche et prix suspects) ou "". hidden = tuiles cachees par les filtres. */
     public record Page(String id, String title, String summary, String[] headers, int[] widths,
                        List<Section> sections, String empty, String filterKey, int hidden) {
         public Page(String id, String title, String summary, String[] headers, int[] widths, List<Section> sections, String empty) {
@@ -84,29 +100,68 @@ public final class Ui {
 
     /** Onglets (id, libelle) dans l'ordre d'affichage. */
     public static final String[][] TABS = {
-            {"sell", "Vendre"}, {"craft", "Crafts"}, {"farm", "A farmer"}, {"alerts", "Prix"}, {"pins", "Epingles"},
+            {"sell", "Vendre"}, {"craft", "Crafts"}, {"farm", "À farmer"}, {"alerts", "Prix"}, {"pins", "Épingles"},
             {"sacks", "Sacks"}, {"notifs", "Notifications"}, {"hud", "HUD"}, {"cmds", "Commandes"}
     };
 
-    /** Bornes (min, max) du filtre de tranche de prix pour une page ; {0,0} = aucun filtre. */
-    public static double[] range(Config c, String key) {
-        return switch (key) {
-            case "sell" -> new double[]{c.minSell, c.maxSell};
-            case "craft" -> new double[]{c.minCraft, c.maxCraft};
-            case "farm" -> new double[]{c.minFarm, c.maxFarm};
-            case "alerts" -> new double[]{c.minPrix, c.maxPrix};
-            default -> new double[]{0, 0};
+    private static final String[] FAST = {"vite", "Vente la plus rapide"}, NAME = {"nom", "Nom, de A à Z"},
+            DEAR = {"cher", "Plus cher d'abord"}, CHEAP = {"moins", "Moins cher d'abord"}, GAIN = {"cher", "Plus gros gain"};
+
+    /** Tris d'un onglet (cle, libelle), le premier par defaut ; vide = pas de tri. */
+    public static String[][] sorts(String page) {
+        return switch (page) {
+            case "sell" -> new String[][]{DEAR, CHEAP, {"stock", "Plus gros stock"}, FAST, NAME};
+            case "craft" -> new String[][]{GAIN, {"simple", "Le moins d'étapes"}, FAST, NAME};
+            case "farm" -> new String[][]{GAIN, {"manque", "Le moins à ramener"}, FAST, NAME};
+            case "alerts" -> new String[][]{{"hausse", "Plus forte hausse"}, {"baisse", "Plus forte baisse"}, DEAR, CHEAP, NAME};
+            case "sacks" -> new String[][]{DEAR, CHEAP, {"items", "Plus d'items"}, NAME};
+            default -> new String[0][];
         };
     }
 
-    public static void setRange(Config c, String key, double min, double max) {
-        switch (key) {
-            case "sell" -> { c.minSell = min; c.maxSell = max; }
-            case "craft" -> { c.minCraft = min; c.maxCraft = max; }
-            case "farm" -> { c.minFarm = min; c.maxFarm = max; }
-            case "alerts" -> { c.minPrix = min; c.maxPrix = max; }
-            default -> { }
-        }
+    /** Tri choisi pour cet onglet, ou le premier. */
+    public static String[] sort(Config c, String page) {
+        String[][] all = sorts(page);
+        for (String[] s : all) if (c.sorts != null && s[0].equals(c.sorts.get(page))) return s;
+        return all[0];
+    }
+
+    /** Page dont chaque section est triee selon le choix du joueur. */
+    public static Page sorted(Page p, Config c) {
+        if (sorts(p.id()).length == 0) return p;
+        String by = sort(c, p.id())[0];
+        List<Section> out = new ArrayList<>();
+        for (Section s : p.sections()) out.add(new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), sortRows(s.rows(), by), sort(s.cards(), by)));
+        return new Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), out, p.empty(), p.filterKey(), p.hidden());
+    }
+
+    /** Lignes de Prix : deja rangees par hausse. */
+    static List<Row> sortRows(List<Row> rows, String by) {
+        java.util.Comparator<Row> cmp = switch (by) {
+            case "baisse" -> java.util.Comparator.comparingDouble(r -> r.d().matches("[+-]?[\\d.]+%") ? Double.parseDouble(r.d().replace("%", "")) : 0);
+            case "cher" -> java.util.Comparator.comparingDouble(Row::value).reversed();
+            case "moins" -> java.util.Comparator.comparingDouble(Row::value);
+            case "nom" -> java.util.Comparator.comparing(r -> r.a().replace("[!] ", ""), String.CASE_INSENSITIVE_ORDER);
+            default -> null;
+        };
+        return cmp == null ? rows : rows.stream().sorted(cmp).toList();
+    }
+
+    /** Copie triee ; a egalite, le plus cher d'abord. */
+    public static List<Card> sort(List<Card> cards, String by) {
+        java.util.Comparator<Card> dear = java.util.Comparator.comparingDouble(Card::value).reversed();
+        List<Card> out = new ArrayList<>(cards);
+        out.sort((switch (by == null ? "" : by) {
+            case "moins" -> java.util.Comparator.comparingDouble(Card::value);
+            case "manque" -> java.util.Comparator.comparingLong(Card::missing);
+            case "simple" -> java.util.Comparator.comparingLong(Card::makes);
+            case "items" -> java.util.Comparator.<Card>comparingInt(k -> k.parts().size()).reversed();
+            case "stock" -> java.util.Comparator.comparingLong(Card::stock).reversed();
+            case "vite" -> java.util.Comparator.comparingDouble(Card::days);
+            case "nom" -> java.util.Comparator.comparing(Card::title, String.CASE_INSENSITIVE_ORDER);
+            default -> dear;
+        }).thenComparing(dear));
+        return out;
     }
 
     private static String norm(String s) { return s == null ? "" : s.toLowerCase(java.util.Locale.ROOT).replace('_', ' ').trim(); }
@@ -120,20 +175,35 @@ public final class Ui {
         return true;
     }
 
-    /** Applique le filtre de tranche de prix et le masquage des prix suspects. Les tuiles cachees sont comptees dans hidden. */
+    /** Range les items blacklistes de la page dans une section "Black list", en dernier. */
+    private static Page blacklist(Page p, Config c) {
+        if (c.blacklist == null || c.blacklist.isEmpty()) return p;
+        List<Section> out = new ArrayList<>();
+        List<Card> bl = new ArrayList<>();
+        for (Section s : p.sections()) {
+            List<Card> keep = new ArrayList<>();
+            for (Card k : s.cards()) (c.blacklist.contains(p.id() + "|" + Ids.norm(k.id())) ? bl : keep).add(k);
+            out.add(new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), s.rows(), keep));
+        }
+        if (bl.isEmpty()) return p;
+        out.add(Section.ofCards("Black list", "", false, true, bl));
+        return new Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), out, p.empty(), p.filterKey(), p.hidden());
+    }
+
+    /** Applique la black list, la recherche et le masquage des prix suspects. Les tuiles cachees sont comptees dans hidden. */
     public static Page filter(Page p, Config c) {
         if (p.filterKey().isEmpty()) return p;
-        double[] rg = range(c, p.filterKey());
-        boolean any = rg[0] > 0 || rg[1] > 0 || c.hideRisky || !norm(c.search).isEmpty();
+        p = blacklist(p, c);
+        boolean any = c.hideRisky || !norm(c.search).isEmpty();
         if (!any) return p;
         List<Section> out = new ArrayList<>();
         int hidden = 0;
         for (Section s : p.sections()) {
             if (s.title().startsWith("Black list")) { out.add(s); continue; }
-            if (s.cards().isEmpty() && !s.rows().isEmpty()) {          // listes (page Prix) : filtre sur le prix unitaire actuel
+            if (s.cards().isEmpty() && !s.rows().isEmpty()) {          // listes (page Prix) 
                 List<Row> keepR = new ArrayList<>();
                 for (Row r : s.rows()) {
-                    boolean ok = matches(c.search, r.a().replace("[!] ", ""), r.id()) && r.value() >= rg[0] && (rg[1] <= 0 || r.value() <= rg[1]) && !(c.hideRisky && r.a().startsWith("[!] "));
+                    boolean ok = matches(c.search, r.a().replace("[!] ", ""), r.id()) && !(c.hideRisky && r.a().startsWith("[!] "));
                     if (ok) keepR.add(r); else hidden++;
                 }
                 out.add(new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), keepR, s.cards()));
@@ -142,7 +212,7 @@ public final class Ui {
             if (s.cards().isEmpty()) { out.add(s); continue; }
             List<Card> keep = new ArrayList<>();
             for (Card k : s.cards()) {
-                boolean ok = matches(c.search, k.title(), k.id()) && k.value() >= rg[0] && (rg[1] <= 0 || k.value() <= rg[1]) && !(c.hideRisky && k.warn());
+                boolean ok = matches(c.search, k.title(), k.id()) && !(c.hideRisky && k.warn());
                 if (ok) keep.add(k); else hidden++;
             }
             out.add(new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), s.rows(), keep));

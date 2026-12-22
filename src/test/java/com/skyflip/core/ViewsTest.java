@@ -1,0 +1,147 @@
+package com.skyflip.core;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Les affichages d'argent ne doivent jamais promettre plus que ce que le marche confirme. */
+class ViewsTest {
+    private final PriceBook pb = new PriceBook();
+    private final Config cfg = new Config();
+    private final Map<String, Long> sack = new LinkedHashMap<>();
+    private final SackState state = new SackState();
+    private final Portfolio pf = new Portfolio();
+
+    private Map<String, Ui.Page> pages(Recipe... r) {
+        return Views.buildAll(new Views.Ctx(cfg, pb, new Advisor(pb, cfg, List.of(r)), sack, state, pf, new PriceWatch(), id -> id, 1_000_000L, ""));
+    }
+
+    private static Ui.Card card(Ui.Page p, String id) {
+        return p.sections().stream().flatMap(s -> s.cards().stream()).filter(k -> k.id().equals(id)).findFirst().orElseThrow();
+    }
+
+    private static String line(List<Ui.Line> l, String label) {
+        return l.stream().map(Ui.Line::text).filter(t -> t.startsWith(label + "\t")).findFirst().orElseThrow().split("\t")[1];
+    }
+
+    @Test void grosStockInvendable() {
+        // 2,9M en stock, 1 157 achats par jour : le sell order prendrait des annees, le carnet n'absorbe que 700 000
+        pb.putBz("GEM", new PriceBook.Bz(5.5, 2.4, 1157, 6e7, new double[][]{{2.4, 100_000}, {1, 600_000}}));
+        sack.put("GEM", 2_900_000L);
+        SackState.GuiInfo g = new SackState.GuiInfo();
+        g.contents.put("GEM", 2_900_000L);
+        state.guis.put("Gemstones Sack", g);
+        double vrai = 840_000 * (1 - cfg.bzTax);
+        Map<String, Ui.Page> m = pages();
+        assertEquals(vrai, card(m.get("sell"), "GEM").value(), 0.01);
+        assertEquals("INSTA-SELL", line(card(m.get("sell"), "GEM").tip(), "Conseil"));
+        assertEquals(List.of("GEM"), m.get("sell").sections().get(0).cards().stream().map(Ui.Card::id).toList());
+        assertEquals(vrai, card(m.get("sacks"), "Gemstones Sack").value(), 0.01);
+    }
+
+    @Test void sellOrderRapideGardeSaValeur() {
+        pb.putBz("OK", new PriceBook.Bz(110, 100, 1e6, 1e6));
+        sack.put("OK", 1000L);
+        Ui.Card k = card(pages().get("sell"), "OK");
+        assertEquals("SELL ORDER", line(k.tip(), "Conseil"));
+        assertEquals(List.of("OK"), pages().get("sell").sections().get(0).cards().stream().map(Ui.Card::id).toList());
+        assertEquals(109_900 * (1 - cfg.bzTax), k.value(), 0.01);
+    }
+
+    @Test void trisDeVendre() {
+        pb.putBz("CHER", new PriceBook.Bz(1100, 1090, 1e6, 1e6));
+        pb.putBz("GROS", new PriceBook.Bz(11, 10.9, 1e6, 1e6));
+        pb.putBz("LENT", new PriceBook.Bz(550, 480, 1000, 1e6));
+        sack.put("CHER", 100L); sack.put("GROS", 5000L); sack.put("LENT", 150L); cfg.maxDaysToSell = 100;
+        List<Ui.Card> k = pages().get("sell").sections().get(0).cards();
+        assertEquals(List.of("CHER", "LENT", "GROS"), ids(Ui.sort(k, "cher")));
+        assertEquals(List.of("GROS", "LENT", "CHER"), ids(Ui.sort(k, "moins")));
+        assertEquals(List.of("GROS", "LENT", "CHER"), ids(Ui.sort(k, "stock")));
+        assertEquals(List.of("CHER", "GROS", "LENT"), ids(Ui.sort(k, "vite")));
+        assertEquals(List.of("CHER", "GROS", "LENT"), ids(Ui.sort(k, "nom")));
+        assertEquals(ids(Ui.sort(k, "cher")), ids(Ui.sort(k, null)));
+    }
+
+    @Test void trisParOnglet() {
+        for (String p : new String[]{"sell", "craft", "farm", "alerts", "sacks"}) assertEquals(Ui.sorts(p)[0][0], Ui.sort(cfg, p)[0]);
+        List<Ui.Row> r = java.util.stream.Stream.of(new Object[][]{{"[!] Zinc", "+50%", 5.0}, {"Bois", "-12.5%", 90.0}, {"Argile", "-", 1.0}})
+                .map(o -> Ui.Row.of((String) o[0], "", "", (String) o[1], Ui.Tone.DIM, "", "", (Double) o[2])).toList();
+        Ui.Page p = new Ui.Page("alerts", "", "", null, null, List.of(new Ui.Section("", "", false, false, r)), "");
+        String[][] want = {{"hausse", "[!] Zinc", "Bois"}, {"baisse", "Bois", "Argile"}, {"cher", "Bois", "[!] Zinc"}, {"moins", "Argile", "[!] Zinc"}, {"nom", "Argile", "Bois"}};
+        for (String[] w : want) {
+            cfg.sorts.put("alerts", w[0]);
+            assertEquals(List.of(w[1], w[2]), Ui.sorted(p, cfg).sections().get(0).rows().stream().map(Ui.Row::a).limit(2).toList());
+        }
+        Ui.Card un = new Ui.Card("item", "UN", "", "", "", Ui.Tone.DIM, false, 1, List.of(), List.of(new Ui.Part("X", "", false)));
+        Ui.Card deux = new Ui.Card("item", "DEUX", "", "", "", Ui.Tone.DIM, false, 9, List.of(), List.of(new Ui.Part("X", "", false), new Ui.Part("Y", "", false)));
+        assertEquals(List.of("UN", "DEUX"), ids(Ui.sort(List.of(deux, un), "manque")));
+        assertEquals(List.of("DEUX", "UN"), ids(Ui.sort(List.of(un, deux), "items")));
+    }
+
+    @Test void blacklistDeVendre() {
+        pb.putBz("A", new PriceBook.Bz(1100, 1090, 1e6, 1e6));
+        pb.putBz("B", new PriceBook.Bz(1100, 1090, 1e6, 1e6));
+        sack.put("A", 100L); sack.put("B", 100L);
+        cfg.blacklist.add("sell|A");
+        Ui.Page p = Ui.filter(pages().get("sell"), cfg);
+        assertEquals(List.of("B"), ids(p.sections().get(0).cards()));
+        Ui.Section bl = p.sections().get(p.sections().size() - 1);
+        assertEquals("Black list", bl.title());
+        assertEquals(List.of("A"), ids(bl.cards()));
+        assertEquals(0, p.hidden());
+    }
+
+    private static List<String> ids(List<Ui.Card> k) { return k.stream().map(Ui.Card::id).toList(); }
+
+    @Test void stockReelDansAFarmer() {
+        pb.putBz("A", new PriceBook.Bz(11, 10, 1e6, 1e6));
+        pb.putBz("B", new PriceBook.Bz(11, 10, 1e6, 1e6));
+        pb.putBz("OUT", new PriceBook.Bz(110_000, 100_000, 1e4, 1e4));
+        sack.put("A", 130L);
+        Ui.Card k = card(pages(new Recipe("OUT", 1, Map.of("A", 4, "B", 2))).get("farm"), "OUT");
+        Ui.Part a = k.parts().stream().filter(p -> p.id().equals("A")).findFirst().orElseThrow();
+        assertEquals("4", a.label());
+        assertEquals(130, a.stock());
+    }
+
+    @Test void hausseSuspecteAPart() {
+        pb.putBz("SUR", new PriceBook.Bz(1100, 1050, 1e6, 1e6));
+        pb.putBz("LOUCHE", new PriceBook.Bz(1100, 10, 1e6, 1e6));
+        pf.add("SUR", 1000, 500, 0);
+        pf.add("LOUCHE", 1000, 500, 0);
+        List<Ui.Section> s = pages().get("alerts").sections();
+        assertEquals(List.of("SUR"), s.get(0).rows().stream().map(Ui.Row::id).toList());
+        assertEquals(List.of("LOUCHE"), s.get(1).rows().stream().map(Ui.Row::id).toList());
+    }
+
+    @Test void forgesPartagentLesSlots() {
+        for (String x : new String[]{"A", "B"}) { pb.putBz(x, new PriceBook.Bz(11, 10, 1e6, 1e6)); sack.put(x, 7L); }
+        for (String x : new String[]{"FA", "FB"}) pb.putBz(x, new PriceBook.Bz(110_000, 100_000, 1e6, 1e6));
+        Ui.Page p = pages(new Recipe("FA", 1, Map.of("A", 1), "", 3600), new Recipe("FB", 1, Map.of("B", 1), "", 7200)).get("craft");
+        assertEquals("Faisable avec ce que tu as. Forges : ~3 h (7 slots)", p.summary());   // 7 x 1 h + 7 x 2 h sur 7 slots
+    }
+
+    /** Umber Plate : je n'ai que de l'Enchanted Umber, jamais presente comme du Refined Umber. */
+    @Test void itemAFabriquerJamaisPresenteCommePossede() {
+        pb.putBz("ENCHANTED_UMBER", new PriceBook.Bz(1100, 1000, 1e6, 1e6));
+        pb.putBz("REFINED_UMBER", new PriceBook.Bz(220_000, 200_000, 1e6, 1e6));
+        pb.putBz("UMBER_PLATE", new PriceBook.Bz(3_300_000, 3_000_000, 1e6, 1e6));
+        sack.put("ENCHANTED_UMBER", 160L * 25);
+        Recipe refined = new Recipe("REFINED_UMBER", 1, Map.of("ENCHANTED_UMBER", 160), "", 3600), plate = new Recipe("UMBER_PLATE", 1, Map.of("REFINED_UMBER", 4), "", 7200);
+        Map<String, Ui.Page> m = pages(refined, plate);
+        List<Advisor.Advice> ad = new Advisor(pb, cfg, List.of(refined, plate)).advise(sack).stream().filter(a -> a.kind() == Advisor.Kind.CRAFT).toList();
+        Advisor.Advice p = ad.stream().filter(a -> a.item().equals("UMBER_PLATE")).findFirst().orElseThrow();
+        assertEquals(Map.of("ENCHANTED_UMBER", 160L * 4 * p.batches()), p.usedFromSack());
+        assertEquals(List.of("FORGE REFINED_UMBER", "FORGE UMBER_PLATE"), p.steps().stream().map(s -> s.kind() + " " + s.item()).toList());
+        assertEquals(p.revenue() - p.usedFromSack().get("ENCHANTED_UMBER") * pb.sell("ENCHANTED_UMBER", cfg).netPerUnit(), p.profit(), 0.01);
+        assertTrue(ad.stream().mapToLong(a -> a.usedFromSack().get("ENCHANTED_UMBER")).sum() <= 160L * 25);   // rien de compte deux fois
+        Ui.Card k = card(m.get("craft"), "UMBER_PLATE");
+        assertFalse(k.schema().get(0).have());
+        assertTrue(k.detail().stream().noneMatch(l -> l.style().equals("KV") && l.icon().equals("REFINED_UMBER")));
+        assertTrue(k.detail().stream().anyMatch(l -> l.style().equals("STEP") && l.text().contains("Forger") && l.text().contains("REFINED_UMBER")));
+    }
+}

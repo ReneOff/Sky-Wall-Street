@@ -12,8 +12,8 @@ import java.lang.reflect.Method;
  *
  * Intro (~1 s) : le logo arrive du fond de l'ecran (perspective 1/z, acceleration jusqu'a l'impact, traine de profondeur,
  * legere rotation qui se redresse), impact (onde + micro-secousse), gonfle, se contracte d'un coup, puis rebond amorti.
- * Clic : petit recul d'anticipation, puis la camera plonge dans le centre exact du logo (zoom exponentiel tres accelere,
- * pivot fixe). En fin de zoom, le detail agrandi se fond dans une teinte unie (#672B64) ; le mod s'ouvre avec un fondu
+ * Clic : la camera plonge aussitot dans le centre exact du logo (environ 0,14 s, zoom exponentiel, pivot fixe).
+ * En fin de zoom, le detail agrandi se fond dans une teinte unie (#535963) ; le mod s'ouvre avec un fondu
  * adaptatif qui part de cette teinte et glisse vers celle du menu : pas de noir, pas de coupure.
  *
  * Dessin par reflexion (blit + pose), comme le reste du mod. Sans blit : le mod s'ouvre directement.
@@ -25,15 +25,16 @@ public final class SplashScreen extends Screen {
     // 1.9.3 : la plongee se fait depuis le centre exact du logo (pivot fixe : le logo grossit sur place, sans glisser).
     // Le carre de 128 px autour du centre est opaque ; sa couleur moyenne sert de voile de fin et de depart au fondu du menu.
     private static final float DIVE_X = TEX_W / 2f, DIVE_Y = TEX_H / 2f, DIVE_HALF = 64f;
-    private static final int DIVE_COLOR = 0xFF672B64;
+    private static final int DIVE_COLOR = 0xFF535963;
     private static final double VEIL_FROM = 0.72;   // part du zoom ou le voile de couleur commence
 
     // intro (ms)
     private static final double A_END = 420, B_END = 560, C_END = 650, D_END = 1300, WAVE_MS = 480;
     private static final double SPEED = 4.0 / 3;   // 1.8.6 : toutes les animations 1/3 plus rapides (durees x 0,75)
+    private static final double INTRO = SPEED * 1.2;   // arrivee du logo : encore 20 % plus rapide
     private static final double Z0 = 14;          // profondeur de depart (1 = taille finale)
     // clic (ms)
-    private static final double ANTIC_MS = 45, ZOOM_MS = 620, ENGULF = 0.82;   // ENGULF : part du zoom ou l'ecran est couvert
+    private static final double ZOOM_MS = 228, ENGULF = 0.82;   // ENGULF : part du zoom ou l'ecran est couvert
 
     private static Method blit, pushM, popM, transM, scaleM, rotM;
     private static Object pipeline, logoId, smallId;
@@ -201,7 +202,7 @@ public final class SplashScreen extends Screen {
         super.extractRenderState(g, mouseX, mouseY, delta);          // fond vanilla : flou + voile, derriere le logo uniquement
 
         long now = System.nanoTime();
-        double t = (now - t0) / 1e6 * SPEED;
+        double t = (now - t0) / 1e6 * INTRO;
         double dt = lastFrame == 0 ? 0 : (now - lastFrame) / 1e6 * SPEED;
         lastFrame = now;
 
@@ -252,14 +253,7 @@ public final class SplashScreen extends Screen {
 
     /** Plongee dans le logo apres le clic. t = ms depuis le clic. */
     private void drawDive(GuiGraphicsExtractor g, double t, double base, float cx, float cy) {
-        double s0 = clickScale;
-        if (t < ANTIC_MS) {                                             // recul d'anticipation, centre sur le point vise
-            double q = t / ANTIC_MS;
-            logo(g, clickPx, clickPy, DIVE_X, DIVE_Y, s0 * (1 - 0.07 * (1 - (1 - q) * (1 - q))), 0, 1);
-            return;
-        }
-        double p = (t - ANTIC_MS) / ZOOM_MS;
-        double s1 = s0 * 0.93;
+        double p = t / ZOOM_MS, s1 = clickScale;
         // echelle ou le carre plein couvre tout l'ecran une fois centre (+10 % de marge)
         double cover = Math.max(this.width, this.height) / (2 * DIVE_HALF) * 1.10;
         double pe = clamp(p / ENGULF);
