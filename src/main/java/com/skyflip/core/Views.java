@@ -231,11 +231,9 @@ public final class Views {
             Advice use = an.bestUse.get(id);
             List<Line> tip = new ArrayList<>(), det = new ArrayList<>();
             tip.add(Line.kv("Quantité", qtyL(c, id, qty), Tone.NORMAL));
-            det.add(Line.h("Ton stock"));
-            det.add(Line.kv("Quantité totale", qtyL(c, id, qty), Tone.NORMAL));
             List<Line> at = places(c, id);
-            det.addAll(at);
-            if (at.size() > 1 || at.size() == 1 && !at.get(0).text().startsWith("Dans tes sacks")) tip.add(Line.kv("Rangé", at.size() == 1 ? at.get(0).text().split("\t")[0] : at.size() + " endroits", Tone.NORMAL));
+            if (at.size() > 1 || at.size() == 1 && !at.get(0).text().startsWith("Dans tes sacks")) tip.add(Line.kv("Rangé", at.size() == 1 ? at.get(0).text().split("\t")[0]
+                    : String.join(", ", at.stream().map(l -> l.text().replace("Dans tes sacks", "Sacks").replaceFirst("\t(.*)", " ($1)")).toList()), Tone.NORMAL));
             SellPlan sp = sellPlan(c, id, qty, v);
             if (sp != null) {
                 PriceBook.Insta is = sp.is();
@@ -259,18 +257,18 @@ public final class Views {
                 if (slow) tip.add(Line.kv("Sell order : durée", sellTime(days, v.volumeKnown()), Tone.WARN));
                 det.add(Line.h("Ce qu'il faut faire"));
                 det.add(Line.of(why, Tone.GOOD));
+                // la taxe est deja deduite partout : on n'en parle que si elle sort de l'ordinaire
+                if (cfg.taxMult > 1) det.add(Line.of("Derpy est maire : taxe Bazaar x4, déjà déduite.", Tone.WARN));
+                else if (!cfg.bzTaxDetected) det.add(Line.of("Calculé avec une taxe de " + String.format(Locale.ROOT, "%.3f", cfg.bzTaxNow() * 100).replace('.', ',') + "%. Si la tienne est différente : /sws tax.", Tone.WARN));
                 det.add(Line.h("Vendre tout de suite (Sell Instantly)"));
-                det.add(Line.kv("Total", Fmt.coinsExact(instTot), Tone.NORMAL));
+                det.add(Line.kv("Total, taxe déduite", Fmt.coinsExact(instTot), Tone.NORMAL));
                 det.add(Line.kv("Par unité, en moyenne", Fmt.unit(instTot / is.covered()) + " coins", Tone.NORMAL));
                 if (is.beyondBook()) det.add(Line.of("Seulement " + Fmt.exact((long) is.covered()) + " de tes " + Fmt.exact(qty) + " unités trouvent un acheteur tout de suite. Le total ne compte que celles-là.", Tone.WARN));
                 det.add(Line.h("Ordre de vente (Create Sell Offer)"));
-                det.add(Line.kv("Total", Fmt.coinsExact(offer), Tone.NORMAL));
+                det.add(Line.kv("Total, taxe déduite", Fmt.coinsExact(offer), Tone.NORMAL));
                 det.add(Line.kv("Par unité", Fmt.unit(v.netPerUnit()) + " coins", Tone.NORMAL));
                 det.add(Line.kv("De plus qu'en direct", (offer >= instTot ? "+" : "") + Fmt.coinsExact(offer - instTot), offer >= instTot ? Tone.GOOD : Tone.BAD));
                 det.add(Line.kv("Temps pour tout vendre", Fmt.days(days), slow ? Tone.WARN : Tone.NORMAL));
-                det.add(Line.h("Taxe"));
-                det.add(Line.kv("Taxe Bazaar, déjà déduite", String.format(Locale.ROOT, "%.3f%%", cfg.bzTaxNow() * 100), Tone.NORMAL));
-                det.add(Line.of(cfg.taxMult > 1 ? "x4 : Derpy est maire." : cfg.bzTaxDetected ? "Lue dans ton jeu." : "Valeur par défaut : règle-la avec /sws tax.", Tone.DIM));
                 if (use != null) {
                     String l1 = (use.forge() ? "Forger " : "Crafter ") + nm(c, use.item()) + " rapporte " + Fmt.coinsExact(use.profit()) + " de plus";
                     tip.add(Line.of("Mieux : " + (use.forge() ? "forger " : "crafter ") + nm(c, use.item()), Tone.GOOD, use.item()));

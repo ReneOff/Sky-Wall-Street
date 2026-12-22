@@ -67,6 +67,8 @@ public final class Ui {
         public Card withSteps(List<Advisor.Step> s) {
             return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, detail, schema, max, stock, days, s);
         }
+        /** Nombre de crafts ou forges a la suite. */
+        public long makes() { return steps.stream().filter(s -> s.kind().equals("CRAFT") || s.kind().equals("FORGE")).count(); }
         /** Ressources qu'il reste a farmer ou acheter. */
         public long missing() {
             return steps.isEmpty() ? parts.stream().filter(x -> !x.have()).count() : steps.stream().filter(s -> s.kind().equals("BUY") || s.kind().equals("FARM")).map(Advisor.Step::item).distinct().count();
@@ -109,7 +111,7 @@ public final class Ui {
     public static String[][] sorts(String page) {
         return switch (page) {
             case "sell" -> new String[][]{DEAR, CHEAP, {"stock", "Plus gros stock"}, FAST, NAME};
-            case "craft" -> new String[][]{GAIN, FAST, NAME};
+            case "craft" -> new String[][]{GAIN, {"simple", "Le moins d'étapes"}, FAST, NAME};
             case "farm" -> new String[][]{GAIN, {"manque", "Le moins à ramener"}, FAST, NAME};
             case "alerts" -> new String[][]{{"hausse", "Plus forte hausse"}, {"baisse", "Plus forte baisse"}, DEAR, CHEAP, NAME};
             case "sacks" -> new String[][]{DEAR, CHEAP, {"items", "Plus d'items"}, NAME};
@@ -152,6 +154,7 @@ public final class Ui {
         out.sort((switch (by == null ? "" : by) {
             case "moins" -> java.util.Comparator.comparingDouble(Card::value);
             case "manque" -> java.util.Comparator.comparingLong(Card::missing);
+            case "simple" -> java.util.Comparator.comparingLong(Card::makes);
             case "items" -> java.util.Comparator.<Card>comparingInt(k -> k.parts().size()).reversed();
             case "stock" -> java.util.Comparator.comparingLong(Card::stock).reversed();
             case "vite" -> java.util.Comparator.comparingDouble(Card::days);
