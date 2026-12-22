@@ -3,6 +3,9 @@
 Mod client Hypixel SkyBlock : lit tes sacks, dit quoi vendre / crafter / forger / farmer (jamais a perte), previent quand un prix monte,
 et signale les prix suspects (manipulation possible).
 
+Sky Wall Street n'est ni affilie a Hypixel, ni approuve par Hypixel. Il ne joue jamais a ta place : il n'envoie une commande que quand tu cliques.
+Hypixel ne garantit aucun mod : comme pour tous les autres, tu l'utilises a tes risques.
+
 ## Build (Windows)
     set JAVA_HOME=C:\java\jdk-25.0.5.1+2
     set PATH=%JAVA_HOME%\bin;%PATH%
@@ -18,7 +21,7 @@ Le jar est dans `build\libs\skyflip-2.2.0.jar` (PAS le `-sources`). Mets-le dans
 - A farmer : nombre de crafts, tableau Il faut / Tu as / Reste (ce qui manque en premier), puis ce qu'il faudra fabriquer.
 - Prix : hausses, baisses et courbes. Epingles : tes items suivis et leur etape en cours.
 - Reglages : une colonne a gauche mene a Sacks (contenu lu, rangements, ce qu'il reste a ouvrir), Notifications, Historique,
-  Discord, HUD (position, taille et opacite des fenetres), Ouverture (passer l'accueil, mode leger), Commandes et Credits (auteur, sources des donnees, licences).
+  HUD (position, taille et opacite des fenetres), Ouverture (passer l'accueil, mode leger), Commandes et Credits (auteur, sources des donnees, licences).
 Clic droit sur un item : epingler, blacklister, ouvrir au Bazaar, alerte de prix.
 Touche Y (reglable dans les controles de Minecraft) : ouvre le mod, comme `/sws`.
 Bouton "Trier", "Cacher les suspects", recherche et "Blacklister" dans les onglets qui en ont besoin. Triangle orange = prix suspect.
@@ -36,11 +39,6 @@ ce qu'elle demande : ressources reunies, puis chaque craft ou forge, jusqu'au re
 ### Ender chest et backpacks
 Tape /storage puis ouvre chaque page et chaque backpack une fois : le mod retient ce qu'ils contiennent, quel que soit leur nombre,
 et relit a chaque ouverture. L'inventaire est suivi en direct. L'equipement ameliore ou "Soulbound" n'est jamais compte.
-
-### Discord
-Chaque joueur colle ses propres webhooks dans Reglages, Discord : un pour la forge, un pour le Bazaar, un pour l'AH. Ils sont dans
-`config/skyflip/webhooks.json`, ranges par compte Minecraft, et ne sont envoyes qu'a Discord. Ne partage jamais ce fichier.
-Le jeu doit rester ouvert, et le menu The Forge doit etre ouvert une fois apres avoir lance un item.
 
 ## Commandes
 - `/sws` : ouvre le mod. Tout le reste se fait dans les onglets.
@@ -65,10 +63,15 @@ sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, g
 - Flèche de tendance à côté des prix du Bazaar, sur la dernière heure.
 - Gain par heure de forge, et tri pour comparer un craft court et un craft long.
 - À farmer : section « Presque prêt », quand il ne manque qu'un ingrédient.
-- Épinglés : liste de courses qui regroupe tout ce qui manque pour tes crafts suivis.
+- Épinglés : liste de courses qui regroupe tout ce qui manque pour tes crafts suivis, avec un bouton pour ouvrir l'item au Bazaar.
+- Vendre : conseille un marchand (PNJ) quand il paie plus que le marché, pour une quantité transportable. Ce prix compte aussi dans les crafts, qui restent jamais à perte.
+- Tous les items du Bazaar et de l'AH ont un nom lisible : shards, livres (« Last Stand IV »), skins de pets.
+- Auction House : un item avec un ajout de valeur (attributs, pièces de foreuse...) ne sert plus de prix de référence.
+
+**Logo**
+- Dessin plus sobre : aplats mats et traits un peu irréguliers.
 
 **Notifications**
-- Discord : un message quand une forge, un ordre du Bazaar ou une vente à l'AH se termine, avec tes propres webhooks.
 - Alerte à un prix choisi, et alerte quand un item épinglé baisse.
 - Silence pendant les donjons et les boss, et historique des 100 dernières notifications.
 

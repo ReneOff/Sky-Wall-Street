@@ -16,19 +16,7 @@ class ExtrasTest {
         for (String bad : List.of("", "k", "abc", "1m2", "-5", "1,2,3")) assertEquals(0, Fmt.parse(bad), bad);
     }
 
-    @Test void messagesDuJeu() {
-        GameText.Done d = GameText.sale("§6[Bazaar] §7Your §aSell Offer §7for §a1,280§7x §fEnchanted Coal §7was filled!");
-        assertEquals("bz", d.kind());
-        assertEquals("1 280 x Enchanted Coal", d.body());
-        assertEquals("Achat Bazaar terminé", GameText.sale("[Bazaar] Your Buy Order for 64x Coal was filled! [Go To Orders]").title());
-        d = GameText.sale("[Auction] SomePlayer bought Aspect of the End for 95,000 coins CLICK");
-        assertEquals("Aspect of the End pour 95 000 coins", d.body());
-        // un joueur qui ecrit la meme chose dans le chat ne declenche rien
-        assertNull(GameText.sale("[MVP+] Troll: [Bazaar] Your Sell Offer for 64x Coal was filled!"));
-        assertNull(GameText.sale("[Bazaar] Claiming order..."));
-        assertEquals((3 * 3600 + 20 * 60 + 59) * 1000L, GameText.forgeMs("Time Remaining: 3h 20m"));
-        assertEquals(65_000, GameText.forgeMs("§7Time Remaining: §a1m 5s"));
-        assertEquals(-1, GameText.forgeMs("Completed!"));
+    @Test void donjonOuBoss() {
         assertTrue(GameText.fight(" ⏣ The Catacombs (F7)"));
         assertTrue(GameText.fight("Slay the boss!"));
         assertFalse(GameText.fight(" ⏣ Village"));

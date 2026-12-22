@@ -44,7 +44,7 @@ public final class SkyFlipScreen extends Screen {
             HOVER = Fill.flat(0x14FFFFFF, 0), SHINE = Fill.flat(0x40FFFFFF, 0), KNOB = Fill.flat(0xFF12161D, 0), KNOB_OFF = Fill.flat(0xFFC2CAD6, 0);
     private static final int M = 24, TOP = 122;           // marge dans la fenetre, haut du contenu
     private static final Icon[] TAB_ICONS = {Icon.SELL, Icon.CRAFT, Icon.FARM, Icon.PRICE, Icon.PIN, Icon.GEAR},
-            SET_ICONS = {Icon.SACK, Icon.BELL, Icon.LIST, Icon.ARROW, Icon.HUD, Icon.GEAR, Icon.CMDS, Icon.INFO};
+            SET_ICONS = {Icon.SACK, Icon.BELL, Icon.LIST, Icon.HUD, Icon.GEAR, Icon.CMDS, Icon.INFO};
 
     private final SkyFlipClient client;
     private final MouseKeys keys = new MouseKeys();
@@ -727,7 +727,6 @@ public final class SkyFlipScreen extends Screen {
         int h = c.h - M - y;
         c.box(l, y, lw, h, 26, GLASS);
         if (pageId.equals("notifs")) drawNotifs(l + 10, y + 10, lw - 20, h - 20);
-        else if (pageId.equals("discord")) drawHooks(l + 10, y + 10, lw - 20);
         else if (pageId.equals("prefs")) drawPrefs(l + 10, y + 10, lw - 20);
         else drawList(l + 10, y + 10, lw - 20, h - 20);
         if (wide) return;
@@ -735,7 +734,6 @@ public final class SkyFlipScreen extends Screen {
         c.box(px, TOP, pw, c.h - M - TOP, 26, GLASS);
         if (pageId.equals("notifs")) notifPanel(px, TOP, pw, c.h - M - TOP);
         else if (pageId.equals("cmds")) helpPanel(px, TOP, pw);
-        else if (pageId.equals("discord")) sayPanel(px, pw, "Comment faire", HOOK_HELP);
         else if (pageId.equals("prefs")) {
             String k = client.openKeyName();
             sayPanel(px, pw, "La touche", k.isEmpty() ? "Aucune touche n'ouvre le mod pour l'instant : /sws marche toujours." : "Touche actuelle : " + k + ". Elle ouvre le mod pendant que tu joues, comme /sws.",
@@ -1153,10 +1151,10 @@ public final class SkyFlipScreen extends Screen {
         String[] sale = sale(k);
         right -= 30;
         if (!sale[0].isEmpty()) {
-            c.textR("Tu reçois, taxe déduite", right, y + 32, 16, false, SOFT);
+            c.textR(got(k), right, y + 32, 16, false, SOFT);
             c.textR(sale[0], right, y + 60, 26, true, TEXT);
             trend(k.id(), right - c.tw(sale[0], 26, true) - 16, y + 60);
-            right -= Math.max(c.tw(sale[0], 26, true), c.tw("Tu reçois, taxe déduite", 16, false)) + 30;
+            right -= Math.max(c.tw(sale[0], 26, true), c.tw(got(k), 16, false)) + 30;
         }
         Ui.Line better = betterLine(k);
         Ui.Card craft = better == null ? null : craftOf(better);
@@ -1185,8 +1183,8 @@ public final class SkyFlipScreen extends Screen {
     /** Commandes et Credits : des lignes de texte, pas d'items. */
     private boolean textPage() { return pageId.equals("cmds") || pageId.equals("credits") || pageId.equals("hist"); }
 
-    /** Reglages dessines a la main : interrupteurs et webhooks. */
-    private boolean ownPage() { return pageId.equals("notifs") || pageId.equals("discord") || pageId.equals("prefs"); }
+    /** Reglages dessines a la main : interrupteurs. */
+    private boolean ownPage() { return pageId.equals("notifs") || pageId.equals("prefs"); }
 
     private boolean grid() { return pageId.equals("craft") || pageId.equals("sacks") && !client.config().listView; }
 
@@ -1385,7 +1383,7 @@ public final class SkyFlipScreen extends Screen {
         c.box(x, y + 4, w, t.h - 8, 18, HOVER, anim("sec" + s.title(), hov));
         String title = s.title().replaceAll(" \\(\\d+ items\\)", "");
         c.text(title, x + 24, y + 33, 20, true, TEXT);
-        c.text(Integer.toString(s.size()), x + 36 + c.tw(title, 20, true), y + 33, 18, false, SOFT);
+        if (!textPage()) c.text(Integer.toString(s.size()), x + 36 + c.tw(title, 20, true), y + 33, 18, false, SOFT);
         if (!col) c.text(c.fit(s.subtitle(), w - 48, 16, false), x + 24, y + 60, 16, false, SOFT);
         if (s.collapsible()) {
             c.textR(col ? "Afficher" : "Masquer", x + w - 56, y + 33, 16, false, hov ? TEXT : SOFT);
@@ -1438,7 +1436,7 @@ public final class SkyFlipScreen extends Screen {
                 String adv = val(k.tip(), "Conseil"), how = val(k.tip(), "Vente");
                 String at = val(k.tip(), "Rangé");
                 return new String[]{val(k.tip(), "Quantité").replaceAll("\\(.*\\) ", "environ ") + (at.isEmpty() ? " en stock" : at.contains(" (") ? fiche ? " en stock : " + at : ", à " + at.split(", ").length + " endroits" : ", " + at),
-                        adv.equals("INSTA-SELL") ? "Vente directe" : adv.equals("SELL ORDER") || how.equals("SELL ORDER") ? "Ordre de vente" : how.equals("BIN") ? "Vente à l'AH" : ""};
+                        adv.equals("INSTA-SELL") ? "Vente directe" : adv.equals("SELL ORDER") || how.equals("SELL ORDER") ? "Ordre de vente" : how.equals("BIN") ? "Vente à l'AH" : how.equals("PNJ") ? "Marchand (PNJ)" : ""};
             }
             case "craft" -> {
                 String n = val(k.tip(), "Craft"), st = val(k.tip(), "Étapes");
@@ -1604,13 +1602,13 @@ public final class SkyFlipScreen extends Screen {
         String org = curOrg;
         head(k, sub(org, k), ix, y + 36, iw);
         int by = y + h - 24 - 50;
-        boolean pinnable = pinnable(org, k), farm = pageId.equals("farm"), todo = org.equals("sacks") && k.kind().equals("plain");
+        boolean pinnable = pinnable(org, k), farm = pageId.equals("farm"), todo = org.equals("sacks") && k.kind().equals("plain"), buy = org.equals("pins");
         Track track = pageId.equals("pins") ? client.track(org, k.id()) : null;
         String pin = pinLabel(org, k);
         int pw = pinnable ? bw(pin) : 0, hw = farm ? hideW(k) + 12 : 0;
         boolean plain = k.kind().equals("plain");
-        if (!plain || todo) button("open", todo ? "Ouvrir dans le jeu" : k.kind().equals("sack") ? "Voir tout le contenu" : farm ? "Voir le détail" : "Voir tout le détail", ix, by, iw - (pinnable ? pw + 14 : 0) - hw, 50, true,
-                todo ? () -> client.run(openCommand(k.id())) : () -> { fiche = true; ficheScroll.reset(); selKey = key(org, k); transNs = System.nanoTime(); });
+        if (!plain || todo) button("open", todo ? "Ouvrir dans le jeu" : buy ? client.onBazaar(k.id()) ? "Ouvrir au Bazaar" : "Chercher à l'Auction House" : k.kind().equals("sack") ? "Voir tout le contenu" : farm ? "Voir le détail" : "Voir tout le détail", ix, by, iw - (pinnable ? pw + 14 : 0) - hw, 50, true,
+                todo ? () -> client.run(openCommand(k.id())) : buy ? () -> client.openMarket(k.id()) : () -> { fiche = true; ficheScroll.reset(); selKey = key(org, k); transNs = System.nanoTime(); });
         if (farm) hideButton(k, ix + iw - pw - 14 - hw + 12, by);
         if (pinnable) button("pin", pin, ix + iw - pw, by, pw, 50, false, () -> togglePin(org, k));
         py = y + 130;
@@ -1678,6 +1676,9 @@ public final class SkyFlipScreen extends Screen {
         if (!more.isEmpty()) c.text(c.fit(more, w - 44, 16, false), x + 22, y + 96, 16, false, SOFT);
     }
 
+    /** Un marchand ne prend pas de taxe. */
+    private static String got(Ui.Card k) { return val(k.tip(), "Vente").equals("PNJ") ? "Tu reçois" : "Tu reçois, taxe déduite"; }
+
     /** Vendre : {montant net, quoi faire, part vendable tout de suite}. Montant vide = pas de prix connu. */
     private static String[] sale(Ui.Card k) {
         String adv = val(k.tip(), "Conseil"), order = val(k.tip(), "Sell order"), direct = val(k.tip(), "Insta-sell"), net = val(k.tip(), "Net après taxes");
@@ -1691,6 +1692,7 @@ public final class SkyFlipScreen extends Screen {
         long more = digits(number(order)) - digits(number(direct));
         String todo;
         if (num.isEmpty()) todo = k.tip().stream().filter(l -> l.style().isEmpty()).map(Ui.Line::text).findFirst().orElse("");
+        else if (val(k.tip(), "Vente").equals("PNJ")) todo = k.detail().get(1).text();
         else if (adv.isEmpty()) todo = val(k.tip(), "Vente").equals("BIN") ? "Mets-le à l'Auction House en BIN. Temps de vente : " + time + "."
                 : "Crée un ordre de vente au Bazaar : personne n'achète tout de suite. Temps de vente : " + time + ".";
         else if (inst) todo = why;
@@ -1717,7 +1719,7 @@ public final class SkyFlipScreen extends Screen {
         String[] sale = sale(k);
         String num = sale[0], part = sale[2], time = about(val(k.tip(), "Vente estimée"));
         if (num.isEmpty()) { for (Ui.Line l : k.tip()) if (l.style().isEmpty()) { say(l.text(), x, w, tone(l.tone())); py -= 10; } return; }
-        big("Tu reçois, taxe déduite", num, false, x, w);
+        big(got(k), num, false, x, w);
         say(sale[1], x, w, 0xFFD5DAE2);
         if (!adv.isEmpty() && py + 128 <= pEnd) {
             int half = (w - 14) / 2;
@@ -2217,41 +2219,6 @@ public final class SkyFlipScreen extends Screen {
         Config k = client.config();
         toggle("Passer l'accueil", "Le menu s'ouvre tout de suite, sans le logo.", k.skipSplash, () -> k.skipSplash = !k.skipSplash, x, y, w, 0, 2);
         toggle("Mode léger", "Ni animations ni flou derrière le menu : pour les petits PC.", k.light, () -> { k.light = !k.light; softBlur(false, false); softBlur(true, k.light); }, x, y, w, 1, 2);
-    }
-
-    // ---- webhooks Discord
-
-    private static final String[][] HOOKS = {{"forge", "Forge", "Ouvre The Forge après avoir lancé un item : le mod y lit le temps restant."},
-            {"bz", "Bazaar", "Un ordre de vente ou d'achat est entièrement rempli."}, {"ah", "Auction House", "Un de tes items est vendu."}};
-    private static final String[] HOOK_HELP = {"1. Sur Discord, crée ton serveur, puis un salon.", "2. Modifier le salon, Intégrations, Webhooks, Nouveau webhook, Copier l'URL.",
-            "3. Reviens ici et clique Coller sur la bonne ligne. Fais un webhook par catégorie.",
-            "Tes adresses restent sur ton PC, liées à ton compte Minecraft : aucun autre joueur ne reçoit tes messages. Ne les donne à personne.",
-            "Le jeu doit rester ouvert : c'est lui qui envoie les messages."};
-    /** Raison du dernier refus : {categorie, texte}. */
-    private String[] hookNo = {"", ""};
-
-    private void drawHooks(int x, int y, int w) {
-        for (int i = 0; i < HOOKS.length; i++) {
-            String kind = HOOKS[i][0], url = client.discord().url(client.player(), kind), st = client.discord().state.getOrDefault(kind, "");
-            boolean on = !url.isEmpty(), no = hookNo[0].equals(kind);
-            int iy = y + i * 150;
-            c.box(x + 24, iy + 23, 12, 12, 6, Fill.flat(on ? GOOD : 0xFF5A6474, 0));
-            c.text(HOOKS[i][1], x + 48, iy + 29, 20, true, TEXT);
-            String info = no ? hookNo[1] : !on ? "Pas de webhook" : "Webhook enregistré" + (st.isEmpty() ? "" : ". " + st);
-            c.text(c.fit(info, w - 90 - c.tw(HOOKS[i][1], 20, true), 16, false), x + 62 + c.tw(HOOKS[i][1], 20, true), iy + 30, 16, false, no || on && !st.isEmpty() && !st.contains("réussi") ? WARN : on ? GOOD : SOFT);
-            c.text(c.fit(HOOKS[i][2], w - 48, 16, false), x + 24, iy + 60, 16, false, SOFT);
-            int bx = x + 24;
-            String paste = on ? "Remplacer" : "Coller l'adresse du webhook";
-            button("hook" + kind, paste, bx, iy + 82, bw(paste), 46, !on, () -> hookNo = new String[]{kind, client.pasteWebhook(kind)});
-            if (hookNo[0].equals(kind) && hookNo[1].isEmpty()) hookNo = new String[]{"", ""};
-            bx += bw(paste) + 12;
-            if (on) {
-                button("test" + kind, "Tester", bx, iy + 82, bw("Tester"), 46, true, () -> client.discord().send(client.player(), new com.skyflip.core.GameText.Done(kind, "Test", "Si tu lis ce message, tout marche.")));
-                bx += bw("Tester") + 12;
-                button("del" + kind, "Retirer", bx, iy + 82, bw("Retirer"), 46, false, () -> client.removeWebhook(kind));
-            }
-            if (i < HOOKS.length - 1) c.rect(x, iy + 143, w, 1, LINE);
-        }
     }
 
     private void sayPanel(int x, int w, String title, String... lines) {

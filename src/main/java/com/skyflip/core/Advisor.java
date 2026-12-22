@@ -77,6 +77,7 @@ public final class Advisor {
         PriceBook.Valuation out = pb.sell(id, cfg);
         if (out == null) return List.of("Aucun prix de vente en ce moment (ni Bazaar, ni BIN à l'AH).");
         PriceBook.Bz bzo = pb.bz(id);
+        if (bzo != null && bzo.highestBid() > 0 && bzo.lowestAsk() <= 0) return List.of("Personne n'en vend au Bazaar en ce moment : son prix n'est pas sûr.");
         if (bzo != null && bzo.highestBid() > 0 && bzo.lowestAsk() / bzo.highestBid() - 1 > cfg.maxCraftSpread)
             return List.of(String.format(java.util.Locale.ROOT, "Prix peu fiable : %.0f %% d'écart entre offre et ordre d'achat (max %.0f %%).",
                     (bzo.lowestAsk() / bzo.highestBid() - 1) * 100, cfg.maxCraftSpread * 100));
@@ -127,8 +128,7 @@ public final class Advisor {
             long have = inv.getOrDefault(id, 0L);
             long useOwned = Math.min(have, total);
             if (useOwned > 0) {
-                PriceBook.Valuation v = pb.sell(id, cfg);
-                opp += useOwned * (v == null ? 0 : v.netPerUnit());
+                opp += useOwned * pb.worth(id, cfg);
                 used.put(id, useOwned);
             }
             long miss = total - useOwned;
@@ -166,7 +166,7 @@ public final class Advisor {
         PriceBook.Valuation out = pb.sell(r.output(), cfg);
         if (out == null) return 0;
         PriceBook.Bz bzo = pb.bz(r.output());
-        if (bzo != null && bzo.highestBid() > 0 && bzo.lowestAsk() / bzo.highestBid() - 1 > cfg.maxCraftSpread) return 0; // prix peu fiable
+        if (bzo != null && bzo.highestBid() > 0 && (bzo.lowestAsk() <= 0 || bzo.lowestAsk() / bzo.highestBid() - 1 > cfg.maxCraftSpread)) return 0; // prix peu fiable
         if (!out.volumeKnown()) return cfg.allowUnknownAhVolume ? Long.MAX_VALUE / 4 : 0;
         if (!out.bazaar() && out.demandPerDay() < cfg.ahMinSalesPerDay) return 0;
         double share = out.bazaar() ? cfg.fillShare : cfg.ahFillShare;
@@ -330,8 +330,7 @@ public final class Advisor {
         long units = lo * r.outCount();
         double revenue = units * out.netPerUnit(), opp = 0;
         for (Map.Entry<String, Long> u : best.used.entrySet()) {
-            PriceBook.Valuation v = pb.sell(u.getKey(), cfg);
-            opp += u.getValue() * (v == null ? 0 : v.netPerUnit());
+            opp += u.getValue() * pb.worth(u.getKey(), cfg);
         }
         double days = Double.NaN;
         if (out.volumeKnown()) {

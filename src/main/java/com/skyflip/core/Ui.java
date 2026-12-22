@@ -109,7 +109,7 @@ public final class Ui {
     };
     /** Pages rangees dans l'onglet Reglages. */
     public static final String[][] SETTINGS = {
-            {"sacks", "Sacks"}, {"notifs", "Notifications"}, {"hist", "Historique"}, {"discord", "Discord"}, {"hud", "HUD"}, {"prefs", "Ouverture"}, {"cmds", "Commandes"}, {"credits", "Crédits"}
+            {"sacks", "Sacks"}, {"notifs", "Notifications"}, {"hist", "Historique"}, {"hud", "HUD"}, {"prefs", "Ouverture"}, {"cmds", "Commandes"}, {"credits", "Crédits"}
     };
 
     private static final String[] FAST = {"vite", "Vente la plus rapide"}, NAME = {"nom", "Nom, de A à Z"},

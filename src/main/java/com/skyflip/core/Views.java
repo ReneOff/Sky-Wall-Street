@@ -233,6 +233,18 @@ public final class Views {
     }
 
     /** null = pas d'insta-sell possible (AH, ou aucun ordre d'achat). */
+    /** Ce que rapporte tout le stock au Bazaar ou a l'AH, taxe deduite (0 = pas de prix). */
+    private static double marketTotal(SellPlan sp, PriceBook.Valuation v, long qty) { return sp != null ? sp.shown() : v == null ? 0 : v.netPerUnit() * qty; }
+
+    /** Un inventaire plein. Au-dela de 5 allers-retours, vendre a un marchand n'est plus un conseil serieux. */
+    private static final int BAG = 36 * 64;
+
+    /** Total chez un marchand (PNJ) s'il faut y aller plutot qu'au marche, sinon 0. */
+    private static double npcTotal(Ctx c, String id, long qty, double market) {
+        double npc = c.pb() == null ? 0 : c.pb().npc(id) * qty;
+        return npc > market && (market <= 0 || qty <= 5 * BAG) ? npc : 0;
+    }
+
     private static SellPlan sellPlan(Ctx c, String id, long qty, PriceBook.Valuation v) {
         Config cfg = c.cfg();
         PriceBook.Insta is = v == null ? null : c.pb().instaSell(id, qty, cfg);
@@ -276,7 +288,28 @@ public final class Views {
             if (at.size() > 1 || at.size() == 1 && !at.get(0).text().startsWith("Dans tes sacks")) tip.add(Line.kv("Rangé", at.size() == 1 ? at.get(0).text().split("\t")[0]
                     : String.join(", ", at.stream().map(l -> l.text().replace("Dans tes sacks", "Sacks").replaceFirst("\t(.*)", " ($1)")).toList()), Tone.NORMAL));
             SellPlan sp = sellPlan(c, id, qty, v);
-            if (sp != null) {
+            double market = marketTotal(sp, v, qty), npc = npcTotal(c, id, qty, market), npcAll = c.pb().npc(id) * qty;
+            if (npc > 0) {
+                tip.add(Line.kv("Vente", "PNJ", Tone.INFO));
+                tip.add(Line.kv("Net après taxes", Fmt.coinsExact(npc), Tone.NORMAL));
+                det.add(Line.h("Ce qu'il faut faire"));
+                det.add(Line.of("Vends-le à un marchand (PNJ) : il paie plus que " + (market <= 0 ? "le marché, où personne n'en achète." : !v.bazaar() ? "l'Auction House." : sp != null && sp.insta() ? "la vente directe au Bazaar." : "le Bazaar."), Tone.GOOD));
+                det.add(Line.h("Prix"));
+                det.add(Line.kv("Marchand, par unité", Fmt.unit(c.pb().npc(id)) + " coins", Tone.NORMAL));
+                det.add(Line.kv("Marchand, total", Fmt.coinsExact(npc), Tone.NORMAL));
+                if (market > 0) {
+                    det.add(Line.kv((v.bazaar() ? "Bazaar" : "Auction House") + ", taxe déduite", Fmt.coinsExact(market), Tone.NORMAL));
+                    det.add(Line.kv("De plus chez le marchand", "+" + Fmt.coinsExact(npc - market), Tone.GOOD));
+                }
+                det.add(Line.of("Hypixel limite ce que les marchands achètent par jour.", Tone.DIM));
+                if (use != null) {
+                    tip.add(Line.of("Mieux : " + (use.forge() ? "forger " : "crafter ") + nm(c, use.item()), Tone.GOOD, use.item()));
+                    det.add(Line.h("Mieux : un craft"));
+                    det.add(Line.of((use.forge() ? "Forger " : "Crafter ") + nm(c, use.item()) + " rapporte " + Fmt.coinsExact(use.profit()) + " de plus (onglet Crafts)", Tone.GOOD, use.item()));
+                }
+                tip.add(Line.of("Clique pour le détail", Tone.DIM));
+                (npc < cfg.minRowCoins ? other : sell).add(item(c, id, Fmt.coins(npc), shortQ(qty) + " PNJ", Tone.NORMAL, false, npc, tip).withDetail(det, List.of(), 0).withSale(qty, 0));
+            } else if (sp != null) {
                 PriceBook.Insta is = sp.is();
                 double instTot = is.net(), offer = sp.offer(), premium = sp.premium(), days = sp.days();
                 List<String> reasons = sp.reasons();
@@ -310,6 +343,11 @@ public final class Views {
                 det.add(Line.kv("Par unité", Fmt.unit(v.netPerUnit()) + " coins", Tone.NORMAL));
                 det.add(Line.kv("De plus qu'en direct", (offer >= instTot ? "+" : "") + Fmt.coinsExact(offer - instTot), offer >= instTot ? Tone.GOOD : Tone.BAD));
                 det.add(Line.kv("Temps pour tout vendre", Fmt.days(days), slow ? Tone.WARN : Tone.NORMAL));
+                if (npcAll > market) {
+                    det.add(Line.h("Chez un marchand (PNJ)"));
+                    det.add(Line.kv("Total", Fmt.coinsExact(npcAll), Tone.NORMAL));
+                    det.add(Line.of("Il paie " + Fmt.unit(c.pb().npc(id)) + " coins l'unité, plus que le Bazaar, mais il faut porter " + Fmt.exact(ceilDiv(qty, BAG)) + " inventaires pleins.", Tone.DIM));
+                }
                 if (use != null) {
                     String l1 = (use.forge() ? "Forger " : "Crafter ") + nm(c, use.item()) + " rapporte " + Fmt.coinsExact(use.profit()) + " de plus";
                     tip.add(Line.of("Mieux : " + (use.forge() ? "forger " : "crafter ") + nm(c, use.item()), Tone.GOOD, use.item()));
@@ -514,8 +552,7 @@ public final class Views {
     private static long ceilDiv(long a, long b) { return (a + b - 1) / Math.max(1, b); }
 
     private static double sellUnit(Ctx c, String id) {
-        PriceBook.Valuation v = c.pb() == null ? null : c.pb().sell(id, c.cfg());
-        return v == null ? 0 : v.netPerUnit();
+        return c.pb() == null ? 0 : c.pb().worth(id, c.cfg());
     }
 
     /** Resultat du calcul "A farmer" pour n crafts d'une recette. */
@@ -857,8 +894,8 @@ public final class Views {
                 if (key.startsWith("?")) { items.add(new Entry(key.substring(1), it.getValue(), 0, false, "")); continue; }
                 PriceBook.Valuation v = c.pb() == null ? null : c.pb().sell(key, c.cfg());
                 SellPlan sp = sellPlan(c, key, it.getValue(), v);
-                double val = sp != null ? sp.shown() : v == null ? 0 : v.netPerUnit() * it.getValue();
-                if (sp == null && v != null && !v.volumeKnown()) unsure += val; else total += val;   // comme Vendre : une vente jamais vue ne gonfle pas le total
+                double market = marketTotal(sp, v, it.getValue()), val = Math.max(market, npcTotal(c, key, it.getValue(), market));
+                if (val == market && sp == null && v != null && !v.volumeKnown()) unsure += val; else total += val;   // comme Vendre : une vente jamais vue ne gonfle pas le total
                 items.add(new Entry(nm(c, key), it.getValue(), val, st.approx.contains(Ids.norm(key)), key));
             }
             items.sort((x, y) -> Double.compare(y.value(), x.value()));
@@ -924,10 +961,10 @@ public final class Views {
     /** Commandes ; une ligne seule est le titre du groupe qui suit. */
     public static final String[][] COMMANDS = {
             {"Le menu"},
-            {"/sws", "Ouvre le mod, comme la touche choisie dans les contrôles de Minecraft"},
+            {"/sws", "Ouvre le mod, comme sa touche de raccourci"},
             {"Réglages en plus"},
-            {"/sws tax [pct]", "Voir ou fixer ta taxe Bazaar, par exemple /sws tax 1.125"},
-            {"/sws icons", "Images du pack Hypixel ou images Minecraft classiques"},
+            {"/sws tax [pct]", "Ta taxe Bazaar, par exemple /sws tax 1,125"},
+            {"/sws icons", "Images du pack Hypixel ou de Minecraft"},
             {"/sws config", "Voir ou changer un réglage avancé"},
             {"En cas de souci"},
             {"/sws dump", "Enregistre les 3 prochains sacks que tu ouvres"}
@@ -942,10 +979,9 @@ public final class Views {
             {"API publique Hypixel", "Prix du Bazaar et de l'Auction House, items officiels (api.hypixel.net)"},
             {"Tes parties", "Courbes de prix et ventes de l'AH : mesurées par le mod pendant que tu joues"},
             {"NotEnoughUpdates", "Recettes de craft et de forge, noms des items (NotEnoughUpdates-REPO, licence MIT)"},
-            {"Discord", "Seulement si tu colles tes webhooks : le mod y envoie tes ventes et tes forges finies"},
             {"Outils"},
             {"Fabric", "Fabric Loader et Fabric API (fabricmc.net)"},
-            {"Space Grotesk", "Police d'écriture, par The Space Grotesk Project Authors (licence SIL OFL 1.1)"},
+            {"Space Grotesk", "Police d'écriture, par The Space Grotesk Project Authors (licence SIL Open Font)"},
             {"Mentions"},
             {"Hypixel", "Sky Wall Street n'est ni affilié à Hypixel, ni approuvé par Hypixel."},
             {"Minecraft", "Produit non officiel, ni approuvé par Mojang ou Microsoft, ni associé à eux."}

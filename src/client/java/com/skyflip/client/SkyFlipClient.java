@@ -20,7 +20,6 @@ import com.skyflip.core.Track;
 import com.skyflip.core.Ui;
 import com.skyflip.core.Views;
 import com.skyflip.core.Visits;
-import com.skyflip.data.Discord;
 import com.skyflip.data.HypixelApi;
 import com.skyflip.data.OfficialItems;
 import com.skyflip.data.RecipeRepo;
@@ -107,7 +106,6 @@ public final class SkyFlipClient implements ClientModInitializer {
     private int tick = 0;
     /** Touche pour ouvrir le mod : reglable dans les controles de Minecraft. [API MC] */
     private KeyMapping openKey;
-    private Discord discord;
     private Visits visits;
     /** Le stock par rapport a la derniere visite, ou null. */
     volatile Visits.Change visit;
@@ -125,7 +123,6 @@ public final class SkyFlipClient implements ClientModInitializer {
         ahVol = store.ahVolume();
         sack = store.load("sack.json", SackState.class, new SackState());
         hist = store.load("price_history.json", PriceHistory.class, new PriceHistory());
-        discord = store.load("webhooks.json", Discord.class, new Discord());
         visits = store.load("visits.json", Visits.class, new Visits());
         log.addAll(List.of(store.load("notifs.json", Note[].class, new Note[0])));
         openKey = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(new KeyMapping("key.skyflip.open", org.lwjgl.glfw.GLFW.GLFW_KEY_Y,
@@ -147,11 +144,8 @@ public final class SkyFlipClient implements ClientModInitializer {
         });
         // [API MC] messages de chat [Sacks]
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
-            if (overlay) return;
-            onChat(message);
-            onSale(message);
+            if (!overlay) onChat(message);
         });
-        ClientReceiveMessageEvents.GAME_CANCELED.register((message, overlay) -> { if (!overlay) onSale(message); });   // cache par un autre mod : la vente a quand meme eu lieu
         // [API MC] scan du GUI des sacks + ouverture differee de l'interface
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             while (openKey.consumeClick()) openIn = 1;   // [API MC] ne compte pas pendant qu'un menu ou le chat est ouvert
@@ -160,7 +154,6 @@ public final class SkyFlipClient implements ClientModInitializer {
             if (tick % 20 == 0) try { fighting = inFight(mc); } catch (Throwable t) { fighting = false; }
             if (currentScreen(mc) instanceof AbstractContainerScreen<?> acs) {
                 try { harvestScreen(acs); } catch (Throwable t) { LOG.debug("harvest : {}", t.toString()); }
-                try { if (acs.getTitle().getString().trim().equals("The Forge")) scanForge(acs); } catch (Throwable t) { LOG.debug("forge : {}", t.toString()); }
                 if (acs.getTitle().getString().contains("Sack")) scanGui(acs);
             }
             try { scanStorage(mc); } catch (Throwable t) { LOG.debug("rangements : {}", t.toString()); }
@@ -173,7 +166,6 @@ public final class SkyFlipClient implements ClientModInitializer {
         online(this::pollEnded, 45);                            // liste des 60 dernieres secondes : 45 s pour n'en rater aucune (sans nouveaute : quelques octets)
         online(this::checkMayor, 600);
         safeLater(this::checkAlerts, 40, 60);
-        safeLater(() -> { for (GameText.Done d : discord.finished(player(), System.currentTimeMillis())) { tell(d); saveDiscord(); } }, 5, 5);
         safeLater(this::rebuildIfDirty, 6, 2);
         safeLater(this::saveAll, 300, 300);
         safeLater(this::saveSackIfDirty, 10, 10);              // sacks : ecrits ~10 s apres un changement (survit a un arret force du jeu)
@@ -223,7 +215,6 @@ public final class SkyFlipClient implements ClientModInitializer {
         for (String[][] l : new String[][][]{Ui.TABS, Ui.SETTINGS}) for (String[] t : l) if (t[0].equals(id)) title = t[1];
         return new Ui.Page(id, title, switch (id) {
                     case "notifs", "hud" -> "";
-                    case "discord" -> "Ce qui se finit dans le jeu t'est envoyé sur ton Discord.";
                     case "prefs" -> "Comment le menu s'ouvre, et ce qu'il demande à ton PC.";
                     default -> status;
                 }, new String[]{"", "", "", ""}, new int[]{40, 20, 20, 20}, List.of(),
@@ -328,18 +319,27 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     Track track(String page, String id) { synchronized (lock) { return cfg.tracks.get(pinKey(page, id)); } }
 
+    private long lastCommand;
+
     /** Clic du joueur : ouvre le menu du jeu qui correspond (recette, Bazaar ou recherche AH). */
     void run(String command) {
         Minecraft mc = Minecraft.getInstance();
         mc.gui.setScreen(null);
-        if (mc.getConnection() != null) mc.getConnection().sendCommand(command); // [API MC]
+        long now = System.currentTimeMillis();
+        if (mc.getConnection() == null || now - lastCommand < 1000) return;   // un clic = une commande, jamais une rafale
+        lastCommand = now;
+        mc.getConnection().sendCommand(command); // [API MC]
     }
 
     void openRecipe(String id) { run("viewrecipe " + Ids.norm(id).replaceFirst("-(\\d+)$", ":$1")); }
 
     boolean onBazaar(String id) { PriceBook p = prices; return p != null && p.hasBz(id); }
 
-    void openMarket(String id) { run((onBazaar(id) ? "bz " : "ahs ") + Ids.stripColor(itemName(id)).replaceAll("[^\\x20-\\x7E]", "").trim()); }
+    void openMarket(String id) {
+        String n = Ids.stripColor(itemName(id)).replaceAll("[^\\x20-\\x7E]", "").trim();
+        if (n.startsWith("Livre ")) n = n.substring(6).replaceFirst(" [IVX]+$", "");   // le jeu ne connait que le nom de l'enchantement
+        run((onBazaar(id) ? "bz " : "ahs ") + n);
+    }
     boolean isHidden(String page, String id) { return cfg.blacklist != null && cfg.blacklist.contains(page + "|" + Ids.norm(id)); }
 
     /** Blackliste / remet un item dans une page. */
@@ -544,7 +544,7 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     Icons.Spec iconSpec(String id) {
         Icons.Spec s = repo.icons.get(Ids.norm(id));
-        return s != null ? s : Icons.UNKNOWN;
+        return s != null ? s : Ids.norm(id).startsWith("ENCHANTMENT_") ? Icons.of("minecraft:enchanted_book", 0, "") : Icons.UNKNOWN;
     }
 
     /** Couleur de rarite (ARGB) d'apres le nom affiche NEU, ou 0 pour un item commun / inconnu. */
@@ -583,6 +583,7 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     private PriceBook newBook() {
         PriceBook p = new PriceBook();
+        p.setNpc(official.npc);
         Map<String, Double> known = new java.util.concurrent.ConcurrentHashMap<>();   // demande des milliers de fois par calcul ; refait a chaque Bazaar
         p.setAhSalesSource(id -> known.computeIfAbsent(id, k -> {
             synchronized (ahVol) { return ahVol.salesPerDay(k, System.currentTimeMillis()); }
@@ -594,6 +595,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     private void rebuildAdvisor() {
         PriceBook p = prices;
         if (p == null || repo.recipes.isEmpty()) return;
+        p.setNpc(official.npc);
         List<com.skyflip.core.Recipe> list = new ArrayList<>(repo.recipes);
         String info = list.size() + " recettes";
         if (!official.ids.isEmpty()) {
@@ -714,14 +716,6 @@ public final class SkyFlipClient implements ClientModInitializer {
         }
     }
 
-    private void saveDiscord() {
-        synchronized (saving) {
-            String s;
-            synchronized (discord) { s = store.json(discord); }
-            store.write("webhooks.json", s);
-        }
-    }
-
     // ---------------------------------------------------------------- derniere visite
 
     private boolean menuOpen;
@@ -777,56 +771,6 @@ public final class SkyFlipClient implements ClientModInitializer {
         }
         dirty.set(true);
         configChanged();
-    }
-
-    // ---------------------------------------------------------------- ventes, forges et Discord
-
-    String player() { return Minecraft.getInstance().getUser().getProfileId().toString(); } // [API MC]
-
-    Discord discord() { return discord; }
-
-    /** Colle l'adresse du presse-papiers ; "" si elle est acceptee, sinon la raison. */
-    String pasteWebhook(String kind) {
-        String no = discord.set(player(), kind, Minecraft.getInstance().keyboardHandler.getClipboard()); // [API MC]
-        if (no.isEmpty()) ex.execute(this::saveDiscord);
-        return no;
-    }
-
-    void removeWebhook(String kind) { discord.remove(player(), kind); ex.execute(this::saveDiscord); }
-
-    private void onSale(Component message) {
-        GameText.Done d = GameText.sale(message.getString());
-        if (d != null && inUse()) tell(d);
-    }
-
-    /** Une attente est finie : Discord, et une ligne dans l'historique. */
-    private void tell(GameText.Done d) {
-        discord.send(player(), d);
-        remember(d.title(), d.body());
-    }
-
-    /** Menu The Forge : note quand chaque emplacement finira. */
-    private void scanForge(AbstractContainerScreen<?> acs) {
-        Map<Integer, Discord.Job> run = new HashMap<>();
-        Set<Integer> ready = new HashSet<>();
-        long now = System.currentTimeMillis();
-        boolean loaded = false;
-        for (Slot s : acs.getMenu().slots) { // [API MC]
-            ItemStack st = s.getItem();
-            if (s.container instanceof net.minecraft.world.entity.player.Inventory || st.isEmpty()) continue;
-            loaded = true;
-            ItemLore lore = st.get(DataComponents.LORE);
-            if (lore != null) for (Component l : lore.lines()) {
-                long ms = GameText.forgeMs(l.getString());
-                if (l.getString().contains("Completed")) ready.add(s.index);
-                if (ms < 0) continue;
-                Discord.Job j = new Discord.Job();
-                j.item = Ids.stripColor(st.getHoverName().getString()).trim();
-                j.end = now + ms;
-                run.put(s.index, j);
-            }
-        }
-        if (loaded && discord.forge(player(), run, ready, now)) ex.execute(this::saveDiscord);
     }
 
     /** Donjon, Kuudra ou boss en cours, d'apres le tableau de score. */

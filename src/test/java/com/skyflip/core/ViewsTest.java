@@ -43,6 +43,30 @@ class ViewsTest {
         assertEquals(vrai, card(m.get("sacks"), "Gemstones Sack").value(), 0.01);
     }
 
+    @Test void marchandPlusCherQueLeMarche() {
+        pb.setNpc(Map.of("GOLD", 480.0, "HAY", 22.0, "GEM", 6.0));
+        pb.putBz("GOLD", new PriceBook.Bz(400, 390, 1e6, 1e6));
+        pb.putBz("GEM", new PriceBook.Bz(4.8, 2.1, 1e8, 1e8));
+        pb.putBz("OUT", new PriceBook.Bz(4000, 3990, 1e6, 1e6));
+        sack.putAll(Map.of("GOLD", 1000L, "HAY", 3000L, "GEM", 7_000_000L));
+        SackState.GuiInfo g = new SackState.GuiInfo();
+        g.contents.putAll(sack);
+        state.guis.put("Sack", g);
+        Map<String, Ui.Page> m = pages(new Recipe("OUT", 1, Map.of("GOLD", 9)));
+        assertEquals(480_000, card(m.get("sell"), "GOLD").value(), 0.01);
+        assertEquals(66_000, card(m.get("sell"), "HAY").value(), 0.01);
+        Ui.Card gem = card(m.get("sell"), "GEM");   // 3 039 inventaires a porter : le Bazaar reste le conseil
+        assertFalse(line(gem.tip(), "Conseil").isEmpty());
+        assertEquals(480_000 + 66_000 + gem.value(), card(m.get("sacks"), "Sack").value(), 0.01);
+        assertTrue(m.get("craft").sections().stream().allMatch(s -> s.cards().isEmpty()), "9 x 480 au marchand > 4 000 : craft a perte");
+    }
+
+    @Test void sansOffreDeVenteLePrixEstCeluiDesAcheteurs() {
+        pb.putBz("RARE", new PriceBook.Bz(0, 1000, 50, 0));
+        sack.put("RARE", 2L);
+        assertEquals(2000 * (1 - cfg.bzTax), card(pages().get("sell"), "RARE").value(), 0.01);
+    }
+
     @Test void sellOrderRapideGardeSaValeur() {
         pb.putBz("OK", new PriceBook.Bz(110, 100, 1e6, 1e6));
         sack.put("OK", 1000L);

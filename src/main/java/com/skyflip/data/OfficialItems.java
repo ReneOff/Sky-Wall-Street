@@ -23,6 +23,8 @@ public final class OfficialItems {
     /** Remplaces d'un coup (jamais modifies sur place) : lisibles depuis n'importe quel thread. */
     public volatile Set<String> ids = Set.of();
     public volatile Map<String, String> idToName = Map.of();
+    /** Prix de vente a un marchand (PNJ), sans taxe. */
+    public volatile Map<String, Double> npc = Map.of();
     public volatile String version = "";
 
     /** @return true si une liste exploitable (>= 1000 items) est chargee. */
@@ -50,17 +52,20 @@ public final class OfficialItems {
             JsonArray arr = root.getAsJsonArray("items");
             Set<String> newIds = new HashSet<>();
             Map<String, String> newNames = new HashMap<>();
+            Map<String, Double> newNpc = new HashMap<>();
             for (JsonElement el : arr) {
                 JsonObject o = el.getAsJsonObject();
                 if (!o.has("id")) continue;
                 String id = Ids.norm(o.get("id").getAsString());
                 newIds.add(id);
                 if (o.has("name") && !o.get("name").isJsonNull())
-                    newNames.put(id, Ids.stripColor(o.get("name").getAsString()).trim());
+                    newNames.put(id, Ids.stripColor(o.get("name").getAsString().replaceAll("%%\\w+%%", "")).trim());
+                if (o.has("npc_sell_price") && o.get("npc_sell_price").getAsDouble() > 0) newNpc.put(id, o.get("npc_sell_price").getAsDouble());
             }
             if (newIds.size() < 1000) return false;
             ids = Set.copyOf(newIds);
             idToName = Map.copyOf(newNames);
+            npc = Map.copyOf(newNpc);
             version = root.has("version") && !root.get("version").isJsonNull() ? root.get("version").getAsString() : "";
             return true;
         } catch (Exception e) {
