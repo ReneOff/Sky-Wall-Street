@@ -1,4 +1,4 @@
-# Sky Wall Street (SWS) 2.0.1 (Fabric 26.2, Java 25)
+# Sky Wall Street (SWS) 2.1.0 (Fabric 26.2, Java 25)
 
 Mod client Hypixel SkyBlock : lit tes sacks, dit quoi vendre / crafter / forger / farmer (jamais a perte), previent quand un prix monte,
 et signale les prix suspects (manipulation possible).
@@ -7,7 +7,7 @@ et signale les prix suspects (manipulation possible).
     set JAVA_HOME=C:\java\jdk-25.0.5.1+2
     set PATH=%JAVA_HOME%\bin;%PATH%
     gradlew build
-Le jar est dans `build\libs\skyflip-2.0.1.jar` (PAS le `-sources`). Mets-le dans `.minecraft\mods` (ou le dossier mods de ton modpack).
+Le jar est dans `build\libs\skyflip-2.1.0.jar` (PAS le `-sources`). Mets-le dans `.minecraft\mods` (ou le dossier mods de ton modpack).
 
 ## Interface (`/sws`)
 `/sws` ouvre l'ecran d'accueil : clique sur le logo pour entrer (Echap pour fermer). Les onglets sont en haut.
@@ -44,6 +44,34 @@ et relit a chaque ouverture. L'inventaire est suivi en direct. L'equipement amel
 Recettes (craft + forge) : NotEnoughUpdates-REPO, verifie via son dernier commit et recoupe avec la liste officielle Hypixel
 `/v2/resources/skyblock/items`. Decrafts et recettes circulaires filtres.
 Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour observees). Prix "normal" = moyenne glissante 24 h gardee sur disque.
+
+## Nouveautes 2.1.0
+**Nouvelle interface**
+- Tout le menu est refait : noir, ardoise et ivoire, onglets en haut, jeu visible autour de la fenêtre.
+- Texte lisse et images d'items nettes, à la même taille quel que soit le GUI Scale de Minecraft.
+- Bouton Trier dans les onglets, à la place des champs minimum et maximum. Le choix est retenu.
+- Clavier : tape pour chercher, Échap revient d'un cran, flèches pour passer d'un item à l'autre.
+- Notifications et suivi à l'écran plus compacts.
+
+**Crafts**
+- Grille sur toute la page. Un clic déplie les étapes : ce que tu mets, ce que tu obtiens, dans l'ordre.
+- Filtres « À la main » et « Forge », nombre d'étapes et durée de forge sur chaque craft.
+- Les crafts en chaîne partent seulement de ce que tu possèdes vraiment, et toutes les étapes sont affichées.
+
+**Suivre un craft**
+- « Suivre à l'écran » affiche l'étape en cours pendant que tu joues. Elle avance toute seule.
+
+**Vendre**
+- Items rangés par sack, avec la valeur de chaque sack, et blacklist pour cacher ceux que tu gardes.
+- Le détail dit quoi faire, combien tu reçois taxe déduite, et montre la courbe de prix.
+- Un ordre de vente trop lent ou au prix non confirmé n'est plus compté dans la valeur.
+
+**À farmer et Prix**
+- À farmer : choix du nombre de crafts, ce qui manque en premier.
+- Prix : les hausses suspectes ont leur propre section.
+
+**Sacks et rangements**
+- Inventaire, ender chest et backpacks sont comptés aussi : ouvre chaque page une fois depuis /storage.
 
 ## Nouveautes 2.0.1
 Sacks :
