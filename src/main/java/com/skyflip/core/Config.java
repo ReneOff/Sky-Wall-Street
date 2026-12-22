@@ -71,6 +71,16 @@ public final class Config {
     /** Recherche en cours (barre de recherche ; jamais sauvegardee). */
     public transient String search = "";
 
+    /** Endroit exact ou le menu a ete ferme : il rouvre la, meme apres un redemarrage du jeu. */
+    public Place place = new Place();
+    public static final class Place {
+        public String page = "sell", item = "", priceId = "", sack = "", back = "sell";
+        public boolean fiche;
+        public int kind, pricePage, range = 1;
+        public double list, detail, steps, sacks;
+        public java.util.Map<String, Boolean> collapsed = new java.util.HashMap<>();
+    }
+
     // ---- forge
     /** Nombre de slots de forge utilises en parallele (pour limiter les quantites conseillees). */
     public int forgeSlots = 7;

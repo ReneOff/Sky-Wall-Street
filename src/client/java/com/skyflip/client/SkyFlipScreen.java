@@ -95,6 +95,7 @@ public final class SkyFlipScreen extends Screen {
             return (int) Math.round(pos);
         }
         void reset() { pos = target = 0; }
+        void at(double y) { pos = target = y; }
     }
     private final Scroll listScroll = new Scroll(), ficheScroll = new Scroll(), sackScroll = new Scroll();
     private int viewH = 600;
@@ -103,6 +104,16 @@ public final class SkyFlipScreen extends Screen {
         super(Component.literal("Sky Wall Street"));
         this.client = client;
         this.pageId = pageId;
+        Config.Place p = client.config().place;
+        if (p.page.equals(pageId)) {
+            todo = p;
+            selKey = p.item;
+            sellSack = p.sack;
+            craftKind = p.kind;
+            curveRange = p.range;
+            backPage = p.back;
+            collapsedMap.putAll(p.collapsed);
+        }
         load();
         this.ver = client.version();
         this.filterSig = filterSig();
@@ -135,7 +146,59 @@ public final class SkyFlipScreen extends Screen {
     }
 
     @Override
-    public void removed() { softBlur(false); SharpItems.clear(); }
+    public void removed() { softBlur(false); SharpItems.clear(); savePlace(); }
+
+    // ---- reprise : le mod rouvre a l'endroit exact ou il a ete ferme
+
+    /** Endroit pas encore retrouve (au lancement, les donnees arrivent en quelques secondes) ; un geste du joueur l'annule. */
+    private Config.Place todo;
+
+    private void savePlace() {
+        Config k = client.config();
+        if (todo == null) {
+            Config.Place p = new Config.Place();
+            p.page = pageId;
+            p.item = cur == null || pageId.equals("alerts") ? selKey : key(curOrg, cur);
+            p.priceId = priceId;
+            p.sack = sellSack;
+            p.back = backPage;
+            p.fiche = fiche;
+            p.kind = craftKind;
+            p.pricePage = k.search.isEmpty() ? pricePage : 0;
+            p.range = curveRange;
+            p.list = k.search.isEmpty() ? listScroll.target : -1;
+            p.detail = ficheScroll.target;
+            p.steps = benchScroll.target;
+            p.sacks = sackScroll.target;
+            p.collapsed.putAll(collapsedMap);
+            k.place = p;
+        }
+        k.search = "";
+        changed();
+    }
+
+    /** Remet la liste en place des qu'elle a du contenu, puis l'item et son detail des qu'il est la. */
+    private void restore() {
+        Config.Place p = todo;
+        if (pg.sections().stream().allMatch(s -> s.size() == 0)) return;
+        pricePage = p.pricePage;
+        sackScroll.at(p.sacks);
+        if (p.list >= 0) listScroll.at(p.list); else reveal = true;   // liste filtree a la fermeture : on va jusqu'a l'item
+        if (pageId.equals("alerts") && p.fiche) {
+            priceId = p.priceId;
+            findCurrent();
+            if (cur == null) return;
+            client.loadHistory(priceId);
+        } else if (!p.item.isEmpty()) {
+            if (cur == null || !p.item.startsWith(curOrg + "|" + cur.kind() + "|" + cur.id() + "|")) return;
+            select(curOrg, cur);
+        }
+        fiche = p.fiche;
+        ficheScroll.at(p.detail);
+        benchScroll.at(p.steps);
+        if (pageId.equals("craft") && cur != null) { benchOpen = true; craftQ = 1; }   // volet deja ouvert, sans animation
+        todo = null;
+    }
 
     @Override
     protected void init() {
@@ -151,18 +214,17 @@ public final class SkyFlipScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double x, double y, double dx, double dy) {
+        todo = null;
         if (pageId.equals("alerts") && !fiche) pricePage -= (int) Math.signum(dy);
         (fiche ? ficheScroll : pageId.equals("craft") && cur != null && mx > M + craftW || pageId.equals("pins") && mx > c.w - M - panelW() ? benchScroll : pageId.equals("sell") && mx < M + SACKS_W ? sackScroll : listScroll).target -= dy * 90;
         return true;
     }
 
-    /** Echap revient d'un cran (menu, saisie, fiche, volet) avant de fermer le mod. */
+    /** Echap ferme le menu Trier ou la saisie, sinon le mod : il rouvrira au meme endroit. */
     @Override
     public void onClose() {
         if (sortOpen) sortOpen = false;
         else if (searchFocus) searchFocus = false;
-        else if (fiche) { fiche = false; transNs = System.nanoTime(); }
-        else if (pageId.equals("craft") && cur != null) selKey = "";
         else super.onClose();
     }
 
@@ -281,6 +343,8 @@ public final class SkyFlipScreen extends Screen {
         if (id.equals(pageId)) return;
         if (id.equals("hud")) backPage = pageId;
         pageId = id;
+        todo = null;
+        client.config().search = "";
         ver = -1;
         refresh();
         listScroll.reset();
@@ -475,6 +539,7 @@ public final class SkyFlipScreen extends Screen {
         long now = System.nanoTime();
         frameDt = frameNs == 0 ? 0 : Math.min(100, (now - frameNs) / 1e6);
         frameNs = now;
+        if (todo != null) sellSack = todo.sack;               // Vendre l'oublie tant que les sacks ne sont pas lus
         refresh();
         hits.clear();
         tooltip = null;
@@ -489,6 +554,7 @@ public final class SkyFlipScreen extends Screen {
             c.fond();
             drawNav();
             findCurrent();
+            if (todo != null) restore();
             if (fiche && cur == null) fiche = false;
             // changement d'onglet ou de vue : glisse de 14 points vers le haut
             double q = transNs == 0 ? 1 : Math.min(1, (now - transNs) / 1e6 / 200.0), e = 1 - (1 - q) * (1 - q) * (1 - q);
@@ -510,6 +576,7 @@ public final class SkyFlipScreen extends Screen {
         else if (a != 0) (fiche ? ficheScroll : listScroll).target += a * (viewH - 80);
         boolean click = clickPending;
         clickPending = false;
+        if (click || a != 0) todo = null;
         if (click) onClick();
         c.end();
         fadeIn(g);
@@ -677,7 +744,7 @@ public final class SkyFlipScreen extends Screen {
         int gr = ix + iw - 68;                                // a gauche de la croix
         button("close", ix + iw - 48, y + 26, 48, 48, false, () -> selKey = "");
         c.icon(Icon.X, ix + iw - 35, y + 39, 22, TEXT);
-        if (over(ix + iw - 48, y + 26, 48, 48)) tip("Fermer", List.of(Ui.Line.of("Ou Échap, ou un nouveau clic sur l'item. Flèches : craft suivant.", Ui.Tone.DIM)));
+        if (over(ix + iw - 48, y + 26, 48, 48)) tip("Fermer", List.of(Ui.Line.of("Ou un nouveau clic sur l'item. Flèches : craft suivant.", Ui.Tone.DIM)));
         c.textGrad(gain, gr - c.tw(gain, 40, true), y + 50, 40, true, IVORY, 0xFF93CBAA);
         c.textR(than, gr, y + 86, 16, false, SOFT);
         head(k, sub("craft", k), ix, y + 20, iw - 68 - Math.max(c.tw(gain, 40, true), c.tw(than, 16, false)) - 24);
@@ -999,6 +1066,7 @@ public final class SkyFlipScreen extends Screen {
             String first = keys.typed().strip();
             if (first.isEmpty()) return;
             Config cfg = client.config();
+            todo = null;
             String q = cfg.search + first;
             cfg.search = q.substring(0, Math.min(30, q.length()));
             searchFocus = true;
@@ -1626,7 +1694,7 @@ public final class SkyFlipScreen extends Screen {
                 "3. Crafts : ce que tu peux fabriquer tout de suite, étape par étape, jamais à perte.",
                 "4. À farmer : ce qu'il te manque pour un craft rentable.",
                 "5. Suivre à l'écran : l'étape en cours d'un craft reste affichée pendant que tu joues.",
-                "Raccourcis : tape une lettre pour chercher, Échap pour revenir en arrière, flèches pour passer à l'item suivant."};
+                "Raccourcis : tape une lettre pour chercher, Échap pour fermer (le mod rouvre au même endroit), flèches pour passer à l'item suivant."};
         for (String l : s) say(l, x + 36, w - 72, 0xFFD5DAE2);
     }
 

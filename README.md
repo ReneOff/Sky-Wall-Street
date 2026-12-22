@@ -14,7 +14,7 @@ Le jar est dans `build\libs\skyflip-2.1.0.jar` (PAS le `-sources`). Mets-le dans
 - Vendre : tes items ranges par sack ("Hors des sacks" = inventaire, ender chest, backpacks), le total, et en bas quoi faire de l'item choisi.
   Le detail dit quoi faire, combien tu recois et montre la courbe de prix ; l'endroit ou l'item est range est ecrit sous son nom.
 - Crafts : ce que tu peux fabriquer tout de suite. Grille pleine page (tous, a la main, forge). Un clic deplie
-  les etapes a droite : ce que tu mets, une fleche, ce que tu obtiens. Croix, Echap ou nouveau clic : le volet se referme. Clic sur un resultat : sa recette dans le jeu.
+  les etapes a droite : ce que tu mets, une fleche, ce que tu obtiens. Croix ou nouveau clic : le volet se referme. Clic sur un resultat : sa recette dans le jeu.
 - A farmer : nombre de crafts, tableau Il faut / Tu as / Reste (ce qui manque en premier), puis ce qu'il faudra fabriquer.
 - Prix : hausses, baisses et courbes. Epingles : tes items suivis et leur etape en cours.
 - Sacks : contenu lu, rangements hors sacks, et ce qu'il reste a ouvrir.
@@ -22,7 +22,9 @@ Le jar est dans `build\libs\skyflip-2.1.0.jar` (PAS le `-sources`). Mets-le dans
 Bouton "Trier", "Cacher les suspects", recherche et "Blacklister" dans les onglets qui en ont besoin. Triangle orange = prix suspect.
 Texte et images d'items ont la meme taille et la meme nettete quel que soit le "GUI Scale" de Minecraft.
 
-Clavier : tape une lettre pour chercher, Echap revient d'un cran, fleches = item suivant ou precedent dans un volet ou un detail.
+Clavier : tape une lettre pour chercher, fleches = item suivant ou precedent dans un volet ou un detail.
+Echap ferme le mod. Il rouvre exactement ou tu l'as laisse (onglet, item, detail, defilement), meme apres un redemarrage du jeu.
+La recherche, elle, se vide quand tu changes d'onglet ou fermes le mod.
 
 ### Suivre un craft
 "Suivre a l'ecran" (Crafts ou A farmer) affiche l'etape en cours pendant que tu joues. Elle avance toute seule des que tu possedes
