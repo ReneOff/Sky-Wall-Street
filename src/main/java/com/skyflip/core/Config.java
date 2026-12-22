@@ -63,8 +63,10 @@ public final class Config {
     public boolean hideRisky = false;
     /** Menu : items en liste (true) ou en grille de tuiles (false). */
     public boolean listView = false;
-    /** Vendre : grille dense au lieu de la liste avec panneau. */
-    public boolean sellGrid = false;
+    /** Vendre : ordre choisi, une cle de Ui.SORTS. */
+    public String sellSort = "cher";
+    /** Items blacklistes par le joueur : "page|ID" (page = sell). */
+    public java.util.Set<String> blacklist = new java.util.LinkedHashSet<>();
 
     // ---- filtres de tranche de prix par categorie (en coins ; max <= 0 = pas de maximum)
     public double minSell = 0, maxSell = 0;

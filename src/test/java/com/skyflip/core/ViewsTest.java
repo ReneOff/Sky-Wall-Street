@@ -52,6 +52,35 @@ class ViewsTest {
         assertEquals(109_900 * (1 - cfg.bzTax), k.value(), 0.01);
     }
 
+    @Test void trisDeVendre() {
+        pb.putBz("CHER", new PriceBook.Bz(1100, 1090, 1e6, 1e6));
+        pb.putBz("GROS", new PriceBook.Bz(11, 10.9, 1e6, 1e6));
+        pb.putBz("LENT", new PriceBook.Bz(550, 480, 1000, 1e6));
+        sack.put("CHER", 100L); sack.put("GROS", 5000L); sack.put("LENT", 150L); cfg.maxDaysToSell = 100;
+        List<Ui.Card> k = pages().get("sell").sections().get(0).cards();
+        assertEquals(List.of("CHER", "LENT", "GROS"), ids(Ui.sort(k, "cher")));
+        assertEquals(List.of("GROS", "LENT", "CHER"), ids(Ui.sort(k, "moins")));
+        assertEquals(List.of("GROS", "LENT", "CHER"), ids(Ui.sort(k, "stock")));
+        assertEquals(List.of("CHER", "GROS", "LENT"), ids(Ui.sort(k, "vite")));
+        assertEquals(List.of("CHER", "GROS", "LENT"), ids(Ui.sort(k, "nom")));
+        assertEquals(ids(Ui.sort(k, "cher")), ids(Ui.sort(k, null)));
+    }
+
+    @Test void blacklistDeVendre() {
+        pb.putBz("A", new PriceBook.Bz(1100, 1090, 1e6, 1e6));
+        pb.putBz("B", new PriceBook.Bz(1100, 1090, 1e6, 1e6));
+        sack.put("A", 100L); sack.put("B", 100L);
+        cfg.blacklist.add("sell|A");
+        Ui.Page p = Ui.filter(pages().get("sell"), cfg);
+        assertEquals(List.of("B"), ids(p.sections().get(0).cards()));
+        Ui.Section bl = p.sections().get(p.sections().size() - 1);
+        assertEquals("Black list", bl.title());
+        assertEquals(List.of("A"), ids(bl.cards()));
+        assertEquals(0, p.hidden());
+    }
+
+    private static List<String> ids(List<Ui.Card> k) { return k.stream().map(Ui.Card::id).toList(); }
+
     @Test void stockReelDansAFarmer() {
         pb.putBz("A", new PriceBook.Bz(11, 10, 1e6, 1e6));
         pb.putBz("B", new PriceBook.Bz(11, 10, 1e6, 1e6));

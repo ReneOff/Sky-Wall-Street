@@ -304,6 +304,18 @@ public final class SkyFlipClient implements ClientModInitializer {
         configChanged();
     }
 
+    boolean isHidden(String page, String id) { return cfg.blacklist != null && cfg.blacklist.contains(page + "|" + Ids.norm(id)); }
+
+    /** Blackliste / remet un item dans une page. */
+    void toggleHidden(String page, String id) {
+        String k = page + "|" + Ids.norm(id);
+        synchronized (lock) {
+            if (cfg.blacklist == null) cfg.blacklist = new java.util.LinkedHashSet<>();
+            if (!cfg.blacklist.remove(k)) cfg.blacklist.add(k);
+        }
+        configChanged();
+    }
+
     boolean hasGoal(String id) { return cfg.goals.containsKey(Ids.norm(id)); }
 
     /** Etat des objectifs pour le HUD : titre, lignes (nom, possede, necessaire), termine ou non. */

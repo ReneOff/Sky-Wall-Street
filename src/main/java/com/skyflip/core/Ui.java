@@ -49,15 +49,19 @@ public final class Ui {
      * value = valeur en coins utilisee pour le tri et le filtre de tranche de prix.
      * tip = l'essentiel (survol) ; detail = tout (vue ouverte au clic, vide = on reprend tip) ;
      * schema = ingredients -> resultat dessines en haut de la vue detail ; max = nombre de crafts maximum (0 = n/a).
+     * stock et days (temps de vente estime) servent au tri de Vendre ; parts d'un sack = les items qu'il contient.
      */
     public record Card(String kind, String id, String title, String badge, String sub, Tone tone, boolean warn,
-                       double value, List<Line> tip, List<Part> parts, List<Line> detail, List<Part> schema, long max) {
+                       double value, List<Line> tip, List<Part> parts, List<Line> detail, List<Part> schema, long max, long stock, double days) {
         public Card(String kind, String id, String title, String badge, String sub, Tone tone, boolean warn,
                     double value, List<Line> tip, List<Part> parts) {
-            this(kind, id, title, badge, sub, tone, warn, value, tip, parts, List.of(), List.of(), 0);
+            this(kind, id, title, badge, sub, tone, warn, value, tip, parts, List.of(), List.of(), 0, 0, Double.POSITIVE_INFINITY);
         }
         public Card withDetail(List<Line> d, List<Part> sch, long max) {
-            return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, d, sch, max);
+            return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, d, sch, max, stock, days);
+        }
+        public Card withSale(long stock, double days) {
+            return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, detail, schema, max, stock, Double.isNaN(days) ? Double.POSITIVE_INFINITY : days);
         }
     }
 
@@ -89,6 +93,24 @@ public final class Ui {
             {"sell", "Vendre"}, {"craft", "Crafts"}, {"farm", "À farmer"}, {"alerts", "Prix"}, {"pins", "Épingles"},
             {"sacks", "Sacks"}, {"notifs", "Notifications"}, {"hud", "HUD"}, {"cmds", "Commandes"}
     };
+
+    /** Tris de Vendre : cle, libelle. */
+    public static final String[][] SORTS = {{"cher", "Plus cher d'abord"}, {"moins", "Moins cher d'abord"}, {"stock", "Plus gros stock"},
+            {"vite", "Vente la plus rapide"}, {"nom", "Nom, de A à Z"}};
+
+    /** Copie triee ; a egalite, le plus cher d'abord. */
+    public static List<Card> sort(List<Card> cards, String by) {
+        java.util.Comparator<Card> dear = java.util.Comparator.comparingDouble(Card::value).reversed();
+        List<Card> out = new ArrayList<>(cards);
+        out.sort((switch (by == null ? "" : by) {
+            case "moins" -> java.util.Comparator.comparingDouble(Card::value);
+            case "stock" -> java.util.Comparator.comparingLong(Card::stock).reversed();
+            case "vite" -> java.util.Comparator.comparingDouble(Card::days);
+            case "nom" -> java.util.Comparator.comparing(Card::title, String.CASE_INSENSITIVE_ORDER);
+            default -> dear;
+        }).thenComparing(dear));
+        return out;
+    }
 
     /** Bornes (min, max) du filtre de tranche de prix pour une page ; {0,0} = aucun filtre. */
     public static double[] range(Config c, String key) {
@@ -122,9 +144,25 @@ public final class Ui {
         return true;
     }
 
-    /** Applique le filtre de tranche de prix et le masquage des prix suspects. Les tuiles cachees sont comptees dans hidden. */
+    /** Range les items blacklistes de la page dans une section "Black list", en dernier. */
+    private static Page blacklist(Page p, Config c) {
+        if (c.blacklist == null || c.blacklist.isEmpty()) return p;
+        List<Section> out = new ArrayList<>();
+        List<Card> bl = new ArrayList<>();
+        for (Section s : p.sections()) {
+            List<Card> keep = new ArrayList<>();
+            for (Card k : s.cards()) (c.blacklist.contains(p.id() + "|" + Ids.norm(k.id())) ? bl : keep).add(k);
+            out.add(new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), s.rows(), keep));
+        }
+        if (bl.isEmpty()) return p;
+        out.add(Section.ofCards("Black list", "", false, true, bl));
+        return new Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), out, p.empty(), p.filterKey(), p.hidden());
+    }
+
+    /** Applique la black list, le filtre de tranche de prix et le masquage des prix suspects. Les tuiles cachees sont comptees dans hidden. */
     public static Page filter(Page p, Config c) {
         if (p.filterKey().isEmpty()) return p;
+        p = blacklist(p, c);
         double[] rg = range(c, p.filterKey());
         boolean any = rg[0] > 0 || rg[1] > 0 || c.hideRisky || !norm(c.search).isEmpty();
         if (!any) return p;

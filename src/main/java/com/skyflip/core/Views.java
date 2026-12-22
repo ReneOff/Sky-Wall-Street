@@ -265,11 +265,11 @@ public final class Views {
                 if (!reasons.isEmpty()) { tip.add(Line.of("! Prix suspect (clique pour la raison)", Tone.WARN)); addRisk(det, reasons); }
                 tip.add(Line.of("Clique pour le détail", Tone.DIM));
                 double shown = sp.shown();
-                Card k = item(c, id, Fmt.coins(shown), shortQ(qty) + (use != null ? " \u2692" : ""), instRec ? Tone.GOOD : Tone.INFO, !reasons.isEmpty(), shown, tip).withDetail(det, List.of(), 0);
+                Card k = item(c, id, Fmt.coins(shown), shortQ(qty) + (use != null ? " \u2692" : ""), instRec ? Tone.GOOD : Tone.INFO, !reasons.isEmpty(), shown, tip).withDetail(det, List.of(), 0).withSale(qty, instRec ? 0 : days);
                 totalInstant += instTot;
                 if (is.beyondBook()) partial++;
                 if (instTot >= cfg.minRowCoins) sell.add(k);
-                else other.add(item(c, id, Fmt.coins(shown), shortQ(qty), Tone.DIM, !reasons.isEmpty(), shown, tip).withDetail(det, List.of(), 0));
+                else other.add(item(c, id, Fmt.coins(shown), shortQ(qty), Tone.DIM, !reasons.isEmpty(), shown, tip).withDetail(det, List.of(), 0).withSale(qty, instRec ? 0 : days));
             } else if (v != null) {
                 double total = qty * v.netPerUnit();
                 double days = v.volumeKnown() ? (v.demandPerDay() > 0 ? qty / (v.demandPerDay() * (v.bazaar() ? cfg.fillShare : cfg.ahFillShare)) : Double.POSITIVE_INFINITY) : Double.NaN;
@@ -291,11 +291,11 @@ public final class Views {
                 List<String> reasons = risk(c, id);
                 if (!reasons.isEmpty()) { tip.add(Line.of("! Prix suspect (clique pour la raison)", Tone.WARN)); addRisk(det, reasons); }
                 tip.add(Line.of("Clique pour le détail", Tone.DIM));
-                Card k = item(c, id, Fmt.coins(total), shortQ(qty) + (v.bazaar() ? " offer" : " AH"), v.bazaar() ? Tone.INFO : Tone.NORMAL, !reasons.isEmpty(), total, tip).withDetail(det, List.of(), 0);
+                Card k = item(c, id, Fmt.coins(total), shortQ(qty) + (v.bazaar() ? " offer" : " AH"), v.bazaar() ? Tone.INFO : Tone.NORMAL, !reasons.isEmpty(), total, tip).withDetail(det, List.of(), 0).withSale(qty, days);
                 (total < cfg.minRowCoins ? other : v.volumeKnown() ? sell : unsure).add(k);
             } else {
                 tip.add(Line.of("Aucun prix de marché connu (ni Bazaar ni AH).", Tone.DIM));
-                other.add(item(c, id, "?", shortQ(qty), Tone.DIM, false, 0, tip));
+                other.add(item(c, id, "?", shortQ(qty), Tone.DIM, false, 0, tip).withSale(qty, Double.NaN));
             }
         }
         if (c.state() != null)
@@ -788,7 +788,7 @@ public final class Views {
             for (Entry en : items)
                 det.add(Line.kv(en.name(), (en.approx() ? "\u2248" : "") + Fmt.exact(en.qty()) + (en.value() > 0 ? "  " + Fmt.coins(en.value()) : ""), en.value() > 0 ? Tone.NORMAL : Tone.DIM));
             guis.add(new Card("sack", e.getKey(), title, Fmt.coins(total), items.size() + " items" + (g.complete() ? "" : " (incomplet)"),
-                    g.complete() ? Tone.GOOD : Tone.WARN, !g.complete(), total, tip, List.of()).withDetail(det, List.of(), 0));
+                    g.complete() ? Tone.GOOD : Tone.WARN, !g.complete(), total, tip, g.contents.keySet().stream().map(id -> new Part(Ids.norm(id), "", true)).toList()).withDetail(det, List.of(), 0));
         }
         for (String nm : st.toOpen())
             todo.add(new Card("plain", nm, nm, "?", "à ouvrir", Tone.WARN, false, 0,
@@ -818,7 +818,7 @@ public final class Views {
 
     public static final String[][] COMMANDS = {
             {"/sws", "Ouvre le menu principal"},
-            {"/sws sell", "Quoi vendre (insta-sell / sell order), le reste en liste cachée"},
+            {"/sws sell", "Quoi vendre (insta-sell / sell order), rangé par sack"},
             {"/sws craft", "Crafts et forges rentables avec ce que tu as"},
             {"/sws farm", "Quoi farmer pour rendre un craft rentable"},
             {"/sws prix", "Évolution du prix de tes items depuis l'obtention"},
