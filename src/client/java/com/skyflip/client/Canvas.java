@@ -314,7 +314,7 @@ final class Canvas {
     // ---------------------------------------------------------------- images
 
     /** Fondu noir / ardoise / ivoire de la fenetre ; coins ronds et contour sont dans l'image, le jeu transparait a peine. */
-    private static final int FW = 1574, FH = 907, SHIFT_X = 36, SHIFT_Y = 20;
+    private static final int FW = 1574, FH = 907, SHIFT_X = 110, SHIFT_Y = 60;
 
     /**
      * Fond de la fenetre. px, py de -1 a 1 : la lumiere glisse derriere un contour fixe (contour et coins ronds sont dans l'image).
