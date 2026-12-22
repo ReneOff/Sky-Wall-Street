@@ -44,6 +44,14 @@ class CanvasTest {
     }
 
     @Test
+    void texteLisse() {
+        java.awt.image.BufferedImage im = Canvas.raster("Mythic 3 / 5 \u2605", 12, true, 0.04, -1, -1);   // l'etoile n'est pas dans la police
+        java.util.Set<Integer> alphas = new java.util.HashSet<>();
+        for (int x = 0; x < im.getWidth(); x++) for (int y = 0; y < im.getHeight(); y++) alphas.add(im.getRGB(x, y) >>> 24);
+        org.junit.jupiter.api.Assertions.assertTrue(alphas.contains(0) && alphas.contains(255) && alphas.size() > 40, "bords adoucis");
+    }
+
+    @Test
     void bordsArrondisTransparents() {
         Canvas.Fill f = Canvas.Fill.flat(0xFF102030, 0);
         assertEquals(0xFF102030, Canvas.pixel(0, 0, 50, 20, 20, 1, f, 1, 0, 100));

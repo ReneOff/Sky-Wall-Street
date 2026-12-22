@@ -66,6 +66,22 @@ class ViewsTest {
         assertEquals(ids(Ui.sort(k, "cher")), ids(Ui.sort(k, null)));
     }
 
+    @Test void trisParOnglet() {
+        for (String p : new String[]{"sell", "craft", "farm", "alerts", "sacks"}) assertEquals(Ui.sorts(p)[0][0], Ui.sort(cfg, p)[0]);
+        List<Ui.Row> r = java.util.stream.Stream.of(new Object[][]{{"[!] Zinc", "+50%", 5.0}, {"Bois", "-12.5%", 90.0}, {"Argile", "-", 1.0}})
+                .map(o -> Ui.Row.of((String) o[0], "", "", (String) o[1], Ui.Tone.DIM, "", "", (Double) o[2])).toList();
+        Ui.Page p = new Ui.Page("alerts", "", "", null, null, List.of(new Ui.Section("", "", false, false, r)), "");
+        String[][] want = {{"hausse", "[!] Zinc", "Bois"}, {"baisse", "Bois", "Argile"}, {"cher", "Bois", "[!] Zinc"}, {"moins", "Argile", "[!] Zinc"}, {"nom", "Argile", "Bois"}};
+        for (String[] w : want) {
+            cfg.sorts.put("alerts", w[0]);
+            assertEquals(List.of(w[1], w[2]), Ui.sorted(p, cfg).sections().get(0).rows().stream().map(Ui.Row::a).limit(2).toList());
+        }
+        Ui.Card un = new Ui.Card("item", "UN", "", "", "", Ui.Tone.DIM, false, 1, List.of(), List.of(new Ui.Part("X", "", false)));
+        Ui.Card deux = new Ui.Card("item", "DEUX", "", "", "", Ui.Tone.DIM, false, 9, List.of(), List.of(new Ui.Part("X", "", false), new Ui.Part("Y", "", false)));
+        assertEquals(List.of("UN", "DEUX"), ids(Ui.sort(List.of(deux, un), "manque")));
+        assertEquals(List.of("DEUX", "UN"), ids(Ui.sort(List.of(un, deux), "items")));
+    }
+
     @Test void blacklistDeVendre() {
         pb.putBz("A", new PriceBook.Bz(1100, 1090, 1e6, 1e6));
         pb.putBz("B", new PriceBook.Bz(1100, 1090, 1e6, 1e6));

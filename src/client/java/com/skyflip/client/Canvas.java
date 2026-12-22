@@ -2,17 +2,23 @@ package com.skyflip.client;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.FontDescription;
-import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 
+import java.awt.BasicStroke;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.font.FontRenderContext;
+import java.awt.font.TextAttribute;
+import java.awt.font.TextLayout;
+import java.awt.geom.AffineTransform;
+import java.awt.image.BufferedImage;
+import java.io.InputStream;
+import java.text.AttributedString;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -23,7 +29,7 @@ import java.util.Map;
  * Un point de la maquette = f pixels de l'ecran (1 en 1080p, 2 en 4K). Police, panneaux et icones sont faits a cette taille exacte : rien n'est flou.
  */
 final class Canvas {
-    /** Paliers de taille ; chaque police existe a ces paliers (assets/skyflip/font : m = moyen, r = fin pour les gros montants). */
+    /** Paliers de taille. */
     private static final double[] STEPS = {0.5, 0.75, 5 / 6.0, 1, 4 / 3.0, 2};
 
     /** Remplissage en degrade a 3 couleurs (angle CSS) et contour fin. */
@@ -36,41 +42,29 @@ final class Canvas {
 
     private static final Identifier FOND = Identifier.fromNamespaceAndPath("skyflip", "textures/gui/fond.png"),
             ICONS = Identifier.fromNamespaceAndPath("skyflip", "textures/gui/icones.png");
-    /** Tailles de police disponibles, en pixels. */
-    private static final int[] MED = {8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 20, 21, 22, 23, 24, 25, 26, 27, 30, 32, 35, 36, 40, 52, 54, 60, 72, 96, 144}, THIN = {36, 54, 60, 72, 96, 144};
-
-    /** Panneau deja calcule, avec l'heure de sa derniere utilisation. */
-    private static final class Shape { Identifier id; long used; }
+    /** Panneau ou texte deja calcule, avec l'heure de sa derniere utilisation. */
+    private static final class Shape { Identifier id; long used; int w, h; }
     private static final Map<String, Shape> shapes = new HashMap<>();
     private static int shapeN = 0;
-    private static final Map<String, Style> styles = new HashMap<>();
     private static final Map<String, String> clean = new HashMap<>();
 
     private final Map<String, Integer> widths = new HashMap<>();
     GuiGraphicsExtractor g;
-    private Font font;
     /** Taille de la toile (points de maquette). */
     int w, h;
     private double f = 1;
     private int gs = 1;
     /** Coin de la fenetre du mod sur l'ecran (0 hors fenetre). */
     int ox, oy;
-    private final boolean strong;
 
-    Canvas() { this(false); }
-
-    /** strong : texte epaissi, pour ce qui s'affiche par-dessus le jeu. */
-    Canvas(boolean strong) { this.strong = strong; }
-
-    void begin(GuiGraphicsExtractor g, Font font) {
+    void begin(GuiGraphicsExtractor g) {
         var win = Minecraft.getInstance().getWindow();
-        begin(g, font, step(win.getWidth(), win.getHeight()));
+        begin(g, step(win.getWidth(), win.getHeight()));
     }
 
     /** nf = pixels de l'ecran par point (popups : taille choisie par le joueur). */
-    void begin(GuiGraphicsExtractor g, Font font, double nf) {
+    void begin(GuiGraphicsExtractor g, double nf) {
         this.g = g;
-        this.font = font;
         var win = Minecraft.getInstance().getWindow();
         gs = Math.max(1, win.getGuiScale());
         if (nf != f) widths.clear();
@@ -109,7 +103,7 @@ final class Canvas {
 
     /** Libere les panneaux inutilises depuis 5 s (jamais ceux de l'image en cours, encore a dessiner). */
     private static void dropOldShapes() {
-        if (shapes.size() < 300) return;
+        if (shapes.size() < 800) return;
         long old = System.nanoTime() - 5_000_000_000L;
         shapes.values().removeIf(s -> {
             if (s.used > old) return false;
@@ -125,6 +119,85 @@ final class Canvas {
 
     // ---------------------------------------------------------------- texte
 
+    /**
+     * Le texte est dessine par Java (contours lisses, vraie graisse), a la taille exacte de l'ecran, puis garde en image :
+     * le moteur de Minecraft imite le gras en imprimant chaque lettre deux fois, ce qui donne des marches.
+     */
+    private static final class Fonts {
+        static final Font MED = load("space_grotesk_medium"), THIN = load("space_grotesk");
+        static final FontRenderContext CTX = new FontRenderContext(null, true, true);
+
+        private static Font load(String name) {
+            try (InputStream in = Canvas.class.getResourceAsStream("/assets/skyflip/font/" + name + ".ttf")) {
+                return Font.createFont(Font.TRUETYPE_FONT, in).deriveFont(Map.of(TextAttribute.KERNING, TextAttribute.KERNING_ON));
+            } catch (Exception e) { return new Font(Font.SANS_SERIF, Font.PLAIN, 1); }
+        }
+    }
+
+    /** Premier texte dessine d'avance : charger les polices prend un instant. */
+    static void warm() { raster("Sky Wall Street 0", 18, true, 0, -1, -1); }
+
+    private static TextLayout layout(String s, double px, boolean med) {
+        Font f = (med ? Fonts.MED : Fonts.THIN).deriveFont((float) px);
+        AttributedString a = new AttributedString(s);
+        a.addAttribute(TextAttribute.FONT, f);
+        for (int i = 0; i < s.length(); i++)                 // symbole absent de la police : celle du systeme
+            if (!f.canDisplay(s.codePointAt(i))) a.addAttribute(TextAttribute.FONT, new Font(Font.SANS_SERIF, Font.PLAIN, 1).deriveFont((float) px), i, i + 1);
+        return new TextLayout(a.getIterator(), Fonts.CTX);
+    }
+
+    /** Bords un peu renforces : du texte clair sur fond sombre parait sinon trop maigre. */
+    private static final int[] EDGE = java.util.stream.IntStream.range(0, 256).map(a -> (int) Math.round(255 * Math.pow(a / 255.0, 0.8)) << 24).toArray();
+
+    /** Marge autour du texte, et hauteur de la ligne de base dans l'image. */
+    private static final int PAD = 2;
+    private static int base(double px) { return (int) Math.ceil(px * 1.1) + PAD; }
+
+    /** Image du texte : bold = epaississement (part de la taille), couleur en degrade de from a to. */
+    static BufferedImage raster(String s, double px, boolean med, double bold, int from, int to) {
+        TextLayout l = layout(s, px, med);
+        BufferedImage im = new BufferedImage((int) Math.ceil(l.getAdvance()) + 2 * PAD, base(px) + (int) Math.ceil(px * 0.4) + PAD, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = im.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+        java.awt.Shape o = l.getOutline(AffineTransform.getTranslateInstance(PAD, base(px)));
+        g.fill(o);
+        if (bold > 0) { g.setStroke(new BasicStroke((float) (bold * px), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)); g.draw(o); }
+        g.dispose();
+        for (int x = 0; x < im.getWidth(); x++) {
+            int col = mix(from, to, x / (double) im.getWidth()) & 0xFFFFFF;
+            for (int y = 0; y < im.getHeight(); y++) im.setRGB(x, y, EDGE[im.getRGB(x, y) >>> 24] | col);
+        }
+        return im;
+    }
+
+    private void draw(String s, double x, double cy, int size, boolean med, int from, int to, int tint) {
+        String t = clean(s);
+        if (t.isEmpty()) return;
+        double px = size * f, bold = med ? 0.025 : 0;
+        boolean m = med || size < 72;                        // en petit, la graisse fine est trop pale
+        String key = "t" + px + m + bold + "," + from + "," + to + "," + t;
+        Shape sh = shapes.get(key);
+        if (sh == null) {
+            BufferedImage b = raster(t, px, m, bold, from, to);
+            NativeImage im = new NativeImage(b.getWidth(), b.getHeight(), false);
+            for (int j = 0; j < b.getHeight(); j++) for (int i = 0; i < b.getWidth(); i++) im.setPixel(i, j, b.getRGB(i, j));
+            sh = add(key, im);
+        }
+        sh.used = System.nanoTime();
+        g.blit(RenderPipelines.GUI_TEXTURED, sh.id, p(x) - PAD, p(cy + 0.35 * size) - base(px), 0f, 0f, sh.w, sh.h, sh.w, sh.h, tint);
+    }
+
+    private static Shape add(String key, NativeImage im) {
+        Shape sh = new Shape();
+        sh.w = im.getWidth();
+        sh.h = im.getHeight();
+        sh.id = Identifier.fromNamespaceAndPath("skyflip", "forme/" + shapeN++);
+        Minecraft.getInstance().getTextureManager().register(sh.id, new DynamicTexture(() -> "sws", im));
+        shapes.put(key, sh);
+        return sh;
+    }
+
     /** Caracteres absents de la police et nombres a la francaise : 145.11M devient 145,11 M. */
     static String clean(String s) {
         if (clean.size() > 6000) clean.clear();
@@ -133,38 +206,27 @@ final class Canvas {
                 .replaceAll("^[+-]0,0%", "0%").replaceAll("^0,0$", "0"));
     }
 
-    private Style style(int size, boolean med) {
-        int best = 0;
-        boolean thin = !med && size >= 72;                   // en petit, la graisse fine est trop pale une fois dessinee par le jeu
-        for (int px : thin ? THIN : MED) if (best == 0 || Math.abs(px - size * f) < Math.abs(best - size * f)) best = px;
-        String k = (thin ? "r" : "m") + best;
-        return styles.computeIfAbsent(k + strong, x -> Style.EMPTY.withBold(strong).withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("skyflip", k))));
-    }
-
     int tw(String s, int size, boolean med) {
         if (s == null || s.isEmpty()) return 0;
         if (widths.size() > 6000) widths.clear();
-        return widths.computeIfAbsent(size + (med ? "m" : "r") + s, k -> (int) Math.ceil(font.width(Component.literal(clean(s)).withStyle(style(size, med))) / f));
+        return widths.computeIfAbsent(size + (med ? "m" : "r") + s, k -> {
+            String t = clean(s);
+            return t.isEmpty() ? 0 : (int) Math.ceil(layout(t, size * f, med || size < 72).getAdvance() / f);
+        });
     }
 
     /** Texte centre en hauteur sur cy. */
     void text(String s, double x, double cy, int size, boolean med, int color) {
         if (s == null || s.isEmpty() || (color >>> 24) < 4) return;
-        g.text(font, Component.literal(clean(s)).withStyle(style(size, med)), p(x), p(cy + 0.35 * size) - 7, color, false);   // Minecraft pose la ligne de base 7 px sous y
+        draw(s, x, cy, size, med, -1, -1, color);
     }
 
     void textR(String s, double right, double cy, int size, boolean med, int color) { text(s, right - tw(s, size, med), cy, size, med, color); }
 
     void textC(String s, double cx, double cy, int size, boolean med, int color) { text(s, cx - tw(s, size, med) / 2.0, cy, size, med, color); }
 
-    /** Texte en degrade, lettre par lettre. */
-    void textGrad(String s, double x, double cy, int size, boolean med, int from, int to) {
-        String t = clean(s);
-        MutableComponent c = Component.empty();
-        for (int i = 0; i < t.length(); i++)
-            c.append(Component.literal(t.substring(i, i + 1)).withStyle(style(size, med).withColor(mix(from, to, i / (double) Math.max(1, t.length() - 1)) & 0xFFFFFF)));
-        g.text(font, c, p(x), p(cy + 0.35 * size) - 7, 0xFFFFFFFF, false);
-    }
+    /** Texte en degrade. */
+    void textGrad(String s, double x, double cy, int size, boolean med, int from, int to) { draw(s, x, cy, size, med, from, to, -1); }
 
     String fit(String s, int px, int size, boolean med) {
         if (s == null) return "";
@@ -208,10 +270,7 @@ final class Canvas {
         String key = pw + "," + ph + "," + p(r) + "," + s.hashCode();
         Shape sh = shapes.get(key);
         if (sh == null) {
-            sh = new Shape();
-            sh.id = Identifier.fromNamespaceAndPath("skyflip", "forme/" + shapeN++);
-            Minecraft.getInstance().getTextureManager().register(sh.id, new DynamicTexture(() -> "sws", shape(pw, ph, r * f, s)));
-            shapes.put(key, sh);
+            sh = add(key, shape(pw, ph, r * f, s));
         }
         sh.used = System.nanoTime();
         g.blit(RenderPipelines.GUI_TEXTURED, sh.id, p(x), p(y), 0f, 0f, pw, ph, pw, ph, a << 24 | 0xFFFFFF);

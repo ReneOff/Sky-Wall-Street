@@ -63,17 +63,11 @@ public final class Config {
     public boolean hideRisky = false;
     /** Menu : items en liste (true) ou en grille de tuiles (false). */
     public boolean listView = false;
-    /** Vendre : ordre choisi, une cle de Ui.SORTS. */
-    public String sellSort = "cher";
+    /** Ordre choisi dans chaque onglet : page -> cle de Ui.sorts. */
+    public java.util.Map<String, String> sorts = new java.util.HashMap<>();
     /** Items blacklistes par le joueur : "page|ID" (page = sell). */
     public java.util.Set<String> blacklist = new java.util.LinkedHashSet<>();
 
-    // ---- filtres de tranche de prix par categorie (en coins ; max <= 0 = pas de maximum)
-    public double minSell = 0, maxSell = 0;
-    public double minCraft = 0, maxCraft = 0;
-    public double minFarm = 0, maxFarm = 0;
-    /** Page Prix : prix unitaire actuel min / max a afficher. */
-    public double minPrix = 0, maxPrix = 0;
     /** Recherche en cours (barre de recherche ; jamais sauvegardee). */
     public transient String search = "";
 

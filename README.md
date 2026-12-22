@@ -16,8 +16,7 @@ Sacks, Notifications, HUD, Commandes. Choisir un onglet replie la colonne (icone
 Crafts et A farmer : liste a gauche, panneau de l'item choisi a droite. Autres pages : grille de tuiles.
 - Chaque item = une tuile avec son icone. Passe la souris dessus : popup avec le detail (insta-sell, sell order, craft, forge, seuil de rentabilite).
 - Badge orange `!` = prix suspect (ecart offre/ordre, marche vide, pic de prix...). L'item reste visible, a tes risques.
-- En haut (Vendre / Crafts / A farmer / Prix) : champs min / max a taper (5k, 1,2m, 2.5b, 150000 ; vide = pas de borne ;
-  Entree ou clic ailleurs pour valider), case a cocher "Cacher suspects", barre de recherche.
+- En haut (Vendre / Crafts / A farmer / Prix) : bouton "Trier", bouton "Cacher les suspects", barre de recherche. Sacks : bouton "Trier".
 - En bas : a gauche, vue grille ou liste (retenue) ; au centre, pages `<` `Page x/y` `>` (ou fleches du clavier).
 - Sections grisees/repliables : clique sur leur titre.
 

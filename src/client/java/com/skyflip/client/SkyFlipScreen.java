@@ -157,8 +157,8 @@ public final class SkyFlipScreen extends Screen {
 
     private String filterSig() {
         Config k = client.config();
-        return pageId + "|" + k.minSell + "|" + k.maxSell + "|" + k.minCraft + "|" + k.maxCraft + "|" + k.minFarm + "|" + k.maxFarm + "|" + k.hideRisky + "|" + k.minPrix + "|" + k.maxPrix + "|" + k.search
-                + "|" + k.sellSort + "|" + sellSack + "|" + k.blacklist;
+        return pageId + "|" + k.hideRisky + "|" + k.search
+                + "|" + k.sorts + "|" + sellSack + "|" + k.blacklist;
     }
 
     private void refresh() {
@@ -174,7 +174,6 @@ public final class SkyFlipScreen extends Screen {
         fiche = false;
         if (id.equals(pageId)) return;
         if (id.equals("hud")) backPage = pageId;
-        commitNum();
         pageId = id;
         ver = -1;
         refresh();
@@ -350,14 +349,13 @@ public final class SkyFlipScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-        client.toasts.fontObj = this.font;
         long now = System.nanoTime();
         frameDt = frameNs == 0 ? 0 : Math.min(100, (now - frameNs) / 1e6);
         frameNs = now;
         refresh();
         hits.clear();
         tooltip = null;
-        c.begin(g, this.font);
+        c.begin(g);
         mx = c.fromGui(mouseX);
         my = c.fromGui(mouseY);
         if (pageId.equals("hud")) drawHudEditor(g, mouseX, mouseY);
@@ -373,7 +371,12 @@ public final class SkyFlipScreen extends Screen {
             double q = transNs == 0 ? 1 : Math.min(1, (now - transNs) / 1e6 / 200.0), e = 1 - (1 - q) * (1 - q) * (1 - q);
             g.pose().pushMatrix();
             g.pose().translate(0, (float) Math.round(14 * (1 - e)));
+            int rx = mx, ry = my;
+            if (sortOpen) mx = my = -1;                      // rien ne reagit sous le menu ouvert
             if (fiche) drawFiche(); else if (pageId.equals("sell")) drawSell(); else if (pageId.equals("alerts")) drawPrices(); else drawPage();
+            mx = rx;
+            my = ry;
+            if (sortOpen) sortMenu();
             g.pose().popMatrix();
             drawTooltip();
         }
@@ -390,7 +393,6 @@ public final class SkyFlipScreen extends Screen {
 
     private void onClick() {
         commitSec();                 // clic ailleurs = on valide la saisie en cours
-        commitNum();
         searchFocus = false;
         for (int i = hits.size() - 1; i >= 0; i--) {
             Hit h = hits.get(i);
@@ -457,6 +459,7 @@ public final class SkyFlipScreen extends Screen {
         boolean toggle = pageId.equals("pins") || pageId.equals("sacks");
         if (toggle && pg.rowCount() > 0) {
             boolean grid = grid();
+            if (pageId.equals("sacks")) sortButton(right - 114, 145);
             c.box(right - 100, 148, 100, 44, 22, BTN);
             for (int i = 0; i < 2; i++) {
                 boolean g = i == 1;
@@ -473,7 +476,7 @@ public final class SkyFlipScreen extends Screen {
         c.text(c.fit(pg.summary(), subR - M - 6 - c.tw(hid, 18, false) - 20, 18, false), M + 6, 227, 18, false, SOFT);
         c.textR(hid, subR, 227, 18, false, WARN);
         int y = 254;
-        if (!pg.filterKey().isEmpty()) { drawFilters(M + 6, y, lw - 12); y += 82; } else y += 4;
+        if (!pg.filterKey().isEmpty()) { filters(M + 6, M + lw - 6, y, 9999); y += 82; } else y += 4;
         int h = c.h - M - y;
         c.box(M, y, lw, h, 26, GLASS);
         if (pageId.equals("notifs")) drawNotifs(M + 10, y + 10, lw - 20); else drawList(M + 10, y + 10, lw - 20, h - 20);
@@ -491,11 +494,13 @@ public final class SkyFlipScreen extends Screen {
     /** Sack affiche : "" = tous, BL = la black list, sinon l'id de sa carte dans l'onglet Sacks. */
     private String sellSack = "";
     private boolean sortOpen;
+    /** Droite et haut du bouton Trier : le menu s'ouvre dessous. */
+    private int sortR, sortY;
     private int sellCount, blCount;
     private record SackRow(String id, String name, double value) {}
     private List<SackRow> sackRows = List.of();
 
-    /** Charge la page ; Vendre : trie et ne garde que le sack choisi. */
+    /** Charge la page ; Vendre : ne garde que le sack choisi. */
     private void load() {
         Ui.Page p = client.filteredPage(pageId);
         pg = p;
@@ -517,7 +522,7 @@ public final class SkyFlipScreen extends Screen {
                 if (!bl) for (var e : in.entrySet()) if (e.getValue().contains(id)) sum.merge(e.getKey(), s.title().startsWith("Vente incertaine") ? 0 : k.value(), Double::sum);
                 if (bl ? sellSack.equals(BL) : sellSack.isEmpty() || !sellSack.equals(BL) && in.get(sellSack).contains(id)) keep.add(k);
             }
-            out.add(Ui.Section.ofCards(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), Ui.sort(keep, client.config().sellSort)));
+            out.add(Ui.Section.ofCards(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), keep));
         }
         List<SackRow> rows = new ArrayList<>();
         for (var e : sum.entrySet()) rows.add(new SackRow(e.getKey(), e.getKey().replaceAll(" Sack$", "").replace("Enchanted ", "Ench. "), e.getValue()));
@@ -529,14 +534,14 @@ public final class SkyFlipScreen extends Screen {
 
     private void showSack(String id) { sellSack = id; listScroll.reset(); selKey = ""; }
 
-    private int tool(String key, String label, Icon ic, Icon end, int right, boolean on, Runnable act) {
+    private int tool(String key, String label, Icon ic, Icon end, int right, int y, boolean on, Runnable act) {
         int w = c.tw(label, 18, on) + 88 + (end != null ? 32 : 0), x = right - w;
-        c.box(x, 135, w, 50, 25, TOOL);
-        button(key, x, 135, w, 50, on, act);
+        c.box(x, y, w, 50, 25, TOOL);
+        button(key, x, y, w, 50, on, act);
         int col = on ? INK : TEXT;
-        c.icon(ic, x + 24, 149, 22, col);
-        c.text(label, x + 58, 160, 18, on, col);
-        if (end != null) c.icon(end, right - 42, 149, 22, col);
+        c.icon(ic, x + 24, y + 14, 22, col);
+        c.text(label, x + 58, y + 25, 18, on, col);
+        if (end != null) c.icon(end, right - 42, y + 14, 22, col);
         return x - 14;
     }
 
@@ -554,7 +559,7 @@ public final class SkyFlipScreen extends Screen {
         if (pg.hidden() > 0) {                                // un filtre actif se voit et s'enleve d'un clic
             String hid = pg.hidden() + (pg.hidden() > 1 ? " cachés, tout afficher" : " caché, tout afficher");
             end = Math.max(end, hx + c.tw(hid, 18, false));
-            boolean hov = zone(hx - 8, 134, c.tw(hid, 18, false) + 16, 28, () -> { cfg.search = ""; cfg.hideRisky = false; Ui.setRange(cfg, pg.filterKey(), 0, 0); changed(); });
+            boolean hov = zone(hx - 8, 134, c.tw(hid, 18, false) + 16, 28, () -> { cfg.search = ""; cfg.hideRisky = false; changed(); });
             c.text(hid, hx, 148, 18, false, hov ? TEXT : WARN);
         }
         return end + 30;
@@ -562,26 +567,13 @@ public final class SkyFlipScreen extends Screen {
 
     private void drawSell() {
         Config cfg = client.config();
-        int right = c.w - M, y = 208, barH = 96, h = c.h - M - barH - 18 - y, rx = mx, ry = my;
-        if (sortOpen) mx = my = -1;                           // rien ne reagit sous le menu ouvert
+        int right = c.w - M, y = 208, barH = 96, h = c.h - M - barH - 18 - y;
         // titre
         int left = titleBar(sellCount);
         // outils, de droite a gauche
         boolean bl = sellSack.equals(BL);
-        int x = tool("bl", blCount > 0 ? "Blacklist " + blCount : "Blacklist", Icon.HIDE, null, right - 6, bl, () -> showSack(bl ? "" : BL));
-        int rw = bw("Cacher les suspects");
-        String by = Ui.SORTS[0][1];
-        for (String[] s : Ui.SORTS) if (s[0].equals(cfg.sellSort)) by = s[1];
-        String sort = "Trier : " + by.substring(0, 1).toLowerCase(Locale.ROOT) + by.substring(1);
-        int sortW = c.tw(sort, 18, false) + 120, sw = Math.max(130, Math.min(340, x - left - rw - sortW - 28));
-        x -= sw;
-        c.box(x, 135, sw, 50, 25, TOOL);
-        drawSearch(x, 135, sw);
-        x -= 14 + rw;
-        c.box(x, 135, rw, 50, 25, TOOL);
-        drawRisky(x, 135);
-        int sortR = x - 14;
-        tool("sort", sort, Icon.SORT, Icon.DOWN, sortR, false, () -> sortOpen = !sortOpen);
+        int x = tool("bl", blCount > 0 ? "Blacklist " + blCount : "Blacklist", Icon.HIDE, null, right - 6, 135, bl, () -> showSack(bl ? "" : BL));
+        filters(left, x, 135, 340);
         // sacks
         c.box(M, y, SACKS_W, h, 26, GLASS);
         int sy = y + 14, sh = h - 28, off = sackScroll.step(frameDt, (sackRows.size() + 1) * 52, sh), iw = SACKS_W - 28;
@@ -607,20 +599,19 @@ public final class SkyFlipScreen extends Screen {
         c.box(lx, y, lw, h, 26, GLASS);
         drawList(lx + 14, y + 10, lw - 28, h - 20);
         sellBar(M, y + h + 18, c.w - 2 * M, barH);
-        mx = rx; my = ry;
-        if (sortOpen) sortMenu(sortR);
     }
 
-    private void sortMenu(int right) {
+    private void sortMenu() {
         Config cfg = client.config();
-        int w = 300, x = right - w, y = 193;
+        String[][] all = Ui.sorts(pageId);
+        int w = 300, x = sortR - w, y = sortY + 58;
         hits.add(new Hit(0, 0, c.w, c.h, () -> sortOpen = false));
         c.layer();
-        c.box(x, y, w, Ui.SORTS.length * 48 + 20, 24, DARK);
-        for (int i = 0; i < Ui.SORTS.length; i++) {
-            String[] s = Ui.SORTS[i];
+        c.box(x, y, w, all.length * 48 + 20, 24, Fill.flat(0xFF12161D, 0x40D6DEEA));
+        for (int i = 0; i < all.length; i++) {
+            String[] s = all[i];
             int iy = y + 10 + i * 48;
-            boolean on = s[0].equals(cfg.sellSort), hov = zone(x + 10, iy, w - 20, 46, () -> { cfg.sellSort = s[0]; sortOpen = false; listScroll.reset(); changed(); });
+            boolean on = s[0].equals(Ui.sort(cfg, pageId)[0]), hov = zone(x + 10, iy, w - 20, 46, () -> { cfg.sorts.put(pageId, s[0]); sortOpen = false; pricePage = 0; listScroll.reset(); changed(); });
             c.box(x + 10, iy, w - 20, 46, 16, HOVER, on || hov ? 1 : 0);
             c.text(s[1], x + 28, iy + 23, 18, on, on || hov ? TEXT : SOFT);
             if (on) c.icon(Icon.CHECK, x + w - 50, iy + 12, 22, TEXT);
@@ -691,40 +682,40 @@ public final class SkyFlipScreen extends Screen {
     // ---- filtres
 
     private boolean searchFocus, secFocus;
-    /** Champ min (0) / max (1) en cours d'edition, -1 aucun ; numBuf = texte tape. */
-    private int numFocus = -1;
-    private String numBuf = "", secBuf = "";
+    private String secBuf = "";
 
     private static String cursor() { return (System.currentTimeMillis() / 500) % 2 == 0 ? "|" : " "; }
 
-    private void drawFilters(int x, int y, int w) {
-        Config cfg = client.config();
-        String k = pg.filterKey(), word = k.equals("alerts") ? "Prix" : "Gain";
-        double[] r = Ui.range(cfg, k);
-        int right = x + w;
-        for (int i = 0; i < 2; i++) {
-            final int fi = i;
-            boolean edit = numFocus == i, on = r[i] > 0 && !edit;
-            String lab = word + (i == 0 ? " min" : " max"), v = edit ? numBuf + cursor() : on ? shortCoins(r[i]) : "";
-            int lw = c.tw(lab, 18, false), bw = lw + 52 + (edit ? c.tw("999,99 M", 18, true) + 12 : on ? c.tw(v, 18, true) + 12 : 0);
-            button("num" + i, x, y, bw, 50, on, () -> { numFocus = fi; numBuf = editable(Ui.range(cfg, k)[fi]); keys.typed(); });
-            if (edit) c.box(x, y, bw, 50, 25, Fill.flat(0, 0xB0F0E6E1));
-            c.text(lab, x + 26, y + 25, 18, false, on ? INK : edit ? SOFT : TEXT);
-            c.text(v, x + 38 + lw, y + 25, 18, true, on ? INK : IVORY);
-            if (over(x, y, bw, 50) && !edit) tip(lab, List.of(Ui.Line.of("Clique et tape un montant : 5k, 1,2m, 2,5b. Vide = pas de limite.", Ui.Tone.DIM)));
-            x += bw + 12;
-        }
-        x = drawRisky(x, y) + 12;
-        drawSearch(x, y, right - x);
+    /** Trier, Cacher les suspects, Rechercher : poses de droite a gauche ; la recherche prend la place libre, jusqu'a max. */
+    private void filters(int left, int right, int y, int max) {
+        int rw = bw("Cacher les suspects"), sw = Math.max(130, Math.min(max, right - left - rw - sortW() - 28)), x = right - sw;
+        c.box(x, y, sw, 50, 25, TOOL);
+        drawSearch(x, y, sw);
+        x -= 14 + rw;
+        c.box(x, y, rw, 50, 25, TOOL);
+        drawRisky(x, y);
+        sortButton(x - 14, y);
     }
 
-    /** Interrupteur des prix suspects ; retourne sa droite. */
-    private int drawRisky(int x, int y) {
+    private String sortLabel() {
+        String by = Ui.sort(client.config(), pageId)[1];
+        return "Trier : " + by.substring(0, 1).toLowerCase(Locale.ROOT) + by.substring(1);
+    }
+
+    private int sortW() { return c.tw(sortLabel(), 18, false) + 120; }
+
+    private void sortButton(int right, int y) {
+        sortR = Math.max(right, M + 6 + 300);
+        sortY = y;
+        tool("sort", sortLabel(), Icon.SORT, Icon.DOWN, right, y, false, () -> sortOpen = !sortOpen);
+    }
+
+    /** Interrupteur des prix suspects. */
+    private void drawRisky(int x, int y) {
         Config cfg = client.config();
         String sus = "Cacher les suspects";
         button("risky", sus, x, y, bw(sus), 50, cfg.hideRisky, () -> { cfg.hideRisky = !cfg.hideRisky; changed(); });
         if (over(x, y, bw(sus), 50)) tip(sus, List.of(Ui.Line.of("Prix qui ressemblent à une manipulation du marché.", Ui.Tone.DIM)));
-        return x + bw(sus);
     }
 
     private void drawSearch(int x, int y, int sw) {
@@ -742,36 +733,9 @@ public final class SkyFlipScreen extends Screen {
         }
     }
 
-    private static String shortCoins(double v) {
-        String[] suf = {"B", "M", "k"};
-        double[] mul = {1e9, 1e6, 1e3};
-        for (int j = 0; j < 3; j++) if (v >= mul[j]) return trim(v / mul[j]) + suf[j];
-        return trim(v);
-    }
-
-    private static String trim(double v) {
-        double q = Math.round(v * 1000) / 1000.0;
-        return q == Math.rint(q) ? Long.toString((long) q) : Double.toString(q);
-    }
-
-    /** "5k", "1,2m", "2.5b", "150000", "1 000 000" -> pieces ; vide -> 0 (pas de borne) ; illisible -> -1. */
-    static double parseCoins(String t) {
-        t = t.trim().toLowerCase(Locale.ROOT).replace(",", ".").replace(" ", "");
-        if (t.isEmpty()) return 0;
-        double mul = 1;
-        char last = t.charAt(t.length() - 1);
-        if (last == 'k') mul = 1e3; else if (last == 'm') mul = 1e6; else if (last == 'b') mul = 1e9;
-        if (mul > 1) t = t.substring(0, t.length() - 1);
-        try { double v = Double.parseDouble(t) * mul; return v >= 0 && !Double.isInfinite(v) ? v : -1; }
-        catch (NumberFormatException e) { return -1; }
-    }
-
-    /** Texte modifiable d'une valeur : 5000000 -> "5m", 0 -> "". */
-    private static String editable(double v) { return v <= 0 ? "" : shortCoins(v).toLowerCase(Locale.ROOT); }
-
-    /** Frappe au clavier dans le champ actif : recherche, min / max ou duree des popups. Entree valide. */
+    /** Frappe au clavier dans le champ actif : recherche ou duree des popups. Entree valide. */
     private void type() {
-        if (!searchFocus && numFocus < 0 && !secFocus) return;
+        if (!searchFocus && !secFocus) return;
         String add = keys.typed();
         int e = keys.edit();
         if (searchFocus) {
@@ -782,28 +746,11 @@ public final class SkyFlipScreen extends Screen {
             if (q.length() > 30) q = q.substring(0, 30);
             if (!q.equals(cfg.search)) { cfg.search = q; listScroll.reset(); changed(); }
             if (e == 2) searchFocus = false;
-        } else if (numFocus >= 0) {
-            if (e == 1 && !numBuf.isEmpty()) numBuf = numBuf.substring(0, numBuf.length() - 1);
-            for (char ch : add.toCharArray()) if ((Character.isDigit(ch) || ".,kmb".indexOf(ch) >= 0) && numBuf.length() < 12) numBuf += ch;
-            if (e == 2) commitNum();
         } else {
             if (e == 1 && !secBuf.isEmpty()) secBuf = secBuf.substring(0, secBuf.length() - 1);
             for (char ch : add.replace('.', ',').toCharArray()) if (secBuf.length() < 4 && (Character.isDigit(ch) || ch == ',' && !secBuf.contains(","))) secBuf += ch;
             if (e == 2) commitSec();
         }
-    }
-
-    /** Applique le min / max tape s'il est lisible ; sinon l'ancienne valeur reste. */
-    private void commitNum() {
-        int i = numFocus;
-        numFocus = -1;
-        String k = pg.filterKey();
-        if (i < 0 || k.isEmpty()) return;
-        double v = parseCoins(numBuf);
-        if (v < 0) return;
-        double[] r = Ui.range(client.config(), k);
-        if (i == 0) Ui.setRange(client.config(), k, v, r[1]); else Ui.setRange(client.config(), k, r[0], v);
-        changed();
     }
 
     // ---- liste
@@ -993,8 +940,7 @@ public final class SkyFlipScreen extends Screen {
         int right = c.w - M, y = 208, h = c.h - M - 62 - y, x = M + 12, w = right - 12 - x, n = 0;
         for (Ui.Section s : pg.sections()) n = Math.max(n, s.size());
         int left = titleBar(n);
-        c.box(left, 135, right - 6 - left, 50, 25, TOOL);
-        drawFilters(left, 135, right - 6 - left);
+        filters(left, right - 6, 135, 340);
         c.box(M, y, right - M, h, 26, GLASS);
         List<It> its = items(w);
         if (its.isEmpty()) { drawList(x, y, w, h); return; }
@@ -1693,7 +1639,7 @@ public final class SkyFlipScreen extends Screen {
         c.end();
         int[] b1 = client.toasts.drawSample(g, k, this.width, this.height);
         int[] b2 = client.toasts.drawGoalSample(g, k, this.width, this.height);
-        c.begin(g, this.font);
+        c.begin(g);
         int[][] r = {null, {(int) (k.hudX * this.width), (int) (k.hudY * this.height), b1[0], b1[1]},
                 {(int) (k.goalX * this.width), (int) (k.goalY * this.height), b2[0], b2[1]}};
         int over = inBox(r[1], gx, gy, 3) ? 1 : inBox(r[2], gx, gy, 3) ? 2 : 0;

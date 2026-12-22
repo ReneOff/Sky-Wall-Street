@@ -17,7 +17,7 @@ final class Toasts {
     private static final int MAX = 360, PAD = 12, GAP = 18, LINE_H = 21;
     static final int GOOD = 0xFFB7D8C4, WARN = 0xFFE6C79C, INFO = 0xFFA6B7CE, BAD = 0xFFE79C97, TEXT = 0xFFFFFFFF, DIM = 0xFFE3E7ED;
     private static final Canvas.Fill BACK = Canvas.Fill.flat(0xF00B0E13, 0x40D6DEEA);   // presque noir : le texte se lit sur n'importe quel decor
-    private final Canvas c = new Canvas(true);
+    private final Canvas c = new Canvas();
 
     record GoalRow(String name, long have, long need) {}
     record Goal(String title, List<GoalRow> rows, boolean done) {}
@@ -41,17 +41,7 @@ final class Toasts {
 
     private static double easeOut(double t) { t = Math.max(0, Math.min(1, t)); double u = 1 - t; return 1 - u * u * u; }
     private static double easeInOut(double t) { t = Math.max(0, Math.min(1, t)); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
-    Object fontObj;   // renseigne aussi par l'ecran (sa propre police) ; sinon retrouve par reflexion
     java.util.function.Supplier<Object> screen = () -> null;
-
-    private Object font() {
-        if (fontObj != null) return fontObj;
-        Minecraft mc = Minecraft.getInstance();
-        try { fontObj = Minecraft.class.getField("font").get(mc); } catch (Throwable t) {
-            try { fontObj = Minecraft.class.getMethod("font").invoke(mc); } catch (Throwable t2) { /* pas de police : rien ne s'affiche */ }
-        }
-        return fontObj;
-    }
 
     /** {largeur, hauteur} de l'ecran en pixels GUI. */
     static int[] guiSize() {
@@ -76,7 +66,7 @@ final class Toasts {
 
     /** Toile a la taille choisie par le joueur : un point = un demi-pixel GUI x l'echelle du popup. */
     private void begin(GuiGraphicsExtractor g, double scale) {
-        c.begin(g, (net.minecraft.client.gui.Font) font(), Math.max(1, Minecraft.getInstance().getWindow().getGuiScale()) * scale / 2);
+        c.begin(g, Math.max(1, Minecraft.getInstance().getWindow().getGuiScale()) * scale / 2);
     }
 
     /** Point de la toile qui correspond a un pixel GUI. */
@@ -158,7 +148,7 @@ final class Toasts {
         if (scr instanceof SkyFlipScreen || scr instanceof SplashScreen) return;
         try {
             List<Goal> gl = goals.get();
-            if (!gl.isEmpty() && font() != null) {
+            if (!gl.isEmpty()) {
                 int[] gs = guiSize();
                 begin(g, cfg.goalScale);
                 drawGoals(gl, at((int) (cfg.goalX * gs[0]), cfg.goalScale), at((int) (cfg.goalY * gs[1]), cfg.goalScale), cfg.goalAlpha);

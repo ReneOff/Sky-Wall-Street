@@ -406,7 +406,7 @@ public final class Views {
             addRisk(det, reasons);
             double cost = a.opportunity() + a.purchase();
             cards.add(item(c, a.item(), "+" + Fmt.coins(a.profit()), cost > 0 ? Fmt.pct(a.profit() / cost) : (a.forge() ? "forge" : "craft"),
-                    Tone.GOOD, !reasons.isEmpty(), a.profit(), craftShort(c, a, !reasons.isEmpty())).withDetail(det, craftSchema(c, a), 0));
+                    Tone.GOOD, !reasons.isEmpty(), a.profit(), craftShort(c, a, !reasons.isEmpty())).withDetail(det, craftSchema(c, a), 0).withSale(0, a.volumeKnown() ? a.daysToSell() : Double.NaN));
             total += a.profit();
         }
         cards.sort(Comparator.comparingDouble(Card::value).reversed());
@@ -601,7 +601,7 @@ public final class Views {
                 }
                 addRisk(det, reasons);
                 Card k = new Card("item", a.item(), name, "+" + Fmt.coins(best.gain()), crafts, best.gain() > 0 ? Tone.GOOD : Tone.WARN,
-                        !reasons.isEmpty(), best.gain(), tip, parts).withDetail(det, parts, limit);
+                        !reasons.isEmpty(), best.gain(), tip, parts).withDetail(det, parts, limit).withSale(0, a.volumeKnown() ? a.daysToSell() : Double.NaN);
                 (plan.longChain() ? longC : simple).add(k);
             }
         }
@@ -882,7 +882,7 @@ public final class Views {
                 out.add(b.toString());
             }
         }
-        if (p.hidden() > 0) out.add("§8" + p.hidden() + " tuile(s) cachée(s) par ton filtre de prix.");
+        if (p.hidden() > 0) out.add("§8" + p.hidden() + " tuile(s) cachée(s) par tes filtres.");
         if (n == 0) out.add("§7" + p.empty());
         return out;
     }

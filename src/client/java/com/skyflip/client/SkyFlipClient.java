@@ -114,6 +114,7 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        Thread.ofPlatform().daemon().name("sws-police").start(Canvas::warm);
         dir = FabricLoader.getInstance().getConfigDir().resolve("skyflip");
         store = new Store(dir);
         cfg = store.config();
@@ -190,7 +191,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     }
 
     /** Page avec les filtres de tranche de prix / prix suspects appliques (c'est ce que voit le joueur). */
-    public Ui.Page filteredPage(String id) { return Ui.filter(page(id), cfg); }
+    public Ui.Page filteredPage(String id) { return Ui.sorted(Ui.filter(page(id), cfg), cfg); }
 
     public Config config() { return cfg; }
 
@@ -241,15 +242,6 @@ public final class SkyFlipClient implements ClientModInitializer {
         synchronized (lock) { if (!cfg.priceBlacklist.remove(n)) cfg.priceBlacklist.add(n); }
         dirty.set(true);
         ex.execute(this::saveAll);
-    }
-
-    private static double parseCoins(String t) {
-        t = t.trim().toLowerCase(Locale.ROOT).replace(",", ".").replace(" ", "");
-        double mul = 1;
-        if (t.endsWith("k")) { mul = 1e3; t = t.substring(0, t.length() - 1); }
-        else if (t.endsWith("m")) { mul = 1e6; t = t.substring(0, t.length() - 1); }
-        else if (t.endsWith("b")) { mul = 1e9; t = t.substring(0, t.length() - 1); }
-        return Double.parseDouble(t) * mul;
     }
 
     String skullTexture(String id) { return repo.skulls.get(Ids.norm(id)); }
@@ -1011,11 +1003,11 @@ public final class SkyFlipClient implements ClientModInitializer {
     }
 
     /** Sous-commandes proposees avec Tab apres "/sws ". */
-    static final String[] SUBS = {"sell", "craft", "farm", "prix", "pins", "sacks", "notifs", "hud", "cmds", "chat", "price", "min", "max",
+    static final String[] SUBS = {"sell", "craft", "farm", "prix", "pins", "sacks", "notifs", "hud", "cmds", "chat", "price",
             "tax", "check", "search", "refresh", "icons", "config", "dump", "debug", "test"};
     static final String[] PAGE_ARGS = {"sell", "craft", "farm", "prix", "pins", "sacks", "cmds"};
 
-    /** Autocompletion : 1er mot = sous-commande ; puis pages (chat/min/max), noms d'items (price), cles de reglage (config). */
+    /** Autocompletion : 1er mot = sous-commande ; puis pages (chat), noms d'items (price), cles de reglage (config). */
     private java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggest(com.mojang.brigadier.suggestion.SuggestionsBuilder b) {
         String rem = b.getRemaining();
         int sp = rem.lastIndexOf(' ');
@@ -1031,8 +1023,8 @@ public final class SkyFlipClient implements ClientModInitializer {
             int n = 0;
             for (String name : new java.util.TreeSet<>(repo.idToName.values()))
                 if (name.toLowerCase(Locale.ROOT).startsWith(typed) && n++ < 40) o.suggest(name);
-        } else if (w.length <= 2 && (first.equals("chat") || first.equals("min") || first.equals("max"))) {
-            for (String x : PAGE_ARGS) if (x.startsWith(last) && (!first.equals("chat") || !x.equals("pins"))) o.suggest(x);
+        } else if (w.length <= 2 && first.equals("chat")) {
+            for (String x : PAGE_ARGS) if (x.startsWith(last) && !x.equals("pins")) o.suggest(x);
         } else if (w.length <= 2 && first.equals("config")) {
             for (java.lang.reflect.Field f : Config.class.getFields())
                 if (!java.lang.reflect.Modifier.isStatic(f.getModifiers()) && f.getName().toLowerCase(Locale.ROOT).startsWith(last)) o.suggest(f.getName());
@@ -1052,20 +1044,6 @@ public final class SkyFlipClient implements ClientModInitializer {
             }
             if (sub.equals("price") && p.length >= 2) { showPrice(args.substring(6).trim()); return; }
             if (sub.equals("splash")) { openPage("splash"); return; }
-            if ((sub.equals("min") || sub.equals("max")) && p.length >= 3) {
-                String pid = PAGES.get(p[1].toLowerCase(Locale.ROOT));
-                if (pid == null || !(pid.equals("sell") || pid.equals("craft") || pid.equals("farm") || pid.equals("alerts"))) {
-                    say("§cUtilise : /sws " + sub + " <sell|craft|farm|prix> <valeur>   ex : /sws min prix 5k   (0 = pas de limite)");
-                    return;
-                }
-                double v = parseCoins(p[2]);
-                double[] r = com.skyflip.core.Ui.range(cfg, pid);
-                if (sub.equals("min")) com.skyflip.core.Ui.setRange(cfg, pid, v, r[1]); else com.skyflip.core.Ui.setRange(cfg, pid, r[0], v);
-                dirty.set(true);
-                saveAll();
-                say("§a" + sub + " " + pid + " = " + Fmt.exact((long) v) + " coins");
-                return;
-            }
             String page = PAGES.get(sub.equals("price") ? "prix" : sub);
             if (page != null) {
                 if (p.length > 1 && p[1].equalsIgnoreCase("chat")) chatPage(page); else openPage(page);
