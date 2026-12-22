@@ -336,7 +336,7 @@ final class Canvas {
 
     /** blit n'accepte que des tailles entieres : tout est compte en 64e de point, sinon les coins ondulent hors 1080p. */
     private void slice(int x, int y, int w, int h, double u, double v, double sw, double sh) {
-        if (w > 0) g.blit(RenderPipelines.GUI_TEXTURED, FOND, x, y, (float) (u * 64), (float) (v * 64), w, h, (int) Math.round(sw * 64), (int) Math.round(sh * 64), FW * 64, FH * 64, 0xF4FFFFFF);
+        if (w > 0) g.blit(RenderPipelines.GUI_TEXTURED, FOND, x, y, (float) (u * 64), (float) (v * 64), w, h, (int) Math.round(sw * 64), (int) Math.round(sh * 64), FW * 64, FH * 64, 0xD2FFFFFF);
     }
 
     /** Largeur du contour fixe sur une ligne de l'image du fond : 3 points, plus l'arrondi des coins (rayon 32). */

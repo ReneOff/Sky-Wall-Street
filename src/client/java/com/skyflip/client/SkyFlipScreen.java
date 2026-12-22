@@ -29,7 +29,7 @@ import java.util.Map;
 public final class SkyFlipScreen extends Screen {
     // ---- couleurs : noir profond, ardoise, ivoire ; menthe = gain ou possede, sable = manque ou attention, rouge = perte
     private static final int TEXT = 0xFFEFE8E4, SOFT = 0xFFC2CAD6, INK = 0xFF12161D, GOOD = 0xFFB7D8C4, WARN = 0xFFE6C79C, BAD = 0xFFE79C97,
-            IVORY = 0xFFFFFAF7, SLATE = 0xFFA6B7CE, BG = 0xFF07080A, LINE = 0x1AD6DEEA;
+            IVORY = 0xFFFFFAF7, SLATE = 0xFFA6B7CE, LINE = 0x1AD6DEEA;
     static final Fill GLASS = new Fill(150, 0x5C4A5A74, 0xA30E1219, 0.45, 0x3A56637A, 0x29D6DEEA),
             BTN = new Fill(120, 0x33A0B4D2, 0x23909FBE, 0.5, 0x12788CAA, 0x2ED6DEEA),
             MAIN = new Fill(105, 0xFFF3EBE7, 0xFFD9D3D3, 0.45, 0xFFA9B8CC, 0),
@@ -69,11 +69,11 @@ public final class SkyFlipScreen extends Screen {
     private double frameDt = 0;
     /** Parallaxe du fond, de -1 a 1 : suit la souris avec retard. */
     private double lightX = Double.NaN, lightY = Double.NaN;
-    private final long openedAt = System.nanoTime();
-    /** Couleur de depart du fondu d'entree, posee par l'ecran d'accueil juste avant l'ouverture (0 = fondu noir classique). */
-    static int pendingEnterColor = 0;
-    private final int enterColor;
-    private static final double ENTER_MS = 160;
+    /** Pose par l'ecran d'accueil juste avant l'ouverture : le logo se dissout par-dessus le mod. */
+    static boolean fromSplash = false;
+    private final boolean zoomIn;
+    /** Avancee de l'entree (ms) ; compte par petits pas : la premiere image, plus lente, ne mange pas l'animation. */
+    private double enterMs = 0;
 
     // selection : onglet d'origine + identite de la carte ; fiche = vue complete de cet item
     private String selKey = "";
@@ -120,8 +120,8 @@ public final class SkyFlipScreen extends Screen {
         load();
         this.ver = client.version();
         this.filterSig = filterSig();
-        this.enterColor = pendingEnterColor;
-        pendingEnterColor = 0;
+        this.zoomIn = fromSplash;
+        fromSplash = false;
     }
 
     // ---------------------------------------------------------------- cycle de vie
@@ -547,6 +547,12 @@ public final class SkyFlipScreen extends Screen {
         refresh();
         hits.clear();
         tooltip = null;
+        enterMs += Math.min(34, frameDt);
+        double in = Math.min(1, enterMs / SplashScreen.EXIT_MS);
+        float z = zoomIn ? (float) (1 - 0.12 * Math.pow(1 - in, 3)) : 1;   // le mod avance vers le joueur pendant que le logo se dissout
+        g.pose().pushMatrix();
+        g.pose().translate(width / 2f * (1 - z), height / 2f * (1 - z));
+        g.pose().scale(z, z);
         c.begin(g);
         mx = c.fromGui(mouseX);
         my = c.fromGui(mouseY);
@@ -585,7 +591,8 @@ public final class SkyFlipScreen extends Screen {
         if (click || a != 0) todo = null;
         if (click) onClick();
         c.end();
-        fadeIn(g);
+        g.pose().popMatrix();
+        fadeIn(g, in);
     }
 
     private void onClick() {
@@ -597,17 +604,12 @@ public final class SkyFlipScreen extends Screen {
         }
     }
 
-    /**
-     * Fondu d'entree : depuis le noir, ou depuis la couleur exacte du logo plein ecran quand on vient de l'accueil
-     * (elle glisse vers le fond du mod puis se dissout, sans coupure).
-     */
-    private void fadeIn(GuiGraphicsExtractor g) {
-        double q = (System.nanoTime() - openedAt) / 1e6 / (enterColor != 0 ? ENTER_MS : 380);
+    /** Entree : le logo de l'accueil se dissout par-dessus le mod ; sans accueil, simple fondu depuis le noir. */
+    private void fadeIn(GuiGraphicsExtractor g, double q) {
         if (q >= 1) return;
         g.nextStratum();
-        double t = Math.min(1, q * 1.6), a = enterColor != 0 ? 1 - q * q * (3 - 2 * q) : (1 - q) * (1 - q);
-        int col = enterColor != 0 ? Canvas.mix(enterColor, BG, t * t * (3 - 2 * t)) : 0;
-        g.fill(0, 0, this.width, this.height, (int) Math.round(255 * a) << 24 | col & 0xFFFFFF);
+        if (zoomIn) SplashScreen.drawExit(g, width, height, q);
+        else g.fill(0, 0, width, height, (int) Math.round(255 * (1 - q) * (1 - q)) << 24);
     }
 
     // ---------------------------------------------------------------- navigation

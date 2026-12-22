@@ -12,9 +12,8 @@ import java.lang.reflect.Method;
  *
  * Intro (~1 s) : le logo arrive du fond de l'ecran (perspective 1/z, acceleration jusqu'a l'impact, traine de profondeur,
  * legere rotation qui se redresse), impact (onde + micro-secousse), gonfle, se contracte d'un coup, puis rebond amorti.
- * Clic : la camera plonge aussitot dans le centre exact du logo (environ 0,14 s, zoom exponentiel, pivot fixe).
- * En fin de zoom, le detail agrandi se fond dans une teinte unie (#535963) ; le mod s'ouvre avec un fondu
- * adaptatif qui part de cette teinte et glisse vers celle du menu : pas de noir, pas de coupure.
+ * Clic : la camera plonge dans le centre exact du logo (0,24 s, zoom exponentiel, pivot fixe). Des que sa partie pleine
+ * couvre l'ecran, le mod s'ouvre dessous ; le logo continue de grossir en ralentissant et se dissout (drawExit).
  *
  * Dessin par reflexion (blit + pose), comme le reste du mod. Sans blit : le mod s'ouvre directement.
  */
@@ -22,19 +21,17 @@ public final class SplashScreen extends Screen {
     private static final int TEX_W = 1199, TEX_H = 1155;
     // partie visible du PNG (le reste est transparent) : seule elle est cliquable
     private static final int VIS_X0 = 1, VIS_Y0 = 2, VIS_X1 = 1198, VIS_Y1 = 1154;
-    // 1.9.3 : la plongee se fait depuis le centre exact du logo (pivot fixe : le logo grossit sur place, sans glisser).
-    // Le carre de 128 px autour du centre est opaque ; sa couleur moyenne sert de voile de fin et de depart au fondu du menu.
-    private static final float DIVE_X = TEX_W / 2f, DIVE_Y = TEX_H / 2f, DIVE_HALF = 64f;
-    private static final int DIVE_COLOR = 0xFF535963;
-    private static final double VEIL_FROM = 0.72;   // part du zoom ou le voile de couleur commence
+    // autour du centre exact du logo, ce rectangle est entierement opaque : a l'ecran, il cache l'ouverture du mod
+    private static final double FULL_W = 540, FULL_H = 300;
 
     // intro (ms)
     private static final double A_END = 420, B_END = 560, C_END = 650, D_END = 1300, WAVE_MS = 480;
     private static final double SPEED = 4.0 / 3;   // 1.8.6 : toutes les animations 1/3 plus rapides (durees x 0,75)
     private static final double INTRO = SPEED * 1.2;   // arrivee du logo : encore 20 % plus rapide
     private static final double Z0 = 14;          // profondeur de depart (1 = taille finale)
-    // clic (ms)
-    private static final double ZOOM_MS = 228, ENGULF = 0.82;   // ENGULF : part du zoom ou l'ecran est couvert
+    // clic (ms) : meme vitesse de zoom a la fin de la plongee et au debut de la sortie
+    private static final double DIVE_MS = 240, EXIT_ZOOM = 2.8;
+    static final double EXIT_MS = 400;
 
     private static Method blit, pushM, popM, transM, scaleM, rotM;
     private static Object pipeline, logoId, smallId;
@@ -46,7 +43,6 @@ public final class SplashScreen extends Screen {
     private final long t0 = System.nanoTime();
     private long clickAt = 0, lastFrame = 0;
     private double hover = 0, clickScale = 1;
-    private float clickPx, clickPy;              // position ecran du point vise au moment du clic
     private boolean opened = false;
 
     public SplashScreen(SkyFlipClient client) {
@@ -147,7 +143,7 @@ public final class SplashScreen extends Screen {
      * Dessine le logo entier, le point (px, py) de la texture place en (ax, ay) a l'ecran, echelle s (unites GUI par pixel
      * de texture), rotation rot (radians) autour de ce point. Proportions toujours gardees (meme echelle en x et y).
      */
-    private void logo(GuiGraphicsExtractor g, float ax, float ay, float px, float py, double s, double rot, double alpha) {
+    private static void logo(GuiGraphicsExtractor g, float ax, float ay, float px, float py, double s, double rot, double alpha) {
         int a = (int) Math.round(255 * clamp(alpha));
         if (a <= 0 || s <= 0) return;
         int color = (a << 24) | 0xFFFFFF;
@@ -165,7 +161,7 @@ public final class SplashScreen extends Screen {
                 int w = (int) Math.round(TEX_W * s), h = (int) Math.round(TEX_H * s);
                 blit.invoke(g, pipeline, logoId, Math.round(ax - px * (float) s), Math.round(ay - py * (float) s), 0f, 0f, w, h, TEX_W, TEX_H, TEX_W, TEX_H, color);
             }
-        } catch (Throwable t) { openMod(); }
+        } catch (Throwable t) { blit = null; }   // dessin impossible : le mod s'ouvre a l'image suivante
     }
 
     // ---------------------------------------------------------------- courbes
@@ -211,7 +207,7 @@ public final class SplashScreen extends Screen {
         double base = Math.min(this.width * 0.35, this.height * 0.30 * TEX_W / TEX_H) / TEX_W;
         float midX = TEX_W / 2f, midY = TEX_H / 2f;
 
-        if (clickAt != 0) { drawDive(g, (now - clickAt) / 1e6 * SPEED, base, cx, cy); return; }
+        if (clickAt != 0) { drawDive(g, (now - clickAt) / 1e6 / DIVE_MS); return; }
 
         double f = introScale(t);
         // survol (une fois l'intro posee) : +3 %, adouci
@@ -246,38 +242,24 @@ public final class SplashScreen extends Screen {
         if (keys.leftClicked() && t >= A_END && over) {
             clickAt = now;
             clickScale = base * f;
-            clickPx = cx + (DIVE_X - midX) * (float) clickScale;
-            clickPy = cy + (DIVE_Y - midY) * (float) clickScale;
         }
     }
 
-    /** Plongee dans le logo apres le clic. t = ms depuis le clic. */
-    private void drawDive(GuiGraphicsExtractor g, double t, double base, float cx, float cy) {
-        double p = t / ZOOM_MS, s1 = clickScale;
-        // echelle ou le carre plein couvre tout l'ecran une fois centre (+10 % de marge)
-        double cover = Math.max(this.width, this.height) / (2 * DIVE_HALF) * 1.10;
-        double pe = clamp(p / ENGULF);
-        // zoom exponentiel (vitesse de camera constante en log) avec progression cubique = acceleration tres marquee
-        double s = s1 * Math.pow(cover / s1, easeInCubic(pe));
-        double k = smooth(pe);
-        float ax = (float) (clickPx + (cx - clickPx) * k), ay = (float) (clickPy + (cy - clickPy) * k);
+    /** Echelle ou la partie pleine du logo couvre tout l'ecran (+2 % de marge). */
+    private static double cover(int w, int h) { return Math.max(w / FULL_W, h / FULL_H) * 1.02; }
 
-        if (pe < 1) {                                                   // flou de vitesse : echos legerement en avance
-            logo(g, ax, ay, DIVE_X, DIVE_Y, s * 1.05, 0, 0.16 * pe);
-            logo(g, ax, ay, DIVE_X, DIVE_Y, s * 1.11, 0, 0.09 * pe);
-        }
-        logo(g, ax, ay, DIVE_X, DIVE_Y, s, 0, 1);
-
-        // fin du zoom : le detail agrandi se fond dans une teinte unie, celle ou le menu commence (aucune coupure)
-        double veil = smooth(clamp((pe - VEIL_FROM) / (1 - VEIL_FROM)));
-        if (veil > 0) {
-            try { g.getClass().getMethod("nextStratum").invoke(g); } catch (Throwable ignored) { }
-            g.fill(0, 0, this.width, this.height, ((int) Math.round(255 * veil)) << 24 | (DIVE_COLOR & 0xFFFFFF));
-        }
-
-        if (pe >= 1) {                                                  // ecran englouti : le mod prend le relais en partant de cette couleur
-            SkyFlipScreen.pendingEnterColor = DIVE_COLOR;
+    /** Plongee dans le logo apres le clic. p = 0 au clic, 1 quand le logo couvre l'ecran. */
+    private void drawDive(GuiGraphicsExtractor g, double p) {
+        p = clamp(p);
+        logo(g, width / 2f, height / 2f, TEX_W / 2f, TEX_H / 2f, clickScale * Math.pow(cover(width, height) / clickScale, p * p), 0, 1);
+        if (p >= 1) {
+            SkyFlipScreen.fromSplash = true;
             openMod();
         }
+    }
+
+    /** Par-dessus le mod qui vient de s'ouvrir : le logo grossit encore et se dissout. q de 0 a 1. */
+    static void drawExit(GuiGraphicsExtractor g, int w, int h, double q) {
+        if (ensureBlit()) logo(g, w / 2f, h / 2f, TEX_W / 2f, TEX_H / 2f, cover(w, h) * Math.exp(EXIT_ZOOM * easeOutCubic(q)), 0, 1 - smooth(q));
     }
 }
