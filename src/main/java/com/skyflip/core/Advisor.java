@@ -62,14 +62,14 @@ public final class Advisor {
         List<Recipe> rs = byOutput.getOrDefault(id, List.of());
         if (rs.isEmpty()) return List.of("Aucune recette connue pour cet item.");
         PriceBook.Valuation out = pb.sell(id, cfg);
-        if (out == null) return List.of("Aucun prix de vente en ce moment (ni Bazaar, ni BIN a l'AH).");
+        if (out == null) return List.of("Aucun prix de vente en ce moment (ni Bazaar, ni BIN à l'AH).");
         PriceBook.Bz bzo = pb.bz(id);
         if (bzo != null && bzo.highestBid() > 0 && bzo.lowestAsk() / bzo.highestBid() - 1 > cfg.maxCraftSpread)
-            return List.of(String.format(java.util.Locale.ROOT, "Prix peu fiable : %.0f %% d'ecart entre offre et ordre d'achat (max %.0f %%).",
+            return List.of(String.format(java.util.Locale.ROOT, "Prix peu fiable : %.0f %% d'écart entre offre et ordre d'achat (max %.0f %%).",
                     (bzo.lowestAsk() / bzo.highestBid() - 1) * 100, cfg.maxCraftSpread * 100));
-        if (!out.volumeKnown() && !cfg.allowUnknownAhVolume) return List.of("Ventes a l'AH inconnues : le mod n'a pas encore vu assez de ventes de cet item.");
+        if (!out.volumeKnown() && !cfg.allowUnknownAhVolume) return List.of("Ventes à l'AH inconnues : le mod n'a pas encore vu assez de ventes de cet item.");
         if (!out.bazaar() && out.volumeKnown() && out.demandPerDay() < cfg.ahMinSalesPerDay)
-            return List.of(String.format(java.util.Locale.ROOT, "Se vend trop peu a l'AH : %.1f par jour (minimum %.0f).", out.demandPerDay(), cfg.ahMinSalesPerDay));
+            return List.of(String.format(java.util.Locale.ROOT, "Se vend trop peu à l'AH : %.1f par jour (minimum %.0f).", out.demandPerDay(), cfg.ahMinSalesPerDay));
         Map<String, Long> inv = new HashMap<>();
         sack.forEach((k, v) -> { if (v > 0) inv.merge(Ids.norm(k), v, Long::sum); });
         Advice best = null;
@@ -81,13 +81,13 @@ public final class Advisor {
             for (String ing : r.ingredients().keySet()) {
                 String iid = Ids.norm(ing);
                 if (!iid.equals(Ids.COIN) && inv.getOrDefault(iid, 0L) < r.ingredients().get(ing) && Double.isNaN(pb.buyCost(iid, cfg)))
-                    return List.of("Ingredient sans prix d'achat (a farmer toi-meme) : " + name.apply(iid) + ".");
+                    return List.of("Ingrédient sans prix d'achat (à farmer toi-même) : " + name.apply(iid) + ".");
             }
-            if (liquidityCap(r, 0) < 1) return List.of("Le marche n'en achete pas assez pour le conseiller (vente estimee trop longue).");
+            if (liquidityCap(r, 0) < 1) return List.of("Le marché n'en achète pas assez pour le conseiller (vente estimée trop longue).");
             Advice a = bestPlan(r, inv, 0);
             if (a != null && (best == null || a.profit() > best.profit())) best = a;
         }
-        if (best == null) return List.of("Tu n'as plus aucun de ses ingredients dans tes sacks (" + String.join(", ", new LinkedHashSet<>(none)) + ").");
+        if (best == null) return List.of("Tu n'as plus aucun de ses ingrédients dans tes sacks (" + String.join(", ", new LinkedHashSet<>(none)) + ").");
         if (!passes(best))
             return List.of(best.profit() < 0
                     ? "Plus rentable aux prix actuels : " + best.batches() + " craft(s) = perte de " + Fmt.exact(Math.round(-best.profit())) + " coins."

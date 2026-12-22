@@ -13,16 +13,13 @@ public final class Fmt {
         return String.format(Locale.ROOT, "%.1f", v);
     }
 
-    public static String qty(long q) {
-        return String.format(Locale.ROOT, "%,d", q);
-    }
-
     public static String days(double d) {
         if (Double.isNaN(d)) return "?";
         if (Double.isInfinite(d)) return "jamais";
-        if (d < 1.0 / 24) return "< 1h";
-        if (d < 1) return String.format(Locale.ROOT, "%.0fh", d * 24);
-        return String.format(Locale.ROOT, "%.1fj", d);
+        if (d < 1.0 / 24) return "< 1 h";
+        if (d < 1) return String.format(Locale.ROOT, "%.0f h", d * 24);
+        if (d > 365) return "> 1 an";
+        return String.format(Locale.ROOT, d < 10 ? "%.1f j" : "%.0f j", d);
     }
 
     /** Entier exact avec espaces : 1 234 567 (jamais d'abreviation "k"). */

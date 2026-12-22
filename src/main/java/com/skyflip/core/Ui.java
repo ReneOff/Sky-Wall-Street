@@ -86,7 +86,7 @@ public final class Ui {
 
     /** Onglets (id, libelle) dans l'ordre d'affichage. */
     public static final String[][] TABS = {
-            {"sell", "Vendre"}, {"craft", "Crafts"}, {"farm", "A farmer"}, {"alerts", "Prix"}, {"pins", "Epingles"},
+            {"sell", "Vendre"}, {"craft", "Crafts"}, {"farm", "À farmer"}, {"alerts", "Prix"}, {"pins", "Épingles"},
             {"sacks", "Sacks"}, {"notifs", "Notifications"}, {"hud", "HUD"}, {"cmds", "Commandes"}
     };
 

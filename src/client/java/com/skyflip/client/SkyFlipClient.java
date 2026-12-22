@@ -88,7 +88,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     private volatile Advisor advisor;
     private volatile Map<String, Double> ahSnapshot = new HashMap<>();
     private volatile String recipeInfo = "recettes : chargement...";
-    private volatile String status = "demarrage...";
+    private volatile String status = "démarrage...";
     private volatile long pricesAt = 0;
     private volatile long bazaarAt = 0;   // lastUpdated du dernier carnet Bazaar recu
     private volatile Map<String, Ui.Page> pages = new HashMap<>();
@@ -186,7 +186,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         String title = id;
         for (String[] t : Ui.TABS) if (t[0].equals(id)) title = t[1];
         return new Ui.Page(id, title, id.equals("notifs") || id.equals("hud") ? "" : status, new String[]{"", "", "", ""}, new int[]{40, 20, 20, 20}, List.of(),
-                "Donnees en cours de chargement (" + status + "). Reviens dans quelques secondes.");
+                "Données en cours de chargement (" + status + "). Reviens dans quelques secondes.");
     }
 
     /** Page avec les filtres de tranche de prix / prix suspects appliques (c'est ce que voit le joueur). */
@@ -445,7 +445,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             repo.load(dir.resolve("neu-repo.zip"));
             if (off) repo.mergeNames(official.idToName);
             status = "NEU " + repo.neuVersion + " | items officiels : " + (off ? official.ids.size() + " (v" + official.version + ")" : "indisponibles")
-                    + " | " + repo.recipes.size() + " recettes (" + repo.filteredOut + " decrafts/circulaires ecartes)";
+                    + " | " + repo.recipes.size() + " recettes (" + repo.filteredOut + " decrafts/circulaires écartés)";
         } catch (Exception e) {
             status = "recettes indisponibles : " + e.getMessage();
             LOG.warn("Recettes", e);
@@ -475,9 +475,9 @@ public final class SkyFlipClient implements ClientModInitializer {
             RecipeFilter.Validation v = RecipeFilter.validate(list, known);
             if (v.applied()) {
                 list = v.kept();
-                info = list.size() + " recettes valides (" + v.removed().size() + " obsoletes retirees)";
+                info = list.size() + " recettes valides (" + v.removed().size() + " obsolètes retirées)";
             } else {
-                info = list.size() + " recettes (validation ignoree : " + v.reason() + ")";
+                info = list.size() + " recettes (validation ignorée : " + v.reason() + ")";
             }
         }
         recipeInfo = info;
@@ -573,7 +573,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             double modGross = in.net() / (1 - cfg.bzTaxNow());   // les lignes de "Sell Sacks Now" sont AVANT taxe (verifie : somme x (1 - taxe) = "You earn")
             double d = modGross / e.getValue()[1] - 1;
             out.add(e.getKey() + " : jeu " + Fmt.exact(e.getValue()[1]) + " | mod " + Fmt.exact(Math.round(modGross)) + " (" + Fmt.pct(d) + ")"
-                    + (have != e.getValue()[0] ? " | QTE jeu " + Fmt.exact(e.getValue()[0]) + " / mod " + Fmt.exact(have) : "") + (in.beyondBook() ? " | carnet insuffisant cote mod" : ""));
+                    + (have != e.getValue()[0] ? " | QTE jeu " + Fmt.exact(e.getValue()[0]) + " / mod " + Fmt.exact(have) : "") + (in.beyondBook() ? " | carnet insuffisant côté mod" : ""));
             sumGame += e.getValue()[1]; sumMod += modGross;
         }
         out.add("Lignes nommees : jeu " + Fmt.exact(Math.round(sumGame)) + " | mod " + Fmt.exact(Math.round(sumMod)) + " (" + Fmt.pct(sumGame > 0 ? sumMod / sumGame - 1 : 0) + ")");
@@ -589,11 +589,11 @@ public final class SkyFlipClient implements ClientModInitializer {
             }
         }
         out.add("Tout le sac : jeu " + Fmt.exact(g.total()) + " | mod " + Fmt.exact(Math.round(allMod)) + " (" + Fmt.pct(g.total() > 0 ? allMod / g.total() - 1 : 0) + ") | " + n + " items lus, " + noPrice + " sans prix Bazaar, " + unknown + " non reconnus");
-        if (!unpriced.isEmpty()) out.add("Sans prix Bazaar (id x quantite) : " + String.join(", ", unpriced));
+        if (!unpriced.isEmpty()) out.add("Sans prix Bazaar (id x quantité) : " + String.join(", ", unpriced));
         synchronized (lock) {
             List<String> never = sack.toOpen();
             if (sack.sackNames.isEmpty()) out.add("Sacks : ouvre \"Sack of Sacks\" une fois pour que je sache lesquels tu as.");
-            else out.add("Sacks a ouvrir ou pages manquantes (leur contenu manque dans le total du mod) : " + (never.isEmpty() ? "aucun" : String.join(", ", never)));
+            else out.add("Sacks à ouvrir ou pages manquantes (leur contenu manque dans le total du mod) : " + (never.isEmpty() ? "aucun" : String.join(", ", never)));
             out.add("Sacks lus : " + String.join(", ", sack.guis.keySet()));
         }
         if (g.someUnsold()) out.add("Le jeu signale des items invendables (pas assez d'ordres).");
@@ -833,7 +833,7 @@ public final class SkyFlipClient implements ClientModInitializer {
                 }
             }
         }
-        if (debug && skipped > 0) say("§7[debug] " + skipped + " changement(s) ignore(s) : deja lus dans le menu du sack");
+        if (debug && skipped > 0) say("§7[debug] " + skipped + " changement(s) ignoré(s) : déjà lus dans le menu du sack");
         dirty.set(true);
         sackDirty.set(true);
     }
@@ -856,18 +856,18 @@ public final class SkyFlipClient implements ClientModInitializer {
             PriceBook.Valuation v = p.sell(a.item(), cfg);
             double perDay = v == null || v.demandPerDay() < 0 ? -1 : v.demandPerDay() * (v.bazaar() ? cfg.fillShare : cfg.ahFillShare);
             String advice;
-            if (perDay < 0) advice = "§eVolume inconnu : verifie le marche avant de vendre.";
+            if (perDay < 0) advice = "§eVolume inconnu : vérifie le marché avant de vendre.";
             else {
                 double days = a.qty() / Math.max(perDay, 1e-9);
                 advice = days <= cfg.maxDaysToSell
-                        ? "§aConseil : vends maintenant " + (v.bazaar() ? "en sell offer" : "en BIN") + " (ecoulement : " + Fmt.days(days) + ")."
-                        : "§eConseil : vends par tranches d'environ " + Fmt.exact((long) perDay) + "/jour (tout ecouler = " + Fmt.days(days) + ").";
+                        ? "§aConseil : vends maintenant " + (v.bazaar() ? "en sell offer" : "en BIN") + " (écoulement : " + Fmt.days(days) + ")."
+                        : "§eConseil : vends par tranches d'environ " + Fmt.exact((long) perDay) + "/jour (tout écouler = " + Fmt.days(days) + ").";
             }
             String risk = riskNote(a.item());
             notify(cfg.nRise, "\u25B2 HAUSSE  " + repo.displayName(a.item()) + "  +" + Math.round(a.risePct() * 100) + "%",
-                    Fmt.coins(a.basis()) + " -> " + Fmt.coins(a.current()) + " l'unite, " + Fmt.exact(a.qty()) + " en stock\nGain potentiel : " + Fmt.coinsExact(a.gain())
+                    Fmt.coins(a.basis()) + " -> " + Fmt.coins(a.current()) + " l'unité, " + Fmt.exact(a.qty()) + " en stock\nGain potentiel : " + Fmt.coinsExact(a.gain())
                     + "\n" + Ids.stripColor(advice), Toasts.WARN);
-            if (risk != null) notify(cfg.nSuspect, "[!] PRIX SUSPECT  " + repo.displayName(a.item()), risk + "\nNe vends pas aveuglement : la hausse peut etre une manipulation.", Toasts.BAD);
+            if (risk != null) notify(cfg.nSuspect, "[!] PRIX SUSPECT  " + repo.displayName(a.item()), risk + "\nNe vends pas aveuglément : la hausse peut être une manipulation.", Toasts.BAD);
         }
         if (!alerts.isEmpty()) dirty.set(true);
     }
@@ -994,7 +994,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     }
 
     private void chatPage(String id) {
-        if (prices == null) { say("§eDonnees en cours de chargement (" + status + ")."); return; }
+        if (prices == null) { say("§eDonnées en cours de chargement (" + status + ")."); return; }
         for (String l : Views.toChat(filteredPage(id), cfg.topResults * 3)) say(l);
     }
 
@@ -1060,37 +1060,37 @@ public final class SkyFlipClient implements ClientModInitializer {
                 return;
             }
             switch (sub) {
-                case "goal" -> say("§e/sws goal n'existe plus : ouvre §f/sws farm§e, le mod te propose de lui-meme quoi farmer.");
+                case "goal" -> say("§e/sws goal n'existe plus : ouvre §f/sws farm§e, le mod te propose de lui-même quoi farmer.");
                 case "missing" -> openPage("farm");
                 case "tax" -> {
                     if (p.length > 1) {
                         double v;
                         try { v = Double.parseDouble(p[1].replace(',', '.').replace("%", "")); } catch (NumberFormatException e) { say("§cUtilise : /sws tax 1.125"); return; }
                         if (v > 0.1) v /= 100;   // "1.125" = pourcent, "0.01125" = fraction
-                        if (!(v > 0 && v <= 0.0125)) { say("§cLa taxe Bazaar va de 0 a 1.25 % (1.25 % = sans amelioration)."); return; }
+                        if (!(v > 0 && v <= 0.0125)) { say("§cLa taxe Bazaar va de 0 à 1.25 % (1.25 % = sans amélioration)."); return; }
                         cfg.bzTax = v; cfg.bzTaxDetected = true; dirty.set(true); saveAll();
                     }
-                    say("§eTaxe Bazaar : §f" + String.format(java.util.Locale.ROOT, "%.3f", cfg.bzTax * 100) + " %" + (cfg.bzTaxDetected ? " §7(lue dans ton jeu / fixee)" : " §7(par defaut, la plus haute : ouvre Elizabeth > Bazaar Flipper pour que je lise la tienne, ou /sws tax 1.125)"));
+                    say("§eTaxe Bazaar : §f" + String.format(java.util.Locale.ROOT, "%.3f", cfg.bzTax * 100) + " %" + (cfg.bzTaxDetected ? " §7(lue dans ton jeu / fixée)" : " §7(par defaut, la plus haute : ouvre Elizabeth > Bazaar Flipper pour que je lise la tienne, ou /sws tax 1.125)"));
                 }
                 case "check" -> checkAgainstGame();
-                case "test" -> notify(true, "\u25B2 HAUSSE  Enchanted Coal  +24%", "1.2k -> 1.5k l'unite, 3 000 en stock\nGain potentiel : 900 000 coins", Toasts.WARN);
+                case "test" -> notify(true, "\u25B2 HAUSSE  Enchanted Coal  +24%", "1.2k -> 1.5k l'unité, 3 000 en stock\nGain potentiel : 900 000 coins", Toasts.WARN);
                 case "search" -> {
                     cfg.search = String.join(" ", java.util.Arrays.copyOfRange(p, 1, p.length));
                     dirty.set(true);
                     say("§aRecherche : " + (cfg.search.isEmpty() ? "(vide)" : cfg.search));
                 }
                 case "refresh" -> {
-                    say("§7Mise a jour des prix...");
+                    say("§7Mise à jour des prix...");
                     ex.execute(() -> {
-                        try { refreshBazaar(); refreshBins(); rebuildPages(); say("§aPrix a jour."); }
-                        catch (Throwable t) { say("§cEchec : " + t); }
+                        try { refreshBazaar(); refreshBins(); rebuildPages(); say("§aPrix à jour."); }
+                        catch (Throwable t) { say("§cÉchec : " + t); }
                     });
                 }
                 case "icons" -> {
                     cfg.useServerModels = !cfg.useServerModels;
                     saveAll();
-                    say("§7Icones du resource pack Hypixel : " + (useModels() ? "§aACTIVEES §7(si les icones deviennent violettes/noires, retape /sws icons)" : "§eDESACTIVEES §7(icones Minecraft classiques)")
-                            + " §8| pack Hypixel detecte : " + packSeen + " §8| etat du dessin : " + icons.status + " §8| tetes : " + icons.headStatus + " §8| vrais items captures : " + harvest.size() + " (ouvre tes sacks / coffres pour en capter plus)");
+                    say("§7Icônes du resource pack Hypixel : " + (useModels() ? "§aACTIVÉES §7(si les icônes deviennent violettes/noires, retape /sws icons)" : "§eDÉSACTIVÉES §7(icônes Minecraft classiques)")
+                            + " §8| pack Hypixel détecté : " + packSeen + " §8| état du dessin : " + icons.status + " §8| têtes : " + icons.headStatus + " §8| vrais items capturés : " + harvest.size() + " (ouvre tes sacks / coffres pour en capter plus)");
                 }
                 case "config" -> configCmd(p);
                 case "dump" -> dump();
@@ -1117,7 +1117,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             Files.createDirectories(dir);
             Files.writeString(dir.resolve("dump.txt"), "");
         } catch (Exception ignored) { }
-        say("§aDump arme : ouvre maintenant un sack (et change de page si tu veux). Les 3 prochains menus lus sont ecrits dans §f"
+        say("§aDump armé : ouvre maintenant un sack (et change de page si tu veux). Les 3 prochains menus lus sont écrits dans §f"
                 + dir.resolve("dump.txt").toAbsolutePath() + " §a: envoie-moi ce fichier.");
     }
 
@@ -1138,7 +1138,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             }
             Files.createDirectories(dir);
             Files.writeString(dir.resolve("dump.txt"), sb.toString(), java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
-            say("§aMenu enregistre (" + (3 - dumpArmed + 1) + "/3) : §f" + acs.getTitle().getString());
+            say("§aMenu enregistré (" + (3 - dumpArmed + 1) + "/3) : §f" + acs.getTitle().getString());
         } catch (Exception e) {
             say("§cDump impossible : " + e);
         }
@@ -1146,7 +1146,7 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     private void showPrice(String name) {
         PriceBook pb = prices;
-        if (pb == null) { say("§eDonnees en cours de chargement."); return; }
+        if (pb == null) { say("§eDonnées en cours de chargement."); return; }
         String id = repo.resolve(name, pb);
         if (id == null) id = Ids.norm(name.replace(' ', '_'));
         PriceBook.Bz b = pb.bz(id);
@@ -1154,13 +1154,13 @@ public final class SkyFlipClient implements ClientModInitializer {
         if (b != null) {
             say("§7BZ : offre la plus basse " + b.lowestAsk() + " | ordre d'achat le plus haut " + b.highestBid()
                     + " | achats instant/jour " + Math.round(b.instantBuysPerDay()) + " | ventes instant/jour " + Math.round(b.instantSellsPerDay()));
-            say("§7Compare avec /bz en jeu pour verifier que les valeurs collent.");
+            say("§7Compare avec /bz en jeu pour vérifier que les valeurs collent.");
         }
         Double bin = pb.ahBin(id);
         if (bin != null) say("§7AH : BIN le plus bas " + bin);
         PriceBook.Valuation v = pb.sell(id, cfg);
-        if (v != null) say("§7Net par unite en sell offer : §a" + Fmt.coins(v.netPerUnit()));
-        else say("§7Aucun marche connu pour cet item.");
+        if (v != null) say("§7Net par unité en sell offer : §a" + Fmt.coins(v.netPerUnit()));
+        else say("§7Aucun marché connu pour cet item.");
     }
 
     private void configCmd(String[] p) {
@@ -1170,7 +1170,7 @@ public final class SkyFlipClient implements ClientModInitializer {
                 for (java.lang.reflect.Field f : Config.class.getFields()) sb.append(f.getName()).append('=').append(f.get(cfg)).append("  ");
             } catch (Exception ignored) { }
             say(sb.toString());
-            say("§7Modifier : /sws config <cle> <valeur>   ex : /sws config bzTax 0.01");
+            say("§7Modifier : /sws config <clé> <valeur>   ex : /sws config bzTax 0.01");
             return;
         }
         try {
@@ -1183,7 +1183,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             saveAll();
             say("§a" + p[1] + " = " + p[2]);
         } catch (NoSuchFieldException e) {
-            say("§cCle inconnue : " + p[1]);
+            say("§cClé inconnue : " + p[1]);
         } catch (Exception e) {
             say("§cValeur invalide.");
         }

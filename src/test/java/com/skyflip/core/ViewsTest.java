@@ -39,6 +39,7 @@ class ViewsTest {
         Map<String, Ui.Page> m = pages();
         assertEquals(vrai, card(m.get("sell"), "GEM").value(), 0.01);
         assertEquals("INSTA-SELL", line(card(m.get("sell"), "GEM").tip(), "Conseil"));
+        assertEquals(List.of("GEM"), m.get("sell").sections().get(0).cards().stream().map(Ui.Card::id).toList());   // section Insta-sell
         assertEquals(vrai, card(m.get("sacks"), "Gemstones Sack").value(), 0.01);
     }
 
@@ -47,6 +48,7 @@ class ViewsTest {
         sack.put("OK", 1000L);
         Ui.Card k = card(pages().get("sell"), "OK");
         assertEquals("SELL ORDER", line(k.tip(), "Conseil"));
+        assertEquals(List.of("OK"), pages().get("sell").sections().get(1).cards().stream().map(Ui.Card::id).toList());   // section Sell order
         assertEquals(109_900 * (1 - cfg.bzTax), k.value(), 0.01);
     }
 

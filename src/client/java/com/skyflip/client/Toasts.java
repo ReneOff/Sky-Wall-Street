@@ -188,7 +188,7 @@ final class Toasts {
     int[] drawSample(GuiGraphicsExtractor g, Config cfg, int sw, int sh) {
         float s = (float) cfg.hudScale;
         int x = (int) (cfg.hudX * sw), y = (int) (cfg.hudY * sh);
-        List<String> lines = List.of("Exemple de notification.", "Glisse-moi ou tu veux.");
+        List<String> lines = List.of("Exemple de notification.", "Glisse-moi où tu veux.");
         boolean scaled = pushScale(g, x, y, s);
         List<String> w = wrapAll(lines, W);
         box(g, scaled ? 0 : x, scaled ? 0 : y, W, "\u25B2 HAUSSE  Enchanted Coal", w, WARN, (int) (255 * clampA(cfg.hudAlpha)), 255);
@@ -265,7 +265,7 @@ final class Toasts {
                 } catch (Throwable ignored) { }
                 if (id != null) break;
             }
-            if (id == null) { hudError = "creation de l'identifiant impossible"; return; }
+            if (id == null) { hudError = "création de l'identifiant impossible"; return; }
             Object proxy = java.lang.reflect.Proxy.newProxyInstance(elem.getClassLoader(), new Class<?>[]{elem}, (p, m, a) -> {
                 if (m.getDeclaringClass() == Object.class) {   // le registre peut hasher / comparer l'element
                     switch (m.getName()) {
@@ -284,7 +284,7 @@ final class Toasts {
             Object chat = van.getField("CHAT").get(null);
             for (Method m : reg.getMethods())
                 if (m.getName().equals("attachElementAfter") && m.getParameterCount() == 3) { m.invoke(null, chat, id, proxy); hudOk = true; hudError = ""; return; }
-            hudError = "aucune methode d'enregistrement trouvee (Fabric API)";
+            hudError = "aucune méthode d'enregistrement trouvée (Fabric API)";
         } catch (Throwable t) {
             hudOk = false;
             Throwable c = t.getCause() != null ? t.getCause() : t;
