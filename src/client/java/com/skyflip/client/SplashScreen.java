@@ -114,6 +114,18 @@ public final class SplashScreen extends Screen {
         } catch (Throwable t) { return false; }
     }
 
+    private static Object fadeId;
+
+    /** Morceau du fondu noir / ardoise / ivoire du menu (texture 640x400), a partir de (u, v). false si impossible. */
+    static boolean blitFade(GuiGraphicsExtractor g, int x, int y, int w, int h, float u, float v, int uw, int vh, int argb) {
+        if (!ensureBlit()) return false;
+        try {
+            if (fadeId == null) fadeId = makeId(idClass, "fade.png");
+            blit.invoke(g, pipeline, fadeId, x, y, u, v, w, h, uw, vh, 640, 400, argb);
+            return true;
+        } catch (Throwable t) { return false; }
+    }
+
     private static Object makeId(Class<?> idc) { return makeId(idc, "logo.png"); }
 
     private static Object makeId(Class<?> idc, String file) {

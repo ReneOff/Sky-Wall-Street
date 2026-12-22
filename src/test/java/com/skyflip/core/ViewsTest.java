@@ -39,7 +39,7 @@ class ViewsTest {
         Map<String, Ui.Page> m = pages();
         assertEquals(vrai, card(m.get("sell"), "GEM").value(), 0.01);
         assertEquals("INSTA-SELL", line(card(m.get("sell"), "GEM").tip(), "Conseil"));
-        assertEquals(List.of("GEM"), m.get("sell").sections().get(0).cards().stream().map(Ui.Card::id).toList());   // section Insta-sell
+        assertEquals(List.of("GEM"), m.get("sell").sections().get(0).cards().stream().map(Ui.Card::id).toList());
         assertEquals(vrai, card(m.get("sacks"), "Gemstones Sack").value(), 0.01);
     }
 
@@ -48,7 +48,7 @@ class ViewsTest {
         sack.put("OK", 1000L);
         Ui.Card k = card(pages().get("sell"), "OK");
         assertEquals("SELL ORDER", line(k.tip(), "Conseil"));
-        assertEquals(List.of("OK"), pages().get("sell").sections().get(1).cards().stream().map(Ui.Card::id).toList());   // section Sell order
+        assertEquals(List.of("OK"), pages().get("sell").sections().get(0).cards().stream().map(Ui.Card::id).toList());
         assertEquals(109_900 * (1 - cfg.bzTax), k.value(), 0.01);
     }
 
@@ -77,7 +77,7 @@ class ViewsTest {
         for (String x : new String[]{"A", "B"}) { pb.putBz(x, new PriceBook.Bz(11, 10, 1e6, 1e6)); sack.put(x, 7L); }
         for (String x : new String[]{"FA", "FB"}) pb.putBz(x, new PriceBook.Bz(110_000, 100_000, 1e6, 1e6));
         Ui.Page p = pages(new Recipe("FA", 1, Map.of("A", 1), "", 3600), new Recipe("FB", 1, Map.of("B", 1), "", 7200)).get("craft");
-        assertEquals("Toutes les forges : ~3 h avec 7 slots", p.summary());   // 7 x 1 h + 7 x 2 h sur 7 slots
+        assertEquals("Faisable avec tes sacks. Forges : ~3 h (7 slots)", p.summary());   // 7 x 1 h + 7 x 2 h sur 7 slots
     }
 
     /** Umber Plate : je n'ai que de l'Enchanted Umber, jamais presente comme du Refined Umber. */

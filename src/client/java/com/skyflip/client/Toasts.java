@@ -14,7 +14,7 @@ import java.util.List;
  */
 final class Toasts {
     static final int W = 230, PAD = 6, LINE_H = 10;
-    static final int GOOD = 0xFF5BE49B, WARN = 0xFFFFB454, INFO = 0xFF6CB6FF, BAD = 0xFFFF6B6B, TEXT = 0xFFE6EAF2, DIM = 0xFF8A94A6;
+    static final int GOOD = 0xFF86D9A8, WARN = 0xFFEDB872, INFO = 0xFFA9BEDA, BAD = 0xFFE87F7F, TEXT = 0xFFF2EEEC, DIM = 0xFF9299A5;
 
     record GoalRow(String name, long have, long need) {}
     record Goal(String title, List<GoalRow> rows, boolean done) {}
@@ -109,12 +109,12 @@ final class Toasts {
     private void box(GuiGraphicsExtractor g, int x, int y, int bw, String title, List<String> w, int accent, int bg, int fg) {
         int h = height(w);
         int a = fg << 24;
-        if (bg > 0) g.fill(x, y, x + bw, y + h, (0xE6 * bg / 255 << 24) | 0x0E1420);
+        if (bg > 0) g.fill(x, y, x + bw, y + h, (0xE6 * bg / 255 << 24) | 0x0B0D11);
         if (fg < 8) return;   // texte quasi invisible : MC le dessinerait opaque sous ~4
         g.fill(x, y, x + 3, y + h, a | (accent & 0xFFFFFF));
-        g.fill(x, y, x + bw, y + 1, a | 0x2B3548);
-        g.fill(x, y + h - 1, x + bw, y + h, a | 0x2B3548);
-        g.fill(x + bw - 1, y, x + bw, y + h, a | 0x2B3548);
+        g.fill(x, y, x + bw, y + 1, a | 0x363E4B);
+        g.fill(x, y + h - 1, x + bw, y + h, a | 0x363E4B);
+        g.fill(x + bw - 1, y, x + bw, y + h, a | 0x363E4B);
         g.text((net.minecraft.client.gui.Font) font(), fit(title, bw - PAD * 2 - 3), x + PAD + 3, y + PAD, a | (accent & 0xFFFFFF), false);
         int ly = y + PAD + 12;
         for (String l : w) { g.text((net.minecraft.client.gui.Font) font(), l, x + PAD + 3, ly, a | (TEXT & 0xFFFFFF), false); ly += LINE_H; }
@@ -157,7 +157,7 @@ final class Toasts {
         for (Goal go : gs) {
             int accent = go.done() ? GOOD : WARN;
             int h = PAD * 2 + 12 + go.rows().size() * LINE_H;
-            if (bg > 0) g.fill(x, ly, x + bw, ly + h, (bg << 24) | 0x0E1420);
+            if (bg > 0) g.fill(x, ly, x + bw, ly + h, (bg << 24) | 0x0B0D11);
             g.fill(x, ly, x + 3, ly + h, al | (accent & 0xFFFFFF));
             g.text((net.minecraft.client.gui.Font) font(), fit((go.done() ? "\u2713 " : "") + go.title(), tx), x + PAD + 3, ly + PAD, al | (accent & 0xFFFFFF), false);
             int ry = ly + PAD + 12;
