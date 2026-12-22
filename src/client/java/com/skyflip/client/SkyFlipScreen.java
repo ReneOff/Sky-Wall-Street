@@ -189,7 +189,6 @@ public final class SkyFlipScreen extends Screen {
             priceId = p.priceId;
             findCurrent();
             if (cur == null) return;
-            client.loadHistory(priceId);
         } else if (!p.item.isEmpty()) {
             if (cur == null || !p.item.startsWith(curOrg + "|" + cur.kind() + "|" + cur.id() + "|")) return;
             select(curOrg, cur);
@@ -338,8 +337,6 @@ public final class SkyFlipScreen extends Screen {
         c.box(x, y, 34, 34, 17, done ? MINT : MAIN);
         if (done) c.icon(Icon.CHECK, x + 7, y + 7, 20, GOOD); else c.textC(Integer.toString(n), x + 17, y + 17, 18, true, INK);
     }
-
-    private String salesOf = "";                            // dernier item dont on a demande les ventes AH
 
     private boolean settings() { return java.util.Arrays.stream(Ui.SETTINGS).anyMatch(t -> t[0].equals(pageId)); }
 
@@ -514,7 +511,6 @@ public final class SkyFlipScreen extends Screen {
     private void select(String org, Ui.Card k) {
         benchScroll.reset();
         selKey = key(org, k);
-        if (k.kind().equals("price")) client.loadHistory(k.id());
     }
 
     /** Ouvre l'onglet Crafts sur cet item. */
@@ -560,7 +556,6 @@ public final class SkyFlipScreen extends Screen {
             c.fond();
             drawNav();
             findCurrent();
-            if (cur != null && !salesOf.equals(cur.id())) client.loadSales(salesOf = cur.id());
             if (todo != null) restore();
             if (fiche && cur == null) fiche = false;
             // changement d'onglet ou de vue : glisse de 14 points vers le haut
@@ -1379,7 +1374,7 @@ public final class SkyFlipScreen extends Screen {
         Ui.Row r = t.row;
         boolean risky = r.a().startsWith("[!] "), masked = t.sec.title().startsWith("Black list");
         int h = PRICE_ROW, cy = y + h / 2, bx = x + w - 44;
-        boolean hov = zone(x, y, w, h, () -> { priceId = r.id(); client.loadHistory(r.id()); fiche = true; ficheScroll.reset(); transNs = System.nanoTime(); });
+        boolean hov = zone(x, y, w, h, () -> { priceId = r.id(); fiche = true; ficheScroll.reset(); transNs = System.nanoTime(); });
         rowBack("p" + t.sec.title().charAt(0) + r.id() + r.b(), x, y, w, h, false, hov, sep);
         icon("item", r.id(), at[0] + 14, cy, 26);
         name(risky ? r.a().substring(4) : r.a(), risky, at[0] + 40, cy, at[1] - at[0] - 60, 18);
@@ -1802,9 +1797,6 @@ public final class SkyFlipScreen extends Screen {
         out.add(new Block(title, part, h));
     }
 
-    /** Item de Vendre dont l'historique est deja demande. */
-    private String curveOf = "";
-
     private void drawFiche() {
         Ui.Card k = cur;
         String org = curOrg;
@@ -1834,7 +1826,7 @@ public final class SkyFlipScreen extends Screen {
         if (org.equals("farm") && k.kind().equals("item")) { farmTools(k, ix, top, iw); top += 70; }
         if (k.kind().equals("price") && !val(k.detail(), "Achat instantané").isEmpty()) {
             ranges(ix, top);
-            c.textR("Bleu : achat instantané.  Vert : vente instantanée.", ix + iw, top + 20, 16, false, SOFT);
+            c.textR("Bleu : achat instantané.  Vert : vente instantanée.  Trait pâle : jeu fermé.", ix + iw, top + 20, 16, false, SOFT);
             int ch = Math.min(320, h / 3);
             drawChart(ix, top + 54, iw, ch, k.id());
             top += 54 + ch + 20;
@@ -1866,10 +1858,7 @@ public final class SkyFlipScreen extends Screen {
         }
         if (plan != null) tall = Math.max(tall, stepsH(plan) + 20);
         int curveY = tall, curveH = Math.max(185, view - tall - 54);
-        if (curve) {
-            tall += 54 + curveH + 20;
-            if (!curveOf.equals(k.id())) client.loadHistory(curveOf = k.id());
-        }
+        if (curve) tall += 54 + curveH + 20;
         viewH = view;
         int off = ficheScroll.step(frameDt, tall - 20, view);
         if (ficheScroll.max > 0) bar(ix + iw - 5, top, view, off, ficheScroll.max);
@@ -1878,7 +1867,7 @@ public final class SkyFlipScreen extends Screen {
         if (plan != null) drawSteps(plan, ix, top - off, bx0 - 20 - ix);
         if (curve) {
             ranges(ix, top - off + curveY);
-            c.textR("Bleu : achat instantané.  Vert : vente instantanée.", bx0 + bw, top - off + curveY + 20, 16, false, SOFT);
+            c.textR("Bleu : achat instantané.  Vert : vente instantanée.  Trait pâle : jeu fermé.", bx0 + bw, top - off + curveY + 20, 16, false, SOFT);
             drawChart(ix, top - off + curveY + 54, bw, curveH, k.id());
         }
         for (int i = 0; i < bl.size(); i++) {
@@ -1942,7 +1931,10 @@ public final class SkyFlipScreen extends Screen {
     private void drawChart(int x, int y, int w, int h, String id) {
         c.box(x, y, w, h, 22, BOX);
         Curves.Pts p = client.curves.get(id, curveRange);
-        long now = System.currentTimeMillis(), win = client.curves.windowMs(curveRange, now), t0 = now - win;
+        long now = System.currentTimeMillis(), win = client.curves.windowMs(curveRange, now);
+        if (curveRange > 0 && (p.size() < 2 || p.timeMs(p.size() - 2) < now - win)) p = client.curves.get(id, 0);   // debut de partie : les mesures a la minute suffisent
+        for (int i = 0; i < p.size(); i++) if (p.timeMs(i) >= now - win) { win = Math.max(60_000L, now - p.timeMs(i)); break; }   // cadre sur ce qui est mesure, sans vide a gauche
+        long t0 = now - win;
         int px0 = x + 88, pw = w - 88 - 24, py0 = y + 26, ph = h - 70;
         double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
         int n = 0;
@@ -1954,7 +1946,7 @@ public final class SkyFlipScreen extends Screen {
         if (n < 2) {
             int ly = y + h / 2 - 20;
             for (String l : c.wrap(curveRange == 0 ? "Les points arrivent toutes les minutes depuis le lancement du jeu."
-                    : "Chargement de l'historique. Si rien n'arrive, la source ne répond pas : seules tes mesures s'afficheront.", w - 60, 18, false)) { c.textC(l, x + w / 2.0, ly, 18, false, SOFT); ly += 28; }
+                    : "Pas encore assez de mesures. La courbe se remplit pendant que tu joues et reste enregistrée.", w - 60, 18, false)) { c.textC(l, x + w / 2.0, ly, 18, false, SOFT); ly += 28; }
             return;
         }
         double pad = hi - lo < 1e-9 ? Math.max(0.1, hi * 0.01) : (hi - lo) * 0.1;
@@ -1965,11 +1957,10 @@ public final class SkyFlipScreen extends Screen {
             c.rect(px0, yy, pw, 1, LINE);
             c.textR(hi < 100_000 ? Fmt.unit(v) : Fmt.coins(v), px0 - 12, yy, 16, false, SOFT);
         }
-        long winMin = win / 60000;
-        String[] left = {"il y a " + (winMin < 120 ? winMin + " min" : winMin / 60 + " h"), "il y a 24 h", "il y a 7 jours", "il y a 30 jours"};
-        c.text(left[curveRange], px0, y + h - 22, 16, false, SOFT);
+        long min = win / 60000;
+        c.text("il y a " + (min < 120 ? min + " min" : min < 2880 ? min / 60 + " h" : Math.round(min / 1440.0) + " jours"), px0, y + h - 22, 16, false, SOFT);
         c.textR("maintenant", px0 + pw, y + h - 22, 16, false, SOFT);
-        long maxGap = client.curves.gapMs(id, curveRange, now);
+        long maxGap = client.curves.gapMs(curveRange, now);
         for (int s = 1; s >= 0; s--) {
             float[] v = s == 0 ? p.ask() : p.bid();
             int color = s == 0 ? 0xFFBFD0E8 : 0xFF93CBAA, prevX = -1, prevY = -1;
@@ -1978,11 +1969,11 @@ public final class SkyFlipScreen extends Screen {
                 long tm = p.timeMs(i);
                 if (tm < t0 || v[i] <= 0) continue;
                 int xx = px0 + (int) ((tm - t0) * (pw - 1) / win), yy = py0 + (int) ((hi - v[i]) / (hi - lo) * (ph - 1));
-                if (prevX >= 0 && tm - prevT <= maxGap && xx > prevX) {
-                    int ly = prevY;
+                if (prevX >= 0 && xx > prevX) {
+                    int ly = prevY, col = tm - prevT <= maxGap ? color : color & 0x50FFFFFF;
                     for (int cx = prevX + 1; cx <= xx; cx++) {
                         int cy = prevY + (yy - prevY) * (cx - prevX) / (xx - prevX);
-                        c.rect(cx, Math.min(ly, cy) - 1, 1, Math.abs(cy - ly) + 2, color);
+                        c.rect(cx, Math.min(ly, cy) - 1, 1, Math.abs(cy - ly) + 2, col);
                         ly = cy;
                     }
                 } else c.rect(xx, yy - 1, 2, 2, color);

@@ -45,8 +45,8 @@ et relit a chaque ouverture. L'inventaire est suivi en direct. L'equipement amel
 ## Donnees
 Recettes (craft + forge) : NotEnoughUpdates-REPO, verifie via son dernier commit et recoupe avec la liste officielle Hypixel
 `/v2/resources/skyblock/items`. Decrafts et recettes circulaires filtres.
-Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour observees ; tant que le mod
-a moins de 6 h d'observation sur 24 h, la fiche d'un item AH affiche une estimation SkyCofl, qui ne sert jamais a conseiller un craft). Prix "normal" = moyenne glissante 24 h gardee sur disque.
+Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour observees pendant que tu joues,
+sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, gardees sur disque ; un trait pale = jeu ferme. Prix "normal" = moyenne glissante 24 h gardee sur disque.
 
 ## Nouveautes 2.1.0
 **Nouvelle interface**

@@ -269,26 +269,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     boolean isBlacklisted(String id) { return cfg.farmBlacklist != null && cfg.farmBlacklist.contains(Ids.norm(id)); }
 
     /** Ajoute / retire un item de la black list de "A farmer" puis reconstruit les pages. */
-    // ---- epingles, suivi d'objectifs (A farmer) et historique externe
-    private final com.skyflip.data.History history = new com.skyflip.data.History();
-
-    /** Appele a l'ouverture d'une fiche Prix : charge l'historique 24 h / semaine / mois de CET item (toujours actif). */
-    void loadHistory(String id) {
-        String n = Ids.norm(id);
-        PriceBook p = prices;
-        PriceBook.Bz b = p == null ? null : p.bz(n);
-        double ask = b == null ? 0 : b.lowestAsk(), bid = b == null ? 0 : b.highestBid();
-        history.request(curves, n, ask, bid, version::incrementAndGet);
-    }
-
-    /** Item vendu a l'AH dont le mod n'a pas encore vu assez de ventes : demande une estimation. */
-    void loadSales(String id) {
-        PriceBook p = prices;
-        String n = Ids.norm(id);
-        if (p == null || p.bz(n) != null || p.ahBin(n) == null || p.sell(n, cfg).volumeKnown()) return;
-        history.requestSales(n, () -> dirty.set(true));
-    }
-
+    // ---- epingles, suivi d'objectifs (A farmer)
     private static String pinKey(String page, String id) { return page + "|" + Ids.norm(id); }
     boolean isPinned(String page, String id) { return cfg.pins.contains(pinKey(page, id)); }
 
@@ -574,7 +555,6 @@ public final class SkyFlipClient implements ClientModInitializer {
         p.setAhSalesSource(id -> {
             synchronized (lock) { return ahVol.salesPerDay(id, System.currentTimeMillis()); }
         });
-        p.ahEstimate = id -> history.salesPerDay(id, System.currentTimeMillis());
         return p;
     }
 

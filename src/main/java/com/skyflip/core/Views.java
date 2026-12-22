@@ -139,6 +139,8 @@ public final class Views {
         return Long.toString(n);
     }
 
+    private static final String AH_WAIT = "Le mod compte les ventes de l'AH pendant que tu joues. Il lui faut 6 h de jeu en tout sur 7 jours.";
+
     /** Temps de vente approximatif en texte (jamais vide : l'info doit toujours etre la). */
     static String sellTime(double days, boolean known) {
         if (!known || Double.isNaN(days)) return "pas encore connu";
@@ -286,8 +288,7 @@ public final class Views {
                 else other.add(item(c, id, Fmt.coins(shown), shortQ(qty), Tone.DIM, !reasons.isEmpty(), shown, tip).withDetail(det, List.of(), 0).withSale(qty, instRec ? 0 : days));
             } else if (v != null) {
                 double total = qty * v.netPerUnit();
-                double seen = v.volumeKnown() ? v.demandPerDay() : c.pb().ahEstimate.applyAsDouble(id);
-                double days = seen < 0 ? Double.NaN : seen > 0 ? qty / (seen * (v.bazaar() ? cfg.fillShare : cfg.ahFillShare)) : Double.POSITIVE_INFINITY;
+                double days = !v.volumeKnown() ? Double.NaN : v.demandPerDay() > 0 ? qty / (v.demandPerDay() * (v.bazaar() ? cfg.fillShare : cfg.ahFillShare)) : Double.POSITIVE_INFINITY;
                 String how = v.bazaar() ? "Ordre de vente au Bazaar (personne n'achète tout de suite)" : "Auction House, en BIN";
                 tip.add(Line.kv("Vente", v.bazaar() ? "SELL ORDER" : "BIN", Tone.INFO));
                 tip.add(Line.kv("Net après taxes", Fmt.coinsExact(total), Tone.NORMAL));
@@ -298,8 +299,8 @@ public final class Views {
                 det.add(Line.kv("Mets-le en vente à", Fmt.unit(v.listPrice()) + " coins l'unité", Tone.NORMAL));
                 det.add(Line.kv("Tu reçois, taxe déduite", Fmt.coinsExact(total), Tone.NORMAL));
                 det.add(Line.kv("Temps pour tout vendre", sellTime(days, true), Tone.NORMAL));
-                if (!v.bazaar() && seen >= 0) det.add(Line.kv("Ventes par jour", Fmt.unit(seen), Tone.NORMAL));
-                if (!v.volumeKnown() && seen >= 0) det.add(Line.of("Estimation d'après les ventes des 2 derniers jours (SkyCofl), toutes versions de l'item confondues. Au prix le plus bas seulement.", Tone.DIM));
+                if (!v.bazaar() && v.volumeKnown()) det.add(Line.kv("Ventes par jour", Fmt.unit(v.demandPerDay()), Tone.NORMAL));
+                if (!v.volumeKnown()) det.add(Line.of(AH_WAIT, Tone.DIM));
                 if (use != null) {
                     tip.add(Line.of("Mieux : " + (use.forge() ? "forger " : "crafter ") + nm(c, use.item()), Tone.GOOD, use.item()));
                     det.add(Line.h("Mieux : un craft"));
@@ -325,7 +326,7 @@ public final class Views {
         sell.sort(byValue); unsure.sort(byValue); other.sort(byValue);
         List<Section> secs = new ArrayList<>();
         secs.add(Section.ofCards("À vendre", "", false, false, sell));
-        secs.add(Section.ofCards("Vente incertaine (AH)", "Le mod n'a pas encore vu assez de ventes. Clique un item pour une estimation.", true, true, unsure));
+        secs.add(Section.ofCards("Vente incertaine (AH)", AH_WAIT, true, true, unsure));
         secs.add(Section.ofCards("Petits montants et items sans prix", "", true, true, other));
         return new Page("sell", "Vendre", "Tes items, du plus gros montant au plus petit.",
                 new String[]{}, new int[]{}, secs,
@@ -731,8 +732,8 @@ public final class Views {
                 if (v != null) {
                     det.add(Line.kv("Mets-le en vente à", Fmt.unit(v.listPrice()) + " coins", Tone.NORMAL));
                     det.add(Line.kv("Tu reçois, taxe déduite", Fmt.unit(v.netPerUnit()) + " coins", Tone.GOOD));
-                    double seen = v.volumeKnown() ? v.demandPerDay() : c.pb().ahEstimate.applyAsDouble(id);
-                    det.add(Line.kv("Ventes par jour", seen < 0 ? "pas encore connu" : Fmt.unit(seen) + (v.volumeKnown() ? "" : " (SkyCofl)"), seen >= 0 ? Tone.NORMAL : Tone.WARN));
+                    det.add(Line.kv("Ventes par jour", v.volumeKnown() ? Fmt.unit(v.demandPerDay()) : "pas encore connu", Tone.NORMAL));
+                    if (!v.volumeKnown()) det.add(Line.of(AH_WAIT, Tone.DIM));
                 }
                 det.add(Line.h("À savoir"));
                 det.add(Line.of("Les courbes existent seulement pour les items du Bazaar.", Tone.DIM));
@@ -893,14 +894,14 @@ public final class Views {
             {"/sws debug", "Messages de diagnostic"}
     };
 
-    /** Credits ; meme format que COMMANDS. La mention SkyCofl est une condition de leur API. */
+    /** Credits ; meme format que COMMANDS. */
     static final String[][] CREDITS = {
             {"Le mod"},
             {"Sky Wall Street", "Créé par ReneOff. Tous droits réservés."},
             {"Code du mod", "github.com/ReneOff/Sky-Wall-Street"},
             {"Sources des données"},
             {"API publique Hypixel", "Prix du Bazaar et de l'Auction House, items officiels (api.hypixel.net)"},
-            {"SkyCofl", "Courbes 24 h, semaine et mois, ventes à l'AH : prix fournis par SkyCofl (sky.coflnet.com/data)"},
+            {"Tes parties", "Courbes de prix et ventes de l'AH : mesurées par le mod pendant que tu joues"},
             {"NotEnoughUpdates", "Recettes de craft et de forge, noms des items (NotEnoughUpdates-REPO, licence MIT)"},
             {"Outils"},
             {"Fabric", "Fabric Loader et Fabric API (fabricmc.net)"},
