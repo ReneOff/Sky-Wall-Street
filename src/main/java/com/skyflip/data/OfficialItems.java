@@ -6,13 +6,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.skyflip.core.Ids;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -20,7 +15,7 @@ import java.util.Set;
 
 /**
  * Liste officielle des items SkyBlock (API Hypixel /resources/skyblock/items, sans cle) : IDs et noms a jour.
- * Rafraichie toutes les 6 h, avec cache disque si l'API est injoignable.
+ * Rafraichie une fois par jour, avec cache disque si l'API est injoignable.
  */
 public final class OfficialItems {
     private static final String URL = "https://api.hypixel.net/v2/resources/skyblock/items";
@@ -34,22 +29,24 @@ public final class OfficialItems {
     public boolean load(Path cache) {
         try {
             boolean stale = !Files.exists(cache)
-                    || System.currentTimeMillis() - Files.getLastModifiedTime(cache).toMillis() > 6L * 3600 * 1000;
+                    || System.currentTimeMillis() - Files.getLastModifiedTime(cache).toMillis() > 24L * 3600 * 1000;
             if (stale) {
                 try {
-                    HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
-                            .followRedirects(HttpClient.Redirect.NORMAL).build();
-                    HttpRequest req = HttpRequest.newBuilder(URI.create(URL)).timeout(Duration.ofSeconds(30))
-                            .header("User-Agent", "SkyWallStreet/1").GET().build();
-                    HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
-                    if (res.statusCode() == 200 && res.body().contains("\"items\"")) {
+                    String body;
+                    try (java.io.Reader r = HypixelApi.open(URL, false)) {
+                        java.io.StringWriter w = new java.io.StringWriter();
+                        r.transferTo(w);
+                        body = w.toString();
+                    }
+                    if (body.contains("\"items\"")) {
                         Files.createDirectories(cache.getParent());
-                        Files.writeString(cache, res.body());
+                        Files.writeString(cache, body);
                     }
                 } catch (Exception ignored) { /* on retombe sur le cache */ }
             }
             if (!Files.exists(cache)) return false;
-            JsonObject root = JsonParser.parseString(Files.readString(cache)).getAsJsonObject();
+            JsonObject root;
+            try (java.io.Reader r = Files.newBufferedReader(cache)) { root = JsonParser.parseReader(r).getAsJsonObject(); }
             JsonArray arr = root.getAsJsonArray("items");
             Set<String> newIds = new HashSet<>();
             Map<String, String> newNames = new HashMap<>();

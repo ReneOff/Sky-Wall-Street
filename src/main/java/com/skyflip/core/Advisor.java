@@ -45,6 +45,8 @@ public final class Advisor {
     private final Map<String, List<Recipe>> byIngredient = new HashMap<>();
     private final Map<String, String> notes = new HashMap<>();
     private final Map<String, List<Recipe>> byOutput = new HashMap<>();
+    /** Recettes sans forge ni coins : celles qui peuvent servir d'etape intermediaire. */
+    private final Map<String, List<Recipe>> simple = new HashMap<>();
 
     public Advisor(PriceBook pb, Config cfg, List<Recipe> recipes) {
         this.pb = pb;
@@ -52,7 +54,10 @@ public final class Advisor {
         for (Recipe r : recipes) {
             if (r.note() != null && !r.note().isEmpty()) notes.putIfAbsent(Ids.norm(r.output()), r.note());
         }
-        for (Recipe r : recipes) byOutput.computeIfAbsent(Ids.norm(r.output()), k -> new ArrayList<>()).add(r);
+        for (Recipe r : recipes) {
+            byOutput.computeIfAbsent(Ids.norm(r.output()), k -> new ArrayList<>()).add(r);
+            if (!r.forge() && !r.ingredients().containsKey(Ids.COIN)) simple.computeIfAbsent(Ids.norm(r.output()), k -> new ArrayList<>()).add(r);
+        }
         for (Recipe r : recipes)
             for (String ing : r.ingredients().keySet())
                 byIngredient.computeIfAbsent(Ids.norm(ing), k -> new ArrayList<>()).add(r);
@@ -226,6 +231,17 @@ public final class Advisor {
         return a != null && a.steps().size() > 1 ? a : null;   // sans etape intermediaire : c'est bestOwned qui s'en charge
     }
 
+    /** Tous les items dont depend bestChain pour cette recette (sortie, ingredients, et leurs ingredients sur 2 niveaux). */
+    private Set<String> reach(Recipe r) {
+        Set<String> ids = new HashSet<>();
+        for (String k : r.ingredients().keySet()) ids.add(Ids.norm(k));
+        for (int lvl = 0; lvl < 2; lvl++)
+            for (String id : List.copyOf(ids))
+                for (Recipe s : simple.getOrDefault(id, List.of())) for (String k : s.ingredients().keySet()) ids.add(Ids.norm(k));
+        ids.add(Ids.norm(r.output()));
+        return ids;
+    }
+
     /** Fabrication reelle : used = ce qui sort des sacks, made = surplus des etapes, steps = crafts et forges dans l'ordre. */
     private static final class Build {
         Map<String, Long> used = new LinkedHashMap<>(), made = new HashMap<>();
@@ -250,10 +266,11 @@ public final class Advisor {
         if (rem <= 0) return true;
         if (depth <= 0 || !path.add(id)) return false;
         List<Recipe> ways = new ArrayList<>(planned.getOrDefault(id, List.of()));
-        for (Recipe rr : byOutput.getOrDefault(id, List.of())) if (!rr.forge() && !rr.ingredients().containsKey(Ids.COIN) && !ways.contains(rr)) ways.add(rr);
+        for (Recipe rr : simple.getOrDefault(id, List.of())) if (!ways.contains(rr)) ways.add(rr);
         for (Recipe rr : ways) {
-            Build t = b.copy();
             long crafts = ceilDiv(rem, rr.outCount());
+            if (!possible(rr, crafts, inv, b, depth - 1, planned)) continue;
+            Build t = b.copy();
             if (!make(rr, crafts, inv, t, depth - 1, path, planned)) continue;
             t.made.merge(id, crafts * rr.outCount() - rem, Long::sum);   // surplus d'un craft qui donne plusieurs items
             b.set(t);
@@ -262,6 +279,19 @@ public final class Advisor {
         }
         path.remove(id);
         return false;
+    }
+
+    /**
+     * Faux si un ingredient manque a coup sur : pas assez en stock, et rien pour le fabriquer. Evite de commencer (et de copier)
+     * une fabrication perdue d'avance : c'est le cas de presque toutes les recettes.
+     */
+    private boolean possible(Recipe r, long n, Map<String, Long> inv, Build b, int depth, Map<String, List<Recipe>> planned) {
+        for (Map.Entry<String, Integer> e : r.ingredients().entrySet()) {
+            String id = Ids.norm(e.getKey());
+            if (id.equals(Ids.COIN) || depth > 0 && (simple.containsKey(id) || planned.containsKey(id))) continue;
+            if (b.made.getOrDefault(id, 0L) + Math.max(0, inv.getOrDefault(id, 0L) - b.used.getOrDefault(id, 0L)) < e.getValue() * n) return false;
+        }
+        return true;
     }
 
     /** Fait n crafts de r (ingredients compris) et ajoute l'etape ; false si les sacks ne suffisent pas. */
@@ -293,7 +323,7 @@ public final class Advisor {
         Build best = null;
         for (long n = 1; hi > lo; n = lo == 1 && hi > 2 ? hi : (lo + hi + 1) >>> 1) {   // 1, puis le maximum, puis dichotomie
             Build b = new Build();
-            if (make(r, n, inv, b, depth, new HashSet<>(Set.of(Ids.norm(r.output()))), planned)) { lo = n; best = b; } else hi = n - 1;
+            if (possible(r, n, inv, b, depth, planned) && make(r, n, inv, b, depth, new HashSet<>(Set.of(Ids.norm(r.output()))), planned)) { lo = n; best = b; } else hi = n - 1;
         }
         PriceBook.Valuation out = pb.sell(r.output(), cfg);
         if (best == null || out == null) return null;
@@ -324,7 +354,9 @@ public final class Advisor {
         Map<String, Long> virt = new HashMap<>(); // items qu'on n'a pas encore mais qu'un craft precedent produit
         Set<Recipe> done = new HashSet<>();        // une recette n'apparait qu'UNE fois : le reste part en vente brute
         Map<String, Long> planned = new HashMap<>(); // unites deja prevues par sortie (le marche n'absorbe pas plus)
-        Set<Recipe> chainOk = new HashSet<>();       // chaines rentables au 1er tour : les seules re-testees ensuite (les sacks ne font que diminuer)
+        // chaines rentables au 1er tour : les seules re-testees ensuite (les sacks ne font que diminuer), et seulement si un de leurs ingredients a bouge
+        Map<Recipe, Advice> chains = new HashMap<>();
+        Map<Recipe, Set<String>> chainIds = new HashMap<>();
         // Phase 0 : tout ce qu'on peut crafter MAINTENANT avec ce qu'on a (chaines comprises) -> onglet Crafts.
         // Phase 1 : crafts rentables mais incomplets (il manque des ingredients) -> onglet A farmer.
         for (int phase = 0; phase < 2; phase++) {
@@ -342,9 +374,10 @@ public final class Advisor {
                 long already = planned.getOrDefault(Ids.norm(r.output()), 0L);
                 Advice a = phase == 0 ? bestOwned(r, inv, already) : bestPlan(r, inv, already);
                 if (passes(a) && (best == null || a.profit() > best.profit())) { best = a; bestR = r; }
-                if (phase == 0 && (round == 0 || chainOk.contains(r))) {   // meme recette, en craftant d'abord ses ingredients avec ce qu'on a
-                    Advice ch = bestChain(r, inv, already);
-                    if (round == 0 && passes(ch)) chainOk.add(r);
+                if (phase == 0 && (round == 0 || chainIds.containsKey(r))) {   // meme recette, en craftant d'abord ses ingredients avec ce qu'on a
+                    Advice ch = chains.containsKey(r) ? chains.get(r) : bestChain(r, inv, already);
+                    if (round == 0 && passes(ch)) chainIds.put(r, reach(r));
+                    if (chainIds.containsKey(r)) chains.put(r, ch);
                     if (passes(ch) && (best == null || ch.profit() > best.profit())) { best = ch; bestR = r; }
                 }
             }
@@ -352,6 +385,9 @@ public final class Advisor {
             done.add(bestR);
             planned.merge(Ids.norm(bestR.output()), best.units(), Long::sum);
             out.add(best);
+            Set<String> moved = new HashSet<>(best.usedFromSack().keySet());
+            moved.add(best.item());
+            chains.keySet().removeIf(r -> !Collections.disjoint(chainIds.get(r), moved));
             if (phase == 1) { best.usedFromSack().forEach((k, v) -> inv.merge(k, -v, Long::sum)); continue; }
             for (Map.Entry<String, Long> u : best.usedFromSack().entrySet()) {   // d'abord ce qu'on a vraiment, ensuite ce qu'un craft precedent produit
                 long real = inv.getOrDefault(u.getKey(), 0L) - virt.getOrDefault(u.getKey(), 0L);

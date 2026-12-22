@@ -95,6 +95,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     private final ScheduledExecutorService ex = Executors.newScheduledThreadPool(3, r -> {
         Thread t = new Thread(r, "skyflip-worker");
         t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);   // le jeu passe toujours avant les calculs du mod
         return t;
     });
     final Toasts toasts = new Toasts();
@@ -144,14 +145,15 @@ public final class SkyFlipClient implements ClientModInitializer {
             try { scanStorage(mc); } catch (Throwable t) { LOG.debug("rangements : {}", t.toString()); }
         });
 
-        safeLater(this::loadData, 1, 6 * 3600);                 // recettes + items officiels : verifies toutes les 6 h
-        safeLater(this::refreshBazaar, 5, 20);                  // prix : toutes les 20 s
-        safeLater(this::refreshBins, 20, 120);                  // BIN : toutes les 2 min
-        safeLater(this::pollEnded, 30, 45);                     // l'API liste les ventes des 60 dernieres secondes : 45 s pour n'en rater aucune
-        safeLater(this::checkMayor, 3, 600);
+        safeLater(this::loadData, 1, 24 * 3600);                // recettes et items officiels : gardes sur le disque
+        // Hypixel demande de garder ses reponses 60 s (Cache-Control: max-age=60) : jamais plus vite.
+        online(this::refreshBazaar, 60);
+        online(this::refreshBins, 120);
+        online(this::pollEnded, 45);                            // liste des 60 dernieres secondes : 45 s pour n'en rater aucune (sans nouveaute : quelques octets)
+        online(this::checkMayor, 600);
         safeLater(this::checkAlerts, 40, 60);
         safeLater(this::rebuildIfDirty, 6, 2);
-        safeLater(this::saveAll, 120, 120);
+        safeLater(this::saveAll, 300, 300);
         safeLater(this::saveSackIfDirty, 10, 10);              // sacks : ecrits ~10 s apres un changement (survit a un arret force du jeu)
         safeLater(() -> curves.save(dir.resolve("curves.bin")), 600, 600);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> { saveAll(); curves.save(dir.resolve("curves.bin")); }));
@@ -162,8 +164,31 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     private void safeLater(Task r, long initialSec, long periodSec) {
         ex.scheduleWithFixedDelay(() -> {
-            try { r.run(); } catch (Throwable t) { LOG.warn("Tache : {}", t.toString()); }
+            try { r.run(); }
+            catch (HypixelApi.Paused p) { LOG.debug("{}", p.getMessage()); }
+            catch (Throwable t) { LOG.warn("Tache : {}", t.toString()); }
         }, initialSec, periodSec, TimeUnit.SECONDS);
+    }
+
+    /** Requete aux prix : seulement quand elle sert (sur Hypixel, ou menu du mod ouvert), et tout de suite a l'arrivee. */
+    private void online(Task r, long periodSec) {
+        long[] next = {0};
+        safeLater(() -> {
+            long now = System.currentTimeMillis();
+            if (now < next[0] || !inUse()) return;
+            next[0] = now + periodSec * 1000;
+            r.run();
+        }, 5, 5);
+    }
+
+    private boolean inUse() {
+        Minecraft mc = Minecraft.getInstance();
+        Object scr = currentScreen(mc);
+        if (scr instanceof SkyFlipScreen || scr instanceof SplashScreen) return true;
+        var con = mc.getConnection(); // [API MC]
+        if (con == null) return false;
+        var server = mc.getCurrentServer(); // [API MC]
+        return (con.serverBrand() + " " + (server == null ? "" : server.ip)).toLowerCase(Locale.ROOT).contains("hypixel");
     }
 
     // ---------------------------------------------------------------- acces pour l'ecran
@@ -183,7 +208,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     public Config config() { return cfg; }
 
     /** Un reglage a change depuis l'interface : on sauvegarde (hors thread du jeu). */
-    public void configChanged() { ex.execute(this::saveAll); }
+    public void configChanged() { ex.execute(this::saveConfig); }
 
     ItemIcons icons() { return icons; }
 
@@ -215,7 +240,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         synchronized (lock) { if (n <= 0) cfg.farmCrafts.remove(Ids.norm(id)); else cfg.farmCrafts.put(Ids.norm(id), n); }
         if (cfg.tracks.containsKey(pinKey("farm", id))) trackRefresh.add(pinKey("farm", id));   // le suivi HUD prendra les nouvelles quantites
         dirty.set(true);
-        ex.execute(this::saveAll);
+        configChanged();
     }
 
     long farmCrafts(String id) { return cfg.farmCrafts == null ? 0 : cfg.farmCrafts.getOrDefault(Ids.norm(id), 0L); }
@@ -228,7 +253,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         if (cfg.priceBlacklist == null) cfg.priceBlacklist = new java.util.LinkedHashSet<>();
         synchronized (lock) { if (!cfg.priceBlacklist.remove(n)) cfg.priceBlacklist.add(n); }
         dirty.set(true);
-        ex.execute(this::saveAll);
+        configChanged();
     }
 
     String skullTexture(String id) { return repo.skulls.get(Ids.norm(id)); }
@@ -370,7 +395,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         if (cfg.farmBlacklist == null) cfg.farmBlacklist = new java.util.LinkedHashSet<>();
         synchronized (lock) { if (!cfg.farmBlacklist.remove(n)) cfg.farmBlacklist.add(n); }
         dirty.set(true);
-        ex.execute(this::saveAll);
+        configChanged();
     }
 
     /** Vrais ItemStacks vus dans tes menus (sacks, coffres, inventaire) : ce sont eux qui donnent les bonnes images. */
@@ -400,7 +425,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             double r = SackParse.parseTaxRate(l);
             if (r > 0 && (Math.abs(r - cfg.bzTax) > 1e-9 || !cfg.bzTaxDetected)) {
                 cfg.bzTax = r; cfg.bzTaxDetected = true;
-                dirty.set(true); ex.execute(this::saveAll);
+                dirty.set(true); configChanged();
                 notify(cfg.nTax, "Taxe Bazaar lue dans ton jeu", String.format(java.util.Locale.ROOT, "%.3f", r * 100) + " % : utilisee pour tous les calculs", Toasts.INFO);
             }
         }
@@ -530,9 +555,10 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     private PriceBook newBook() {
         PriceBook p = new PriceBook();
-        p.setAhSalesSource(id -> {
-            synchronized (lock) { return ahVol.salesPerDay(id, System.currentTimeMillis()); }
-        });
+        Map<String, Double> known = new java.util.concurrent.ConcurrentHashMap<>();   // demande des milliers de fois par calcul ; refait a chaque Bazaar
+        p.setAhSalesSource(id -> known.computeIfAbsent(id, k -> {
+            synchronized (ahVol) { return ahVol.salesPerDay(k, System.currentTimeMillis()); }
+        }));
         return p;
     }
 
@@ -566,7 +592,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     private void refreshBazaar() throws Exception {
         PriceBook fresh = newBook();
         long hyAt = api.loadBazaar(fresh);
-        if (hyAt > 0 && hyAt == bazaarAt) return;   // Hypixel n'a pas encore publie de nouveaux prix : rien de neuf (pas de faux point de courbe)
+        if (hyAt < 0 || hyAt > 0 && hyAt == bazaarAt) return;   // Hypixel n'a pas encore publie de nouveaux prix : rien de neuf (pas de faux point de courbe)
         bazaarAt = hyAt;
         ahSnapshot.forEach(fresh::putAhLowestBin);
         prices = fresh;
@@ -591,13 +617,8 @@ public final class SkyFlipClient implements ClientModInitializer {
     }
 
     private void refreshBins() throws Exception {
-        PriceBook tmp = new PriceBook();
-        api.loadLowestBins(tmp);
-        Map<String, Double> snap = new HashMap<>();
-        for (String id : tmp.ahIds()) {
-            Double v = tmp.ahBin(id);
-            if (v != null) snap.put(id, v);
-        }
+        Map<String, Double> snap = api.lowestBins();
+        if (snap == null) return;
         ahSnapshot = snap;
         long nowBin = System.currentTimeMillis();
         Set<String> rel = new HashSet<>(relevant);
@@ -613,7 +634,9 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     /** Derpy maire = taxes x4 : les gains affiches doivent en tenir compte. API injoignable : on garde la derniere valeur. */
     private void checkMayor() throws Exception {
-        double m = api.quadTaxes() ? 4 : 1;
+        Boolean quad = api.quadTaxes();
+        if (quad == null) return;
+        double m = quad ? 4 : 1;
         if (m == cfg.taxMult) return;
         cfg.taxMult = m;
         dirty.set(true);
@@ -622,7 +645,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     private void pollEnded() throws Exception {
         java.util.List<String> sold = api.fetchEnded(); // reseau, hors verrou
         long now = System.currentTimeMillis();
-        synchronized (lock) {
+        synchronized (ahVol) {
             for (String id : sold) ahVol.recordSale(id, now);
             ahVol.observe(now);
         }
@@ -630,15 +653,33 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     private void saveSackIfDirty() {
         if (!sackDirty.getAndSet(false)) return;
-        synchronized (lock) { store.save("sack.json", sack); }
+        synchronized (saving) {
+            String s;
+            synchronized (lock) { s = store.json(sack); }
+            store.write("sack.json", s);
+        }
+    }
+
+    /** Une seule ecriture a la fois. Pris AVANT `lock`, que le jeu attend a chaque image : jamais d'acces au disque sous `lock`. */
+    private final Object saving = new Object();
+
+    private void saveConfig() {
+        synchronized (saving) {
+            String c;
+            synchronized (lock) { c = store.json(cfg); }
+            store.write("config.json", c);
+        }
     }
 
     private void saveAll() {
-        synchronized (lock) {
-            store.save("portfolio.json", portfolio);
-            store.save("ah_volume.json", ahVol);
-            store.save("sack.json", sack);
-            store.save("config.json", cfg);
+        saveConfig();
+        synchronized (saving) {
+            String p, s, a;
+            synchronized (lock) { p = store.json(portfolio); s = store.json(sack); }
+            synchronized (ahVol) { a = store.json(ahVol); }
+            store.write("portfolio.json", p);
+            store.write("sack.json", s);
+            store.write("ah_volume.json", a);
             store.save("price_history.json", hist.copy());
         }
     }
@@ -654,14 +695,20 @@ public final class SkyFlipClient implements ClientModInitializer {
         }
     }
 
+    private long rebuiltAt;
+
+    /** Menu ouvert : tout de suite. Ferme : au plus toutes les 30 s (un farm envoie sans arret des messages [Sacks]). */
     private void rebuildIfDirty() {
-        if (dirty.get() || inventoryDirty && currentScreen(Minecraft.getInstance()) instanceof SkyFlipScreen) rebuildPages();
+        Object scr = currentScreen(Minecraft.getInstance());
+        boolean open = scr instanceof SkyFlipScreen || scr instanceof SplashScreen;
+        if (open ? dirty.get() || inventoryDirty : dirty.get() && System.currentTimeMillis() - rebuiltAt > 30_000) rebuildPages();
     }
 
     private void rebuildPages() {
         if (prices == null) return;
         dirty.set(false);
         inventoryDirty = false;
+        rebuiltAt = System.currentTimeMillis();
         try { pages = Views.buildAll(ctx()); }
         catch (RuntimeException e) { dirty.set(true); throw e; }   // on reessaie au prochain passage au lieu de rester sur d'anciennes pages
         syncTracks();
@@ -1029,13 +1076,13 @@ public final class SkyFlipClient implements ClientModInitializer {
                         try { v = Double.parseDouble(p[1].replace(',', '.').replace("%", "")); } catch (NumberFormatException e) { say("§cUtilise : /sws tax 1.125"); return; }
                         if (v > 0.1) v /= 100;   // "1.125" = pourcent, "0.01125" = fraction
                         if (!(v > 0 && v <= 0.0125)) { say("§cLa taxe Bazaar va de 0 à 1.25 % (1.25 % = sans amélioration)."); return; }
-                        cfg.bzTax = v; cfg.bzTaxDetected = true; dirty.set(true); saveAll();
+                        cfg.bzTax = v; cfg.bzTaxDetected = true; dirty.set(true); configChanged();
                     }
                     say("§eTaxe Bazaar : §f" + String.format(java.util.Locale.ROOT, "%.3f", cfg.bzTax * 100) + " %" + (cfg.bzTaxDetected ? " §7(lue dans ton jeu / fixée)" : " §7(par defaut, la plus haute : ouvre Elizabeth > Bazaar Flipper pour que je lise la tienne, ou /sws tax 1.125)"));
                 }
                 case "icons" -> {
                     cfg.useServerModels = !cfg.useServerModels;
-                    saveAll();
+                    configChanged();
                     say("§7Icônes du resource pack Hypixel : " + (useModels() ? "§aACTIVÉES §7(si les icônes deviennent violettes/noires, retape /sws icons)" : "§eDÉSACTIVÉES §7(icônes Minecraft classiques)")
                             + " §8| pack Hypixel détecté : " + packSeen + " §8| état du dessin : " + icons.status + " §8| têtes : " + icons.headStatus + " §8| vrais items capturés : " + harvest.size() + " (ouvre tes sacks / coffres pour en capter plus)");
                 }
@@ -1104,7 +1151,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             f.set(cfg, v);
             rebuildAdvisor();
             dirty.set(true);
-            saveAll();
+            configChanged();
             say("§a" + p[1] + " = " + p[2]);
         } catch (NoSuchFieldException e) {
             say("§cClé inconnue : " + p[1]);

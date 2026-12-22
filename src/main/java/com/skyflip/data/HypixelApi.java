@@ -1,5 +1,6 @@
 package com.skyflip.data;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -9,33 +10,90 @@ import com.skyflip.core.Ids;
 import com.skyflip.core.NbtMini;
 import com.skyflip.core.PriceBook;
 
+import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.zip.GZIPInputStream;
 
-/** Appels a l'API publique Hypixel (endpoints sans cle : bazaar, auctions, auctions_ended). */
+/** Appels a l'API publique Hypixel (endpoints sans cle : bazaar, auctions, auctions_ended, election). */
 public final class HypixelApi {
     private static final String BASE = "https://api.hypixel.net/v2/skyblock/";
-    private final HttpClient http = HttpClient.newBuilder()
+    /** Un seul client pour tout le mod : les connexions sont reutilisees. */
+    private static final HttpClient HTTP = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NORMAL).build();
-    private final Set<String> seenEnded = new HashSet<>();
+    private static final Gson GSON = new Gson();
+    private final Set<String> seenEnded = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    private JsonObject get(String url) throws Exception {
-        HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(20))
-                .header("User-Agent", "SkyWallStreet/1").GET().build();
-        HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
-        if (res.statusCode() != 200) throw new IllegalStateException("HTTP " + res.statusCode() + " sur " + url);
-        JsonObject o = JsonParser.parseString(res.body()).getAsJsonObject();
-        if (o.has("success") && !o.get("success").getAsBoolean()) throw new IllegalStateException("success=false sur " + url);
-        return o;
+    // ---------------------------------------------------------------- reseau
+
+    /** Hypixel a demande d'attendre : aucune requete ne part avant cette date. */
+    public static final class Paused extends java.io.IOException { Paused(String m) { super(m); } }
+
+    private static long pauseUntil;
+    private static int refusals;
+    /** url -> date de la derniere reponse : "rien de neuf ?" ne coute alors que quelques octets. */
+    private static final Map<String, String> SEEN = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Secondes a attendre apres un refus : ce que dit le serveur (1 h au plus), sinon 1 min, 2 min, 4 min... 30 min au plus. */
+    static long pauseSec(String retryAfter, int refusals) {
+        if (retryAfter != null && retryAfter.trim().matches("[1-9]\\d{0,8}")) return Math.min(3600, Long.parseLong(retryAfter.trim()));
+        return Math.min(1800, 60L << Math.min(5, refusals - 1));
+    }
+
+    private static synchronized void refused(String retryAfter) {
+        // un peu de hasard : apres une panne, tous les joueurs ne reviennent pas a la meme seconde
+        pauseUntil = System.currentTimeMillis() + (long) (pauseSec(retryAfter, ++refusals) * 1000 * (1 + Math.random() / 2));
+    }
+
+    /** Secondes de pause restantes (0 = tout va bien). */
+    public static synchronized long pausedSec() { return Math.max(0, (pauseUntil - System.currentTimeMillis() + 999) / 1000); }
+
+    /** Reponse compressee, lue au fil de l'eau. ifNew : null si rien n'a change depuis le dernier appel. */
+    static Reader open(String url, boolean ifNew) throws Exception {
+        long wait = pausedSec();
+        if (wait > 0) throw new Paused("pause de " + wait + " s demandee par Hypixel");
+        HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30))
+                .header("User-Agent", "SkyWallStreet/1").header("Accept-Encoding", "gzip");
+        String since = ifNew ? SEEN.get(url) : null;
+        if (since != null) req.header("If-Modified-Since", since);
+        HttpResponse<byte[]> res = HTTP.send(req.GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+        int st = res.statusCode();
+        if (st == 304) return null;
+        if (st == 429 || st == 403 || st >= 500) {
+            refused(res.headers().firstValue("Retry-After").orElse(null));
+            throw new Paused("HTTP " + st + " sur " + url);
+        }
+        if (st != 200) throw new IllegalStateException("HTTP " + st + " sur " + url);
+        synchronized (HypixelApi.class) { refusals = 0; }
+        res.headers().firstValue("Last-Modified").ifPresent(d -> SEEN.put(url, d));
+        InputStream in = new ByteArrayInputStream(res.body());
+        if (res.headers().firstValue("Content-Encoding").orElse("").equalsIgnoreCase("gzip")) in = new GZIPInputStream(in, 8192);
+        return new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+    }
+
+    /** null = rien de neuf. */
+    private static JsonObject get(String url) throws Exception {
+        try (Reader r = open(url, true)) {
+            if (r == null) return null;
+            JsonObject o = JsonParser.parseReader(r).getAsJsonObject();
+            if (o.has("success") && !o.get("success").getAsBoolean()) throw new IllegalStateException("success=false sur " + url);
+            return o;
+        }
     }
 
     private static double num(JsonObject o, String k) {
@@ -61,10 +119,11 @@ public final class HypixelApi {
 
     /**
      * buy_summary[0] = offre la moins chere, sell_summary[0] = ordre d'achat le plus haut.
-     * Renvoie lastUpdated d'Hypixel (ms) : l'heure reelle des prix, pas celle de notre requete (0 si absent).
+     * Renvoie lastUpdated d'Hypixel (ms) : l'heure reelle des prix, pas celle de notre requete (0 si absent, -1 si rien de neuf).
      */
     public long loadBazaar(PriceBook pb) throws Exception {
         JsonObject root = get(BASE + "bazaar");
+        if (root == null) return -1;
         long lastUpdated = root.has("lastUpdated") ? root.get("lastUpdated").getAsLong() : 0;
         JsonObject products = root.getAsJsonObject("products");
         for (Map.Entry<String, JsonElement> e : products.entrySet()) {
@@ -89,32 +148,76 @@ public final class HypixelApi {
         return lastUpdated;
     }
 
-    /** BIN le plus bas par item "propre" (toutes les pages ; a faire rarement). */
-    public void loadLowestBins(PriceBook pb) throws Exception {
-        JsonObject first = get(BASE + "auctions?page=0");
-        int pages = first.get("totalPages").getAsInt();
-        Map<String, Double> lowest = new HashMap<>();
-        for (int page = 0; page < pages; page++) {
-            JsonObject o = page == 0 ? first : get(BASE + "auctions?page=" + page);
-            for (JsonElement el : o.getAsJsonArray("auctions")) {
-                JsonObject a = el.getAsJsonObject();
-                if (!a.has("bin") || !a.get("bin").getAsBoolean()) continue;
-                if (a.has("claimed") && a.get("claimed").getAsBoolean()) continue;
-                try {
-                    var root = NbtMini.parseGzip(Base64.getDecoder().decode(a.get("item_bytes").getAsString()));
-                    var extra = NbtMini.extraAttributes(root);
-                    if (!NbtMini.isClean(extra)) continue;
-                    String id = Ids.norm(NbtMini.skyblockId(extra));
-                    lowest.merge(id, a.get("starting_bid").getAsDouble() / NbtMini.count(root), Math::min);
-                } catch (Exception ignored) { }
-            }
-            Thread.sleep(150);
+    // ---------------------------------------------------------------- Auction House
+
+    /** Seuls ces champs sont lus : le reste (descriptions, encheres...) n'est jamais garde en memoire. */
+    record Auction(String uuid, boolean bin, boolean claimed, double starting_bid, long end, long last_updated, String item_bytes) {}
+    record AuctionPage(boolean success, int totalPages, long lastUpdated, List<Auction> auctions) {}
+    private record Bin(String item, double price, long end) {}
+
+    /** Relecture complete (une cinquantaine de pages) : retire les annonces annulees, que rien d'autre ne signale. */
+    private static final long FULL_MS = 60 * 60_000L;
+    /** Encheres BIN en cours, par identifiant. */
+    private volatile Map<String, Bin> bins = new java.util.concurrent.ConcurrentHashMap<>();
+    private long fullAt, readTo;
+
+    private static AuctionPage auctions(int page, boolean ifNew) throws Exception {
+        try (Reader r = open(BASE + "auctions?page=" + page, ifNew)) {
+            if (r == null) return null;
+            AuctionPage p = GSON.fromJson(r, AuctionPage.class);
+            if (p == null || !p.success() || p.auctions() == null) throw new IllegalStateException("page d'encheres illisible : " + page);
+            return p;
         }
-        lowest.forEach(pb::putAhLowestBin);
     }
 
-    /** true si le maire actuel a l'avantage QUAD TAXES (Derpy). */
-    public boolean quadTaxes() throws Exception { return quadTaxes(get("https://api.hypixel.net/v2/resources/skyblock/election")); }
+    /**
+     * BIN le plus bas par item "propre", ou null si rien n'a change. Hypixel range les encheres de la plus recente a la plus
+     * ancienne : on s'arrete a la premiere deja lue, donc une seule page suffit presque toujours.
+     */
+    public Map<String, Double> lowestBins() throws Exception {
+        long now = System.currentTimeMillis();
+        boolean full = now - fullAt > FULL_MS;
+        AuctionPage p = auctions(0, !full);
+        if (p == null) return null;
+        Map<String, Bin> into = full ? new java.util.concurrent.ConcurrentHashMap<>() : bins;
+        long from = full ? 0 : readTo, stamp = p.lastUpdated();
+        int pages = p.totalPages();
+        for (int page = 0; add(p, into, from) && ++page < pages; ) {
+            Thread.sleep(250);
+            p = auctions(page, false);
+        }
+        readTo = stamp - 120_000;   // on repasse sur les 2 dernieres minutes : rien ne se perd entre deux versions
+        if (full) { bins = into; fullAt = now; }
+        return lowest(into, now);
+    }
+
+    /** Range une page. Faux des qu'on arrive aux encheres deja lues. */
+    private boolean add(AuctionPage p, Map<String, Bin> into, long from) {
+        for (Auction a : p.auctions()) {
+            if (a.last_updated() < from) return false;
+            if (!a.bin() || into.containsKey(a.uuid())) continue;
+            if (a.claimed() || seenEnded.contains(a.uuid())) continue;
+            try {
+                var root = NbtMini.parseGzip(Base64.getDecoder().decode(a.item_bytes()));
+                var extra = NbtMini.extraAttributes(root);
+                if (NbtMini.isClean(extra)) into.put(a.uuid(), new Bin(Ids.norm(NbtMini.skyblockId(extra)), a.starting_bid() / NbtMini.count(root), a.end()));
+            } catch (Exception ignored) { }
+        }
+        return true;
+    }
+
+    private Map<String, Double> lowest(Map<String, Bin> all, long now) {
+        all.entrySet().removeIf(e -> e.getValue().end() < now || seenEnded.contains(e.getKey()));
+        Map<String, Double> low = new HashMap<>();
+        for (Bin b : all.values()) low.merge(b.item(), b.price(), Math::min);
+        return low;
+    }
+
+    /** true si le maire actuel a l'avantage QUAD TAXES (Derpy) ; null = rien de neuf. */
+    public Boolean quadTaxes() throws Exception {
+        JsonObject root = get("https://api.hypixel.net/v2/resources/skyblock/election");
+        return root == null ? null : quadTaxes(root);
+    }
 
     static boolean quadTaxes(JsonObject root) {
         JsonObject mayor = root.getAsJsonObject("mayor");
@@ -127,6 +230,7 @@ public final class HypixelApi {
     /** Ventes BIN terminees depuis le dernier appel (ID des items "propres"). Appel reseau : a faire SANS verrou. */
     public java.util.List<String> fetchEnded() throws Exception {
         JsonObject o = get(BASE + "auctions_ended");
+        if (o == null) return List.of();
         java.util.List<String> sold = new java.util.ArrayList<>();
         Set<String> batch = new HashSet<>();
         for (JsonElement el : o.getAsJsonArray("auctions")) {
@@ -134,6 +238,7 @@ public final class HypixelApi {
             String aid = a.get("auction_id").getAsString();
             batch.add(aid);
             if (!seenEnded.add(aid)) continue;
+            bins.remove(aid);   // vendue : elle ne fait plus le prix
             if (!a.has("bin") || !a.get("bin").getAsBoolean()) continue;
             try {
                 var root = NbtMini.parseGzip(Base64.getDecoder().decode(a.get("item_bytes").getAsString()));

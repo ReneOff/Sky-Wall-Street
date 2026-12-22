@@ -34,6 +34,7 @@ import java.util.zip.ZipInputStream;
 public final class RecipeRepo {
     private static final String ZIP_URL = "https://api.github.com/repos/NotEnoughUpdates/NotEnoughUpdates-REPO/zipball";
     private static final String COMMIT_URL = "https://api.github.com/repos/NotEnoughUpdates/NotEnoughUpdates-REPO/commits/HEAD";
+    private static final long CHECK_MS = 3 * 86_400_000L;
     private static final String[] GRID = {"A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3"};
 
     /** Recettes deja filtrees (decrafts, circulaires). */
@@ -77,24 +78,27 @@ public final class RecipeRepo {
         }
     }
 
-    /** Recharge NEU seulement si son dernier commit a change (ou, a defaut, si le cache a plus de 12 h). */
+    /** Recharge NEU si son dernier commit a change, verifie au plus tous les 3 jours. */
     public void load(Path cacheZip) throws Exception {
         Path shaFile = cacheZip.resolveSibling("neu-sha.txt");
         HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)
                 .connectTimeout(Duration.ofSeconds(15)).build();
-        String remote = fetchRemoteSha(http);
+        // les recettes changent rarement, le fichier pese 24 Mo et GitHub limite les demandes : une verification tous les 3 jours
+        boolean fresh = Files.exists(cacheZip) && System.currentTimeMillis() - Files.getLastModifiedTime(cacheZip).toMillis() < CHECK_MS;
+        String remote = fresh ? null : fetchRemoteSha(http);
         String local = Files.exists(shaFile) ? Files.readString(shaFile).trim() : "";
         boolean need = !Files.exists(cacheZip)
-                || (remote != null ? !remote.equals(local)
-                : System.currentTimeMillis() - Files.getLastModifiedTime(cacheZip).toMillis() > 12L * 3600 * 1000);
+                || (remote != null && !remote.equals(local));
+        if (!need && remote != null) Files.setLastModifiedTime(cacheZip, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis()));
         if (need) {
             try {
                 HttpRequest req = HttpRequest.newBuilder(URI.create(ZIP_URL)).timeout(Duration.ofSeconds(180))
                         .header("User-Agent", "SkyWallStreet/1").GET().build();
-                HttpResponse<byte[]> res = http.send(req, HttpResponse.BodyHandlers.ofByteArray());
-                if (res.statusCode() == 200 && res.body().length > 1_000_000) {
-                    Files.createDirectories(cacheZip.getParent());
-                    Files.write(cacheZip, res.body());
+                Files.createDirectories(cacheZip.getParent());
+                Path tmp = cacheZip.resolveSibling("neu-repo.zip.tmp");   // directement sur le disque : 24 Mo de moins en memoire
+                HttpResponse<Path> res = http.send(req, HttpResponse.BodyHandlers.ofFile(tmp));
+                if (res.statusCode() == 200 && Files.size(tmp) > 1_000_000) {
+                    Files.move(tmp, cacheZip, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                     if (remote != null) Files.writeString(shaFile, remote);
                 } else if (!Files.exists(cacheZip)) {
                     throw new IllegalStateException("téléchargement NEU : HTTP " + res.statusCode());
