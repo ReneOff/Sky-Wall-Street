@@ -1,0 +1,80 @@
+package com.skyflip.core;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Les affichages d'argent ne doivent jamais promettre plus que ce que le marche confirme. */
+class ViewsTest {
+    private final PriceBook pb = new PriceBook();
+    private final Config cfg = new Config();
+    private final Map<String, Long> sack = new LinkedHashMap<>();
+    private final SackState state = new SackState();
+    private final Portfolio pf = new Portfolio();
+
+    private Map<String, Ui.Page> pages(Recipe... r) {
+        return Views.buildAll(new Views.Ctx(cfg, pb, new Advisor(pb, cfg, List.of(r)), sack, state, pf, new PriceWatch(), id -> id, 1_000_000L, ""));
+    }
+
+    private static Ui.Card card(Ui.Page p, String id) {
+        return p.sections().stream().flatMap(s -> s.cards().stream()).filter(k -> k.id().equals(id)).findFirst().orElseThrow();
+    }
+
+    private static String line(List<Ui.Line> l, String label) {
+        return l.stream().map(Ui.Line::text).filter(t -> t.startsWith(label + "\t")).findFirst().orElseThrow().split("\t")[1];
+    }
+
+    @Test void grosStockInvendable() {
+        // 2,9M en stock, 1 157 achats par jour : le sell order prendrait des annees, le carnet n'absorbe que 700 000
+        pb.putBz("GEM", new PriceBook.Bz(5.5, 2.4, 1157, 6e7, new double[][]{{2.4, 100_000}, {1, 600_000}}));
+        sack.put("GEM", 2_900_000L);
+        SackState.GuiInfo g = new SackState.GuiInfo();
+        g.contents.put("GEM", 2_900_000L);
+        state.guis.put("Gemstones Sack", g);
+        double vrai = 840_000 * (1 - cfg.bzTax);
+        Map<String, Ui.Page> m = pages();
+        assertEquals(vrai, card(m.get("sell"), "GEM").value(), 0.01);
+        assertEquals("INSTA-SELL", line(card(m.get("sell"), "GEM").tip(), "Conseil"));
+        assertEquals(vrai, card(m.get("sacks"), "Gemstones Sack").value(), 0.01);
+    }
+
+    @Test void sellOrderRapideGardeSaValeur() {
+        pb.putBz("OK", new PriceBook.Bz(110, 100, 1e6, 1e6));
+        sack.put("OK", 1000L);
+        Ui.Card k = card(pages().get("sell"), "OK");
+        assertEquals("SELL ORDER", line(k.tip(), "Conseil"));
+        assertEquals(109_900 * (1 - cfg.bzTax), k.value(), 0.01);
+    }
+
+    @Test void stockReelDansAFarmer() {
+        pb.putBz("A", new PriceBook.Bz(11, 10, 1e6, 1e6));
+        pb.putBz("B", new PriceBook.Bz(11, 10, 1e6, 1e6));
+        pb.putBz("OUT", new PriceBook.Bz(110_000, 100_000, 1e4, 1e4));
+        sack.put("A", 130L);
+        Ui.Card k = card(pages(new Recipe("OUT", 1, Map.of("A", 4, "B", 2))).get("farm"), "OUT");
+        Ui.Part a = k.parts().stream().filter(p -> p.id().equals("A")).findFirst().orElseThrow();
+        assertEquals("4", a.label());
+        assertEquals(130, a.stock());
+    }
+
+    @Test void hausseSuspecteAPart() {
+        pb.putBz("SUR", new PriceBook.Bz(1100, 1050, 1e6, 1e6));
+        pb.putBz("LOUCHE", new PriceBook.Bz(1100, 10, 1e6, 1e6));
+        pf.add("SUR", 1000, 500, 0);
+        pf.add("LOUCHE", 1000, 500, 0);
+        List<Ui.Section> s = pages().get("alerts").sections();
+        assertEquals(List.of("SUR"), s.get(0).rows().stream().map(Ui.Row::id).toList());
+        assertEquals(List.of("LOUCHE"), s.get(1).rows().stream().map(Ui.Row::id).toList());
+    }
+
+    @Test void forgesPartagentLesSlots() {
+        for (String x : new String[]{"A", "B"}) { pb.putBz(x, new PriceBook.Bz(11, 10, 1e6, 1e6)); sack.put(x, 7L); }
+        for (String x : new String[]{"FA", "FB"}) pb.putBz(x, new PriceBook.Bz(110_000, 100_000, 1e6, 1e6));
+        Ui.Page p = pages(new Recipe("FA", 1, Map.of("A", 1), "", 3600), new Recipe("FB", 1, Map.of("B", 1), "", 7200)).get("craft");
+        assertEquals("Toutes les forges : ~3 h avec 7 slots", p.summary());   // 7 x 1 h + 7 x 2 h sur 7 slots
+    }
+}

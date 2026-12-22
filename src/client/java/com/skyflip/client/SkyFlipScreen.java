@@ -1888,10 +1888,10 @@ public final class SkyFlipScreen extends Screen {
         return new int[]{res.size(), ok};
     }
 
-    /** Ressources d'un objectif : id -> {deja possede, manquant}. */
+    /** Ressources d'un objectif : id -> {utilise pour ces crafts, manquant, total dans les sacks}. */
     private static Map<String, long[]> farmRes(Ui.Card k) {
         Map<String, long[]> res = new java.util.LinkedHashMap<>();
-        for (Ui.Part p : k.parts()) res.computeIfAbsent(p.id(), z -> new long[2])[p.have() ? 0 : 1] += digits(p.label());
+        for (Ui.Part p : k.parts()) res.computeIfAbsent(p.id(), z -> new long[]{0, 0, p.stock()})[p.have() ? 0 : 1] += digits(p.label());
         return res;
     }
 
@@ -2049,11 +2049,11 @@ public final class SkyFlipScreen extends Screen {
         String[] hd = {"IL FAUT", "TU AS", "RESTE"};
         int[] wd = {tw(hd[0]), tw(hd[1]), tw(hd[2])};
         for (long[] v : res.values()) {
-            long[] n = {v[0] + v[1], v[0], v[1]};
+            long[] n = {v[0] + v[1], v[2], v[1]};
             for (int i = 0; i < 3; i++) wd[i] = Math.max(wd[i], tw(Fmt_exact(n[i])));
         }
         int ty = small ? y : y + 34, c3 = px + pw - 9, c2 = c3 - wd[2] - 7, c1 = c2 - wd[1] - 7, nameR = c1 - wd[0] - 6;
-        boolean needCol = nameR - (px + 23) >= 50;      // nombres enormes : on retire "il faut" (= tu as + reste) plutot que d'abreger
+        boolean needCol = nameR - (px + 23) >= 50;      // nombres enormes : on retire "il faut" plutot que d'abreger
         if (!needCol) nameR = c1;
         text(g, fit("RESSOURCE", nameR - px - 10), px + 10, ty, 0xFF8A7A9E);
         int[] cr = {c1, c2, c3};
@@ -2066,7 +2066,7 @@ public final class SkyFlipScreen extends Screen {
         int ry = ty + 14, rowsMax = Math.max(1, (y + h - infoH - ry) / 15), i = 0;
         for (Map.Entry<String, long[]> e : res.entrySet()) {
             if (i == rowsMax - 1 && res.size() > rowsMax) { text(g, "+ " + (res.size() - i) + " ressources (plan complet)", px + 10, ry + 3, DIM); ry += 15; break; }
-            long have = e.getValue()[0], miss = e.getValue()[1], need = have + miss;
+            long have = e.getValue()[2], miss = e.getValue()[1], need = e.getValue()[0] + miss;
             if (i % 2 == 0) roundBox(g, px + 6, ry - 1, pw - 12, 14, 3, 0x0AFFFFFF);
             drawIconSmall(g, e.getKey(), px + 9, ry + 1);
             text(g, fit(client.itemName(e.getKey()), nameR - (px + 23)), px + 23, ry + 2, TEXT);

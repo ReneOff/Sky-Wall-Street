@@ -187,6 +187,24 @@ public final class Views {
         return (c.state() != null && c.state().approx.contains(Ids.norm(id)) ? "(quantite abregee par Hypixel) " : "") + Fmt.exact(qty);
     }
 
+    /** Conseil de vente au Bazaar pour qty unites. shown = la valeur a annoncer : jamais celle d'un sell order trop lent ou non confirme. */
+    private record SellPlan(PriceBook.Insta is, double offer, double premium, double days, List<String> reasons, boolean trap, boolean insta) {
+        double shown() { return insta ? is.net() : offer; }
+    }
+
+    /** null = pas d'insta-sell possible (AH, ou aucun ordre d'achat). */
+    private static SellPlan sellPlan(Ctx c, String id, long qty, PriceBook.Valuation v) {
+        Config cfg = c.cfg();
+        PriceBook.Insta is = v == null ? null : c.pb().instaSell(id, qty, cfg);
+        if (is == null || is.covered() <= 0) return null;
+        double premium = v.netPerUnit() / (is.net() / is.covered()) - 1;
+        double days = v.volumeKnown() && v.demandPerDay() > 0 ? qty / (v.demandPerDay() * cfg.fillShare) : Double.POSITIVE_INFINITY;
+        List<String> reasons = risk(c, id);
+        boolean trap = !reasons.isEmpty() && premium > cfg.riskSpread; // sell order mirobolant = suspect : l'insta-sell est le prix reel
+        boolean insta = trap || days > cfg.maxDaysToSell || (!is.beyondBook() && premium <= cfg.instantMaxPremium);
+        return new SellPlan(is, qty * v.netPerUnit(), premium, days, reasons, trap, insta);
+    }
+
     private static Page sell(Ctx c, Analysis an) {
         Config cfg = c.cfg();
         List<Card> inst = new ArrayList<>(), ah = new ArrayList<>(), other = new ArrayList<>();
@@ -203,17 +221,16 @@ public final class Views {
             tip.add(Line.kv("Quantite", qtyL(c, id, qty), Tone.NORMAL));
             det.add(Line.h("Ton stock"));
             det.add(Line.kv("Quantite dans tes sacks", qtyL(c, id, qty), Tone.NORMAL));
-            PriceBook.Insta is = v == null ? null : c.pb().instaSell(id, qty, cfg);
-            if (is != null && is.covered() > 0) {
-                double instTot = is.net();
-                double offer = qty * v.netPerUnit();
-                double premium = v.netPerUnit() / (instTot / is.covered()) - 1;
-                double days = v.volumeKnown() && v.demandPerDay() > 0 ? qty / (v.demandPerDay() * cfg.fillShare) : Double.POSITIVE_INFINITY;
-                List<String> reasons = risk(c, id);
-                boolean trap = !reasons.isEmpty() && premium > cfg.riskSpread; // sell order mirobolant = suspect : l'insta-sell est le prix reel
-                boolean instRec = !is.beyondBook() && (premium <= cfg.instantMaxPremium || days > cfg.maxDaysToSell || trap);
+            SellPlan sp = sellPlan(c, id, qty, v);
+            if (sp != null) {
+                PriceBook.Insta is = sp.is();
+                double instTot = is.net(), offer = sp.offer(), premium = sp.premium(), days = sp.days();
+                List<String> reasons = sp.reasons();
+                boolean trap = sp.trap(), instRec = sp.insta(), slow = days > cfg.maxDaysToSell;
                 String why;
-                if (is.beyondBook()) why = "SELL ORDER. Trop de quantite pour l'insta-sell : le carnet d'ordres d'achat ne l'absorbe pas en une fois.";
+                if (is.beyondBook() && instRec) why = "INSTA-SELL pour " + Fmt.exact((long) is.covered()) + " unites : le carnet n'en absorbe pas plus. Tout mettre en sell order "
+                        + (slow ? "serait trop lent (" + Fmt.days(days) + ")." : "n'est pas sur : ce prix n'est pas confirme par des acheteurs.");
+                else if (is.beyondBook()) why = "SELL ORDER. Trop de quantite pour l'insta-sell : le carnet d'ordres d'achat ne l'absorbe pas en une fois.";
                 else if (trap) why = "INSTA-SELL. Le sell order promet " + Fmt.pct(premium) + " mais ce prix n'est pas confirme par des acheteurs.";
                 else if (premium > cfg.instantMaxPremium && days > cfg.maxDaysToSell) why = "INSTA-SELL. Le sell order est trop lent (" + Fmt.days(days) + " pour tout vendre).";
                 else if (instRec) why = "INSTA-SELL. Le sell order ne rapporte que " + Fmt.pct(premium) + " de plus.";
@@ -222,7 +239,9 @@ public final class Views {
                 tip.add(Line.kv("Insta-sell", Fmt.coinsExact(instTot), Tone.NORMAL));
                 tip.add(Line.kv("Sell order", Fmt.coinsExact(offer) + " (" + Fmt.pct(premium) + ")", Tone.NORMAL));
                 tip.add(Line.kv("Conseil", adv, instRec ? Tone.GOOD : Tone.INFO));
-                tip.add(Line.kv("Vente estimee", instRec ? "instantanee" : sellTime(days, v.volumeKnown()), Tone.NORMAL));
+                tip.add(Line.kv("Vente estimee", !instRec ? sellTime(days, v.volumeKnown())
+                        : is.beyondBook() ? "instantanee (" + shortQ((long) is.covered()) + " sur " + shortQ(qty) + ")" : "instantanee", Tone.NORMAL));
+                if (slow) tip.add(Line.kv("Sell order : duree", sellTime(days, v.volumeKnown()), Tone.WARN));
                 det.add(Line.h("Prix"));
                 det.add(Line.kv("Insta-sell : total", Fmt.coinsExact(instTot), Tone.NORMAL));
                 det.add(Line.kv("Insta-sell : par unite", Fmt.unit(instTot / is.covered()) + " coins (moyenne)", Tone.NORMAL));
@@ -242,7 +261,7 @@ public final class Views {
                 }
                 if (!reasons.isEmpty()) { tip.add(Line.of("! Prix suspect (clique pour la raison)", Tone.WARN)); addRisk(det, reasons); }
                 tip.add(Line.of("Clique pour le detail", Tone.DIM));
-                double shown = instRec ? instTot : offer;
+                double shown = sp.shown();
                 Card k = item(c, id, Fmt.coins(shown), shortQ(qty) + (use != null ? " +craft" : ""), instRec ? Tone.GOOD : Tone.INFO, !reasons.isEmpty(), shown, tip).withDetail(det, List.of(), 0);
                 totalInstant += instTot;
                 if (is.beyondBook()) partial++;
@@ -312,7 +331,7 @@ public final class Views {
         tip.add(Line.kv("Vente estimee", sellTime(a.daysToSell(), a.volumeKnown()), Tone.NORMAL));
         if (a.forge()) {
             long rounds = (a.batches() + FORGE_SLOTS - 1) / FORGE_SLOTS;
-            tip.add(Line.kv("Duree", Fmt.duration(a.forgeSeconds()) + (a.batches() > 1 ? " (" + FORGE_SLOTS + " slots : " + Fmt.duration(rounds * a.forgeSeconds()) + ")" : ""), Tone.NORMAL));
+            tip.add(Line.kv("Duree", Fmt.duration(a.forgeSeconds()) + (a.batches() > 1 ? " (" + FORGE_SLOTS + " slots libres : " + Fmt.duration(rounds * a.forgeSeconds()) + ")" : ""), Tone.NORMAL));
         }
         if (risky) tip.add(Line.of("! Prix suspect (clique pour la raison)", Tone.WARN));
         tip.add(Line.of("Clique pour le detail", Tone.DIM));
@@ -320,7 +339,7 @@ public final class Views {
     }
 
     /** Tout le detail d'un craft (vue ouverte au clic). */
-    private static List<Line> planTip(Ctx c, Advice a) {
+    private static List<Line> planTip(Ctx c, Advice a, long allForges) {
         Config cfg = c.cfg();
         List<Line> tip = new ArrayList<>();
         String out = nm(c, a.item());
@@ -340,7 +359,8 @@ public final class Views {
             long rounds = (a.batches() + FORGE_SLOTS - 1) / FORGE_SLOTS;   // chaque slot forge un item a la fois
             tip.add(Line.h("Forge"));
             tip.add(Line.kv("Duree par item", Fmt.duration(a.forgeSeconds()), Tone.NORMAL));
-            if (a.batches() > 1) tip.add(Line.kv("Tout forger avec " + FORGE_SLOTS + " slots", Fmt.duration(rounds * a.forgeSeconds()), Tone.NORMAL));
+            if (a.batches() > 1) tip.add(Line.kv("Cet item, " + FORGE_SLOTS + " slots libres", Fmt.duration(rounds * a.forgeSeconds()), Tone.NORMAL));
+            if (allForges > 0) tip.add(Line.kv("Toutes les forges conseillees", "~" + Fmt.duration(allForges) + " (" + FORGE_SLOTS + " slots partages)", Tone.WARN));
             tip.add(Line.kv("Gain par heure et par slot", Fmt.coinsExact(a.profitPerCraft() / (a.forgeSeconds() / 3600.0)), Tone.NORMAL));
         }
         tip.add(Line.h("Ce que tu utilises"));
@@ -380,10 +400,15 @@ public final class Views {
 
     private static Page craft(Ctx c, Analysis an) {
         List<Card> cards = new ArrayList<>();
+        long forgeSecs = 0;
+        int forges = 0;
+        for (Advice a : an.advice)
+            if (a.kind() == Advisor.Kind.CRAFT && a.missing().isEmpty() && a.forge()) { forges++; forgeSecs += a.batches() * a.forgeSeconds(); }
+        long allForges = forges > 1 ? forgeSecs / FORGE_SLOTS : 0;   // chaque fiche suppose les slots libres : on annonce aussi le total
         double total = 0;
         for (Advice a : an.advice) {
             if (a.kind() != Advisor.Kind.CRAFT || !a.missing().isEmpty()) continue;
-            List<Line> det = planTip(c, a);
+            List<Line> det = planTip(c, a, allForges);
             List<String> reasons = planRisk(c, a);
             addRisk(det, reasons);
             double cost = a.opportunity() + a.purchase();
@@ -394,7 +419,7 @@ public final class Views {
         cards.sort(Comparator.comparingDouble(Card::value).reversed());
         String empty = c.advisor() == null ? "Donnees en chargement (" + c.status() + ")."
                 : "Rien de rentable a crafter avec ce que tu as. Regarde \"A farmer\" ou \"Vendre\".";
-        return new Page("craft", "Crafts", "",
+        return new Page("craft", "Crafts", allForges > 0 ? "Toutes les forges : ~" + Fmt.duration(allForges) + " avec " + FORGE_SLOTS + " slots" : "",
                 new String[]{}, new int[]{},
                 List.of(Section.ofCards("Crafts et forges rentables avec ce que tu as", "", false, false, cards)),
                 empty, "craft", 0);
@@ -519,9 +544,9 @@ public final class Views {
                 List<Part> parts = new ArrayList<>();
                 for (Map.Entry<String, Integer> e : r.ingredients().entrySet()) {
                     long need = (long) e.getValue() * n;
-                    long h = Math.min(need, c.sack().getOrDefault(Ids.norm(e.getKey()), 0L));
-                    if (h > 0) parts.add(new Part(e.getKey(), Fmt.exact(h), true));
-                    if (need - h > 0) parts.add(new Part(e.getKey(), Fmt.exact(need - h), false));
+                    long stock = c.sack().getOrDefault(Ids.norm(e.getKey()), 0L), h = Math.min(need, stock);
+                    if (h > 0) parts.add(new Part(e.getKey(), Fmt.exact(h), true, stock));
+                    if (need - h > 0) parts.add(new Part(e.getKey(), Fmt.exact(need - h), false, stock));
                 }
                 String crafts = Fmt.exact(n) + (n > 1 ? " crafts" : " craft");
                 String pctS = " (" + Fmt.pct(best.base() > 0 ? best.gain() / best.base() : 0) + ")";
@@ -557,7 +582,10 @@ public final class Views {
                 det.add(Line.kv("Temps de vente estime", sellTime(a.daysToSell(), a.volumeKnown()), Tone.NORMAL));
                 det.add(Line.kv("Cout de ce qui manque", Fmt.coinsExact(plan.acquireCost()) + (plan.unpriced() ? " + farm" : ""), Tone.NORMAL));
                 det.add(Line.h("Tu as deja (dans ton sac)"));
-                for (Map.Entry<String, Long> e : best.have().entrySet()) det.add(Line.kv(nm(c, e.getKey()), Fmt.exact(e.getValue()), Tone.GOOD, e.getKey()));
+                for (Map.Entry<String, Long> e : best.have().entrySet()) {
+                    long stock = c.sack().getOrDefault(e.getKey(), 0L);
+                    det.add(Line.kv(nm(c, e.getKey()), Fmt.exact(stock) + (stock > e.getValue() ? " (" + Fmt.exact(e.getValue()) + " utilises)" : ""), Tone.GOOD, e.getKey()));
+                }
                 det.add(Line.h("Il te manque"));
                 if (best.buy().isEmpty()) det.add(Line.of("Rien a acheter : il reste seulement des crafts a faire.", Tone.NORMAL));
                 for (Map.Entry<String, Long> e : best.buy().entrySet()) {
@@ -598,7 +626,7 @@ public final class Views {
     private static Page alerts(Ctx c) {
         Config cfg = c.cfg();
         Set<String> bl = cfg.priceBlacklist == null ? Set.of() : cfg.priceBlacklist;
-        List<Row> up = new ArrayList<>(), other = new ArrayList<>();
+        List<Row> up = new ArrayList<>(), upRisky = new ArrayList<>(), other = new ArrayList<>();
         List<Object[]> tmp = new ArrayList<>();
         for (String id : new ArrayList<>(c.pf().lots.keySet())) {
             if (bl.contains(Ids.norm(id))) continue;
@@ -613,10 +641,10 @@ public final class Views {
             String hint = reasons.isEmpty() ? "" : "Prix suspect (manipulation possible) : " + String.join(" ; ", reasons);
             Row r = Row.of((reasons.isEmpty() ? "" : "[!] ") + nm(c, id), Fmt.qty(qty), Fmt.coins(basis) + " -> " + Fmt.coins(v.netPerUnit()),
                     String.format(Locale.ROOT, "%+.0f%%", rise * 100), t, hint, Ids.norm(id), v.netPerUnit());
-            tmp.add(new Object[]{rise, r, rise >= cfg.alertRisePct && gain >= cfg.alertMinGainCoins});
+            tmp.add(new Object[]{rise, r, rise >= cfg.alertRisePct && gain >= cfg.alertMinGainCoins, !reasons.isEmpty()});
         }
         tmp.sort((x, y) -> Double.compare((Double) y[0], (Double) x[0]));
-        for (Object[] t : tmp) (((Boolean) t[2]) ? up : other).add((Row) t[1]);
+        for (Object[] t : tmp) (!(Boolean) t[2] ? other : (Boolean) t[3] ? upRisky : up).add((Row) t[1]);
         List<Row> moves = new ArrayList<>();
         for (PriceWatch.Move m : c.watch().recent()) {
             if (bl.contains(Ids.norm(m.item()))) continue;
@@ -632,6 +660,7 @@ public final class Views {
                 "Tes items (prix net apres taxes) et tout le Bazaar. Vert = ca a monte, rouge = ca a baisse. Clique un item : courbes. Le bouton x masque un item.",
                 new String[]{"Item", "Quantite / quand", "Prix avant -> prix maintenant", "Evolution"}, new int[]{34, 16, 32, 18},
                 List.of(new Section("En hausse : c'est le moment de vendre", "Prix d'obtention -> prix actuel, au-dessus de ton seuil de hausse et avec un gain suffisant.", false, false, up),
+                        new Section("Hausses suspectes : ne vends pas a l'aveugle", "Prix affiche non confirme (survole pour la raison) : l'insta-sell peut rapporter bien moins.", true, false, upRisky),
                         new Section("Mouvements recents du marche", "Variations entre deux mises a jour (items de tes sacks).", true, false, moves),
                         new Section("Autres items suivis", "", true, true, other),
                         new Section("Tout le Bazaar (" + market.size() + " items)", "Prix d'achat instantane il y a ~1 h -> maintenant, tries par variation. Clique un item : details et courbes.", true, false, market),
@@ -733,7 +762,8 @@ public final class Views {
                 String key = it.getKey();
                 if (key.startsWith("?")) { items.add(new Entry(key.substring(1), it.getValue(), 0, false)); continue; }
                 PriceBook.Valuation v = c.pb() == null ? null : c.pb().sell(key, c.cfg());
-                double val = v == null ? 0 : v.netPerUnit() * it.getValue();
+                SellPlan sp = sellPlan(c, key, it.getValue(), v);
+                double val = sp != null ? sp.shown() : v == null ? 0 : v.netPerUnit() * it.getValue();
                 total += val;
                 items.add(new Entry(nm(c, key), it.getValue(), val, st.approx.contains(Ids.norm(key))));
             }
@@ -752,7 +782,7 @@ public final class Views {
             List<Line> det = new ArrayList<>();
             det.add(Line.h("Valeur de ce sack"));
             det.add(Line.kv("Items", Fmt.exact(items.size()), Tone.NORMAL));
-            det.add(Line.kv("Valeur (sell order / BIN, net)", Fmt.coinsExact(total), Tone.GOOD));
+            det.add(Line.kv("Valeur nette (comme Vendre)", Fmt.coinsExact(total), Tone.GOOD));
             det.add(Line.kv("Derniere lecture", ago(c.now(), g.ts), Tone.DIM));
             if (!g.complete()) det.add(Line.kv("Pages lues", g.pagesSeen.size() + "/" + g.pagesTotal + " : ouvre les autres", Tone.WARN));
             det.add(Line.h("Contenu complet"));

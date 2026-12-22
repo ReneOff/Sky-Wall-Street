@@ -39,8 +39,10 @@ public final class Ui {
         public static Line sp() { return new Line("", Tone.DIM, "", "SP"); }
     }
 
-    /** Ingredient d'un craft (tuile "a farmer") : have=false -> affiche grise (il manque). */
-    public record Part(String id, String label, boolean have) {}
+    /** Ingredient d'un craft (tuile "a farmer") : have=false -> affiche grise (il manque). stock = total reel dans les sacks (A farmer). */
+    public record Part(String id, String label, boolean have, long stock) {
+        public Part(String id, String label, boolean have) { this(id, label, have, 0); }
+    }
 
     /**
      * Tuile carree. kind : "item" (id = ID SkyBlock), "sack" (id = titre du sack), "plain" (id = texte).
