@@ -53,6 +53,14 @@ final class Canvas {
     int w, h;
     private double f = 1;
     private int gs = 1;
+    /** Coin de la fenetre du mod sur l'ecran (0 hors fenetre). */
+    int ox, oy;
+    private final boolean strong;
+
+    Canvas() { this(false); }
+
+    /** strong : texte epaissi, pour ce qui s'affiche par-dessus le jeu. */
+    Canvas(boolean strong) { this.strong = strong; }
 
     void begin(GuiGraphicsExtractor g, Font font) {
         var win = Minecraft.getInstance().getWindow();
@@ -70,8 +78,24 @@ final class Canvas {
         dropOldShapes();
         w = (int) Math.ceil(win.getWidth() / f);
         h = (int) Math.ceil(win.getHeight() / f);
+        ox = oy = 0;
         g.pose().pushMatrix();
         g.pose().scale(1f / gs, 1f / gs);
+    }
+
+    /** Taille de la fenetre du mod : le jeu reste visible autour ; sur un petit ecran, assez grande pour que tout tienne. */
+    static int[] window(int w, int h) {
+        return new int[]{Math.max((int) Math.round(w * 0.82), Math.min(w - 40, 1540)), Math.max((int) Math.round(h * 0.84), Math.min(h - 40, 880))};
+    }
+
+    /** Tout ce qui suit se dessine dans la fenetre du mod, centree. */
+    void window() {
+        int[] s = window(w, h);
+        ox = (w - s[0]) / 2;
+        oy = (h - s[1]) / 2;
+        w = s[0];
+        h = s[1];
+        g.pose().translate(p(ox), p(oy));
     }
 
     void end() { g.pose().popMatrix(); }
@@ -114,7 +138,7 @@ final class Canvas {
         boolean thin = !med && size >= 72;                   // en petit, la graisse fine est trop pale une fois dessinee par le jeu
         for (int px : thin ? THIN : MED) if (best == 0 || Math.abs(px - size * f) < Math.abs(best - size * f)) best = px;
         String k = (thin ? "r" : "m") + best;
-        return styles.computeIfAbsent(k, x -> Style.EMPTY.withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("skyflip", x))));
+        return styles.computeIfAbsent(k + strong, x -> Style.EMPTY.withBold(strong).withFont(new FontDescription.Resource(Identifier.fromNamespaceAndPath("skyflip", k))));
     }
 
     int tw(String s, int size, boolean med) {
@@ -229,8 +253,8 @@ final class Canvas {
 
     // ---------------------------------------------------------------- images
 
-    /** Fondu noir / ardoise / ivoire, plein ecran. */
-    void fond() { g.blit(RenderPipelines.GUI_TEXTURED, FOND, 0, 0, 0f, 0f, p(w), p(h), 1920, 1080, 1920, 1080, 0xFFFFFFFF); }
+    /** Fondu noir / ardoise / ivoire de la fenetre ; coins ronds et contour sont dans l'image, le jeu transparait a peine. */
+    void fond() { g.blit(RenderPipelines.GUI_TEXTURED, FOND, 0, 0, 0f, 0f, p(w), p(h), 1574, 907, 1574, 907, 0xF4FFFFFF); }
 
     void icon(Icon i, double x, double y, int size, int color) {
         g.blit(RenderPipelines.GUI_TEXTURED, ICONS, p(x), p(y), i.ordinal() * 48f, 0f, p(size), p(size), 48, 48, 960, 148, color);

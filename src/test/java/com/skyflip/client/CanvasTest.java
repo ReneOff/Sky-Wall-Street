@@ -2,6 +2,8 @@ package com.skyflip.client;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class CanvasTest {
@@ -12,6 +14,24 @@ class CanvasTest {
         assertEquals(4 / 3.0, Canvas.step(2560, 1440), 1e-9);
         assertEquals(2, Canvas.step(3840, 2160));
         assertEquals(0.5, Canvas.step(300, 200));   // jamais plus petit
+    }
+
+    @Test
+    void fenetreLaisseVoirLeJeu() {
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new int[]{1574, 907}, Canvas.window(1920, 1080));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new int[]{1540, 880}, Canvas.window(1707, 960));   // 1280x720 : tout doit encore tenir
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new int[]{960, 560}, Canvas.window(1000, 600));    // tres petit : jamais plus grand que l'ecran
+    }
+
+    @Test
+    void pagesDePrix() {
+        int[] h = {60, 38, 38, 38, 60, 38};
+        boolean[] t = {true, false, false, false, true, false};
+        List<int[]> p = SkyFlipScreen.paginate(h, t, 240);
+        assertEquals(2, p.size());                                           // le titre suivant part avec sa premiere ligne
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new int[]{0, 4}, p.get(0));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new int[]{4, 6}, p.get(1));
+        assertEquals(1, SkyFlipScreen.paginate(h, t, 1000).size());
     }
 
     @Test

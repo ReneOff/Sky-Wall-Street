@@ -41,7 +41,7 @@ public final class SkyFlipScreen extends Screen {
             DARK = new Fill(150, 0xF52E394B, 0xF5161B24, 0.5, 0xF50E1218, 0x40D6DEEA),
             TOOL = new Fill(120, 0xE0263042, 0xD8202836, 0.5, 0xD1181E29, 0x2ED6DEEA),
             HOVER = Fill.flat(0x14FFFFFF, 0), SHINE = Fill.flat(0x40FFFFFF, 0), KNOB = Fill.flat(0xFF12161D, 0), KNOB_OFF = Fill.flat(0xFFC2CAD6, 0);
-    private static final int M = 36, TOP = 134;           // marge autour de l'ecran, haut du contenu
+    private static final int M = 24, TOP = 122;           // marge dans la fenetre, haut du contenu
     private static final Icon[] TAB_ICONS = {Icon.SELL, Icon.CRAFT, Icon.FARM, Icon.PRICE, Icon.PIN, Icon.SACK, Icon.BELL, Icon.HUD, Icon.CMDS};
 
     private final SkyFlipClient client;
@@ -69,7 +69,7 @@ public final class SkyFlipScreen extends Screen {
     /** Couleur de depart du fondu d'entree, posee par l'ecran d'accueil juste avant l'ouverture (0 = fondu noir classique). */
     static int pendingEnterColor = 0;
     private final int enterColor;
-    private static final double ENTER_MS = 300;
+    private static final double ENTER_MS = 160;
 
     // selection : onglet d'origine + identite de la carte ; fiche = vue complete de cet item
     private String selKey = "";
@@ -150,6 +150,7 @@ public final class SkyFlipScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double x, double y, double dx, double dy) {
+        if (pageId.equals("alerts") && !fiche) pricePage -= (int) Math.signum(dy);
         (fiche ? ficheScroll : pageId.equals("sell") && mx < M + SACKS_W ? sackScroll : listScroll).target -= dy * 90;
         return true;
     }
@@ -164,6 +165,7 @@ public final class SkyFlipScreen extends Screen {
         String fs = filterSig();
         if (client.version() == ver && fs.equals(filterSig)) return;
         ver = client.version();
+        if (!fs.equals(filterSig)) pricePage = 0;
         filterSig = fs;
         load();
     }
@@ -360,6 +362,9 @@ public final class SkyFlipScreen extends Screen {
         my = c.fromGui(mouseY);
         if (pageId.equals("hud")) drawHudEditor(g, mouseX, mouseY);
         else {
+            c.window();
+            mx -= c.ox;
+            my -= c.oy;
             c.fond();
             drawNav();
             findCurrent();
@@ -368,12 +373,13 @@ public final class SkyFlipScreen extends Screen {
             double q = transNs == 0 ? 1 : Math.min(1, (now - transNs) / 1e6 / 200.0), e = 1 - (1 - q) * (1 - q) * (1 - q);
             g.pose().pushMatrix();
             g.pose().translate(0, (float) Math.round(14 * (1 - e)));
-            if (fiche) drawFiche(); else if (pageId.equals("sell")) drawSell(); else drawPage();
+            if (fiche) drawFiche(); else if (pageId.equals("sell")) drawSell(); else if (pageId.equals("alerts")) drawPrices(); else drawPage();
             g.pose().popMatrix();
             drawTooltip();
         }
         type();
         int a = keys.arrow();
+        if (pageId.equals("alerts") && !fiche) pricePage += a;
         if (a != 0) (fiche ? ficheScroll : listScroll).target += a * (viewH - 80);
         boolean click = clickPending;
         clickPending = false;
@@ -413,8 +419,8 @@ public final class SkyFlipScreen extends Screen {
         c.logo(M + 26, M + 15, 46, 44);
         int need = 0;
         for (String[] t : Ui.TABS) need += c.tw(t[1], 18, false) + 74;
-        boolean names = need < w - 250;                      // ecran etroit : seul l'onglet ouvert garde son nom
-        if (names || w > 900) c.text("Sky Wall Street", M + 84, M + 37, 20, true, TEXT);
+        boolean names = need < w - 90;                       // fenetre etroite : le nom du mod part d'abord, puis ceux des onglets
+        if (need < w - 260 || !names && w > 900) c.text("Sky Wall Street", M + 84, M + 37, 20, true, TEXT);
         int x = M + w - 10;
         for (int i = Ui.TABS.length - 1; i >= 0; i--) {
             String id = Ui.TABS[i][0], lab = Ui.TABS[i][1];
@@ -435,38 +441,38 @@ public final class SkyFlipScreen extends Screen {
 
     // ---------------------------------------------------------------- page : titre, filtres, liste, panneau
 
-    private int panelW() { return Math.min(640, (int) (c.w * 0.36)); }
+    private int panelW() { return Math.max(600, Math.min(640, (int) (c.w * 0.36))); }
 
     private void drawPage() {
         int lw = c.w - 2 * M - 24 - panelW(), right = M + lw - 6;
-        c.text(pg.title(), M + 6, 181, 72, true, TEXT);
+        c.text(pg.title(), M + 6, 169, 72, true, TEXT);
         // fraicheur des prix
         long age = client.pricesAgeSec();
         String upd = age < 0 ? "Chargement des prix..." : "Prix mis à jour il y a " + age + " s";
         int ux = right - c.tw(upd, 16, false);
-        c.text(upd, ux, 239, 16, false, TEXT);
-        c.box(ux - 18, 235, 9, 9, 5, Fill.flat(age >= 0 && age < 90 ? GOOD : WARN, 0));
+        c.text(upd, ux, 227, 16, false, TEXT);
+        c.box(ux - 18, 223, 9, 9, 5, Fill.flat(age >= 0 && age < 90 ? GOOD : WARN, 0));
         // vue liste ou grille
         Config cfg = client.config();
         boolean toggle = pageId.equals("pins") || pageId.equals("sacks");
         if (toggle && pg.rowCount() > 0) {
             boolean grid = grid();
-            c.box(right - 100, 160, 100, 44, 22, BTN);
+            c.box(right - 100, 148, 100, 44, 22, BTN);
             for (int i = 0; i < 2; i++) {
                 boolean g = i == 1;
                 int bx = right - 98 + i * 48;
-                boolean hov = zone(bx, 162, 48, 40, () -> { cfg.listView = !g; listScroll.reset(); changed(); });
+                boolean hov = zone(bx, 150, 48, 40, () -> { cfg.listView = !g; listScroll.reset(); changed(); });
                 double a = anim("view" + i, g == grid);
-                c.box(bx, 162, 48, 40, 20, MAIN, a);
-                c.icon(g ? Icon.GRID : Icon.LIST, bx + 13, 171, 22, Canvas.mix(hov ? TEXT : SOFT, INK, a));
+                c.box(bx, 150, 48, 40, 20, MAIN, a);
+                c.icon(g ? Icon.GRID : Icon.LIST, bx + 13, 159, 22, Canvas.mix(hov ? TEXT : SOFT, INK, a));
                 if (hov) tip(g ? "Vue grille" : "Vue liste", List.of());
             }
         }
         String hid = pg.hidden() > 0 ? pg.hidden() + (pg.hidden() > 1 ? " cachés" : " caché") + " par tes filtres" : "";
         int subR = ux - 40;
-        c.text(c.fit(pg.summary(), subR - M - 6 - c.tw(hid, 18, false) - 20, 18, false), M + 6, 239, 18, false, SOFT);
-        c.textR(hid, subR, 239, 18, false, WARN);
-        int y = 266;
+        c.text(c.fit(pg.summary(), subR - M - 6 - c.tw(hid, 18, false) - 20, 18, false), M + 6, 227, 18, false, SOFT);
+        c.textR(hid, subR, 227, 18, false, WARN);
+        int y = 254;
         if (!pg.filterKey().isEmpty()) { drawFilters(M + 6, y, lw - 12); y += 82; } else y += 4;
         int h = c.h - M - y;
         c.box(M, y, lw, h, 26, GLASS);
@@ -525,47 +531,55 @@ public final class SkyFlipScreen extends Screen {
 
     private int tool(String key, String label, Icon ic, Icon end, int right, boolean on, Runnable act) {
         int w = c.tw(label, 18, on) + 88 + (end != null ? 32 : 0), x = right - w;
-        c.box(x, 147, w, 50, 25, TOOL);
-        button(key, x, 147, w, 50, on, act);
+        c.box(x, 135, w, 50, 25, TOOL);
+        button(key, x, 135, w, 50, on, act);
         int col = on ? INK : TEXT;
-        c.icon(ic, x + 24, 161, 22, col);
-        c.text(label, x + 58, 172, 18, on, col);
-        if (end != null) c.icon(end, right - 42, 161, 22, col);
+        c.icon(ic, x + 24, 149, 22, col);
+        c.text(label, x + 58, 160, 18, on, col);
+        if (end != null) c.icon(end, right - 42, 149, 22, col);
         return x - 14;
+    }
+
+    /** Titre, nombre d'items, fraicheur des prix, filtres actifs ; retourne la place libre a droite. */
+    private int titleBar(int n) {
+        Config cfg = client.config();
+        c.text(pg.title(), M + 6, 159, 60, true, TEXT);
+        int tx = M + 28 + c.tw(pg.title(), 60, true);
+        c.text(n + (n > 1 ? " items" : " item"), tx, 148, 18, false, TEXT);
+        long age = client.pricesAgeSec();
+        c.box(tx, 168, 9, 9, 5, Fill.flat(age >= 0 && age < 90 ? GOOD : WARN, 0));
+        String upd = age < 0 ? "Chargement des prix..." : "Prix mis à jour il y a " + age + " s";
+        c.text(upd, tx + 18, 172, 16, false, TEXT);
+        int hx = tx + 30 + c.tw(Integer.toString(n), 18, false) + 60, end = tx + 18 + c.tw(upd, 16, false);
+        if (pg.hidden() > 0) {                                // un filtre actif se voit et s'enleve d'un clic
+            String hid = pg.hidden() + (pg.hidden() > 1 ? " cachés, tout afficher" : " caché, tout afficher");
+            end = Math.max(end, hx + c.tw(hid, 18, false));
+            boolean hov = zone(hx - 8, 134, c.tw(hid, 18, false) + 16, 28, () -> { cfg.search = ""; cfg.hideRisky = false; Ui.setRange(cfg, pg.filterKey(), 0, 0); changed(); });
+            c.text(hid, hx, 148, 18, false, hov ? TEXT : WARN);
+        }
+        return end + 30;
     }
 
     private void drawSell() {
         Config cfg = client.config();
-        int right = c.w - M, y = 220, barH = 96, h = c.h - M - barH - 18 - y, rx = mx, ry = my;
+        int right = c.w - M, y = 208, barH = 96, h = c.h - M - barH - 18 - y, rx = mx, ry = my;
         if (sortOpen) mx = my = -1;                           // rien ne reagit sous le menu ouvert
         // titre
-        c.text("Vendre", M + 6, 171, 60, true, TEXT);
-        int tx = M + 28 + c.tw("Vendre", 60, true);
-        c.text(sellCount + (sellCount > 1 ? " items" : " item"), tx, 160, 18, false, TEXT);
-        long age = client.pricesAgeSec();
-        c.box(tx, 180, 9, 9, 5, Fill.flat(age >= 0 && age < 90 ? GOOD : WARN, 0));
-        String upd = age < 0 ? "Chargement des prix..." : "Prix mis à jour il y a " + age + " s";
-        c.text(upd, tx + 18, 184, 16, false, TEXT);
-        if (pg.hidden() > 0) {                                // un filtre actif se voit et s'enleve d'un clic
-            String hid = pg.hidden() + (pg.hidden() > 1 ? " cachés, tout afficher" : " caché, tout afficher");
-            int hx = tx + 100;
-            boolean hov = zone(hx - 8, 146, c.tw(hid, 18, false) + 16, 28, () -> { cfg.search = ""; cfg.hideRisky = false; Ui.setRange(cfg, "sell", 0, 0); changed(); });
-            c.text(hid, hx, 160, 18, false, hov ? TEXT : WARN);
-        }
+        int left = titleBar(sellCount);
         // outils, de droite a gauche
         boolean bl = sellSack.equals(BL);
         int x = tool("bl", blCount > 0 ? "Blacklist " + blCount : "Blacklist", Icon.HIDE, null, right - 6, bl, () -> showSack(bl ? "" : BL));
-        int left = tx + 30 + Math.max(c.tw(upd, 16, false), 330), rw = bw("Cacher les suspects");
+        int rw = bw("Cacher les suspects");
         String by = Ui.SORTS[0][1];
         for (String[] s : Ui.SORTS) if (s[0].equals(cfg.sellSort)) by = s[1];
         String sort = "Trier : " + by.substring(0, 1).toLowerCase(Locale.ROOT) + by.substring(1);
-        int sortW = c.tw(sort, 18, false) + 120, sw = Math.max(150, Math.min(340, x - left - rw - sortW - 28));
+        int sortW = c.tw(sort, 18, false) + 120, sw = Math.max(130, Math.min(340, x - left - rw - sortW - 28));
         x -= sw;
-        c.box(x, 147, sw, 50, 25, TOOL);
-        drawSearch(x, 147, sw);
+        c.box(x, 135, sw, 50, 25, TOOL);
+        drawSearch(x, 135, sw);
         x -= 14 + rw;
-        c.box(x, 147, rw, 50, 25, TOOL);
-        drawRisky(x, 147);
+        c.box(x, 135, rw, 50, 25, TOOL);
+        drawRisky(x, 135);
         int sortR = x - 14;
         tool("sort", sort, Icon.SORT, Icon.DOWN, sortR, false, () -> sortOpen = !sortOpen);
         // sacks
@@ -599,7 +613,7 @@ public final class SkyFlipScreen extends Screen {
 
     private void sortMenu(int right) {
         Config cfg = client.config();
-        int w = 300, x = right - w, y = 205;
+        int w = 300, x = right - w, y = 193;
         hits.add(new Hit(0, 0, c.w, c.h, () -> sortOpen = false));
         c.layer();
         c.box(x, y, w, Ui.SORTS.length * 48 + 20, 24, DARK);
@@ -633,10 +647,12 @@ public final class SkyFlipScreen extends Screen {
         int by = y + 23, right = x + w - 24 - hideW(k);
         hideButton(k, right, by);
         if (pinnable(org, k)) {
-            right -= 12 + bw(pin);
-            button("pin", pin, right, by, bw(pin), 50, false, () -> togglePin(org, k));
+            right -= 12 + 50;
+            button("pin", right, by, 50, 50, client.isPinned(org, k.id()), () -> togglePin(org, k));
+            c.icon(Icon.PIN, right + 14, by + 14, 22, client.isPinned(org, k.id()) ? INK : TEXT);
+            if (over(right, by, 50, 50)) tip(pin, List.of());
         }
-        String all = "Voir tout le détail";
+        String all = "Voir le détail";
         right -= 12 + c.tw(all, 18, true) + 52;
         button("open", all, right, by, c.tw(all, 18, true) + 52, 50, true, () -> { fiche = true; ficheScroll.reset(); selKey = key(org, k); transNs = System.nanoTime(); });
         String[] sale = sale(k);
@@ -823,7 +839,7 @@ public final class SkyFlipScreen extends Screen {
             if (collapsed(si)) continue;
             if (grid() || pageId.equals("sell")) for (int i = 0; i < s.cards().size(); i += cols) { It t = new It(grid() ? TILE + 8 : 58); t.tiles = s.cards().subList(i, Math.min(s.cards().size(), i + cols)); t.sec = s; out.add(t); }
             else for (Ui.Card k : s.cards()) { It t = new It(75); t.card = k; t.sec = s; out.add(t); }
-            for (Ui.Row r : s.rows()) { It t = new It(pageId.equals("cmds") ? 52 : 75); t.row = r; t.sec = s; out.add(t); }
+            for (Ui.Row r : s.rows()) { It t = new It(pageId.equals("cmds") ? 52 : PRICE_ROW); t.row = r; t.sec = s; out.add(t); }
         }
         return out;
     }
@@ -852,8 +868,7 @@ public final class SkyFlipScreen extends Screen {
                 else if (t.tiles != null && !grid()) for (int j = 0; j < t.tiles.size(); j++) drawRow(origin(t.sec), t.tiles.get(j), x + j * (w / 2 + 14), iy, w / 2 - 14, t.h, true);
                 else if (t.tiles != null) for (int j = 0; j < t.tiles.size(); j++) drawTile(origin(t.sec), t.tiles.get(j), x + j * (tw + 8), iy, tw);
                 else if (t.card != null) drawRow(origin(t.sec), t.card, x, iy, w, t.h, sep);
-                else if (pageId.equals("cmds")) drawCmd(t.row, x, iy, w, sep);
-                else drawPriceRow(t, x, iy, w, t.h, sep);
+                else drawCmd(t.row, x, iy, w, sep);
             }
             iy += t.h;
         }
@@ -956,27 +971,78 @@ public final class SkyFlipScreen extends Screen {
         if (hov) tip(k.title(), List.of(Ui.Line.of(String.join(", ", java.util.Arrays.stream(sub(org, k)).filter(z -> !z.isEmpty()).toList()), Ui.Tone.DIM)));
     }
 
-    /** Onglet Prix : nom, prix avant -> apres, variation ; croix au survol pour masquer l'item. */
-    private void drawPriceRow(It t, int x, int y, int w, int h, boolean sep) {
-        Ui.Row r = t.row;
-        boolean risky = r.a().startsWith("[!] "), masked = t.sec.title().startsWith("Black list"), sel = r.id().equals(priceId);
-        boolean hov = zone(x, y, w, h, () -> { priceId = r.id(); client.loadHistory(r.id()); });
-        rowBack("p" + t.sec.title().charAt(0) + r.id() + r.b(), x, y, w, h, sel, hov, sep);
-        icon("item", r.id(), x + 44, y + h / 2.0, 40);
-        int right = x + w - 70;
-        if (hov || masked) {
-            int bx = x + w - 56;
-            boolean hb = zone(bx, y + 19, 36, 36, () -> client.togglePriceBlacklist(r.id()));
-            c.box(bx, y + 19, 36, 36, 18, BTN);
-            if (masked) c.textC("+", bx + 18, y + 37, 20, true, GOOD); else c.icon(Icon.X, bx + 9, y + 28, 18, hb ? BAD : SOFT);
-            if (hb) tip(masked ? "Remettre cet item" : "Masquer cet item", masked ? List.of() : List.of(Ui.Line.of("Tu le retrouves en bas de la page, dans Black list.", Ui.Tone.DIM)));
+    // ---- Prix : tableau pleine largeur, page par page ; un clic ouvre la courbe
+
+    private int pricePage;
+    private static final int PRICE_ROW = 38;
+
+    /** Repartit les lignes en pages ; un titre ne reste jamais seul en bas. */
+    static List<int[]> paginate(int[] hs, boolean[] head, int max) {
+        List<int[]> out = new ArrayList<>();
+        int from = 0, y = 0;
+        for (int i = 0; i < hs.length; i++) {
+            int need = hs[i] + (head[i] && i + 1 < hs.length ? hs[i + 1] : 0);
+            if (y > 0 && y + need > max) { out.add(new int[]{from, i}); from = i; y = 0; }
+            y += hs[i];
         }
-        if (risky && hov && tooltip == null) tip("Prix suspect", List.of(Ui.Line.of(r.hint(), Ui.Tone.WARN)));
-        c.textR(r.d(), right, y + 26, 20, true, tone(r.tone()));
-        c.textR(r.c(), right, y + 52, 16, false, SOFT);
-        int max = right - Math.max(c.tw(r.c(), 16, false), c.tw(r.d(), 20, true)) - 24 - (x + 84);
-        name(risky ? r.a().substring(4) : r.a(), risky, x + 84, y + 26, max, 20);
-        c.text(masked ? "Masqué" : r.b().matches("[\\d ]+") ? r.b() + " en stock" : r.b(), x + 84, y + 52, 16, false, SOFT);
+        out.add(new int[]{from, hs.length});
+        return out;
+    }
+
+    private void drawPrices() {
+        int right = c.w - M, y = 208, h = c.h - M - 62 - y, x = M + 12, w = right - 12 - x, n = 0;
+        for (Ui.Section s : pg.sections()) n = Math.max(n, s.size());
+        int left = titleBar(n);
+        c.box(left, 135, right - 6 - left, 50, 25, TOOL);
+        drawFilters(left, 135, right - 6 - left);
+        c.box(M, y, right - M, h, 26, GLASS);
+        List<It> its = items(w);
+        if (its.isEmpty()) { drawList(x, y, w, h); return; }
+        int[] hs = new int[its.size()];
+        boolean[] head = new boolean[hs.length];
+        for (int i = 0; i < hs.length; i++) { hs[i] = its.get(i).h; head[i] = its.get(i).head != null; }
+        List<int[]> pages = paginate(hs, head, h - 58);
+        pricePage = Math.max(0, Math.min(pages.size() - 1, pricePage));
+        int[] at = new int[5];
+        at[0] = x + 24;
+        for (int i = 0; i < 4; i++) { at[i + 1] = at[i] + (w - 90) * pg.widths()[i] / 100; c.text(pg.headers()[i], at[i], y + 26, 16, false, SOFT); }
+        c.rect(x, y + 46, w, 1, LINE);
+        int iy = y + 50;
+        int[] p = pages.get(pricePage);
+        for (int i = p[0]; i < p[1]; i++) {
+            It t = its.get(i);
+            if (t.head != null) drawHead(t, x, iy, w); else drawPriceRow(t, at, x, iy, w, i + 1 < p[1] && !head[i + 1]);
+            iy += t.h;
+        }
+        // pages
+        int by = c.h - M - 48;
+        String lab = "Page " + (pricePage + 1) + " / " + pages.size();
+        int lw = 200, bx = (c.w - lw) / 2;
+        button("prev", bx - 60, by, 48, 48, false, () -> pricePage--);
+        c.icon(Icon.BACK, bx - 47, by + 13, 22, pricePage > 0 ? TEXT : 0x60C2CAD6);
+        c.box(bx, by, lw, 48, 24, BTN);
+        c.textC(lab, c.w / 2.0, by + 24, 18, true, TEXT);
+        button("next", bx + lw + 12, by, 48, 48, false, () -> pricePage++);
+        c.icon(Icon.ARROW, bx + lw + 25, by + 13, 22, pricePage < pages.size() - 1 ? TEXT : 0x60C2CAD6);
+        c.text("Clique un item : sa courbe. Molette ou flèches : pages.", M + 6, by + 24, 16, false, SOFT);
+    }
+
+    private void drawPriceRow(It t, int[] at, int x, int y, int w, boolean sep) {
+        Ui.Row r = t.row;
+        boolean risky = r.a().startsWith("[!] "), masked = t.sec.title().startsWith("Black list");
+        int h = PRICE_ROW, cy = y + h / 2, bx = x + w - 44;
+        boolean hov = zone(x, y, w, h, () -> { priceId = r.id(); client.loadHistory(r.id()); fiche = true; ficheScroll.reset(); transNs = System.nanoTime(); });
+        rowBack("p" + t.sec.title().charAt(0) + r.id() + r.b(), x, y, w, h, false, hov, sep);
+        icon("item", r.id(), at[0] + 14, cy, 26);
+        name(risky ? r.a().substring(4) : r.a(), risky, at[0] + 40, cy, at[1] - at[0] - 60, 18);
+        c.text(c.fit(r.b(), at[2] - at[1] - 16, 18, false), at[1], cy, 18, false, TEXT);
+        c.text(c.fit(r.c(), at[3] - at[2] - 16, 18, false), at[2], cy, 18, false, TEXT);
+        c.text(r.d(), at[3], cy, 18, true, tone(r.tone()));
+        boolean hb = zone(bx, y + 5, 28, 28, () -> client.togglePriceBlacklist(r.id()));
+        c.box(bx, y + 5, 28, 28, 14, BTN);
+        if (masked) c.textC("+", bx + 14, cy, 18, true, GOOD); else c.icon(Icon.X, bx + 6, y + 11, 16, hb ? BAD : SOFT);
+        if (hb) tip(masked ? "Remettre cet item" : "Masquer cet item", masked ? List.of() : List.of(Ui.Line.of("Tu le retrouves à la dernière page, dans Black list.", Ui.Tone.DIM)));
+        else if (risky && hov) tip("Prix suspect", List.of(Ui.Line.of(r.hint(), Ui.Tone.WARN)));
     }
 
     private void drawCmd(Ui.Row r, int x, int y, int w, boolean sep) {
@@ -1002,31 +1068,30 @@ public final class SkyFlipScreen extends Screen {
         int unit = c.tw("coins", 18, false) + 14;
         String s = num;
         if (c.tw(s, 72, false) > w - unit) s = (num.startsWith("+") ? "+" : num.startsWith("-") ? "-" : "") + Fmt.coins(digits(num));
-        c.textGrad(s, x - 2, py + 66, 72, false, IVORY, gain ? 0xFF93CBAA : SLATE);
-        c.text("coins", x + c.tw(s, 72, false) + 12, py + 85, 18, false, SOFT);
-        py += 130;
+        c.textGrad(s, x - 2, py + 58, 72, false, IVORY, gain ? 0xFF93CBAA : SLATE);
+        c.text("coins", x + c.tw(s, 72, false) + 12, py + 77, 18, false, SOFT);
+        py += 108;
     }
 
     private void drawPanel(int x, int y, int w, int h) {
         int ix = x + 36, iw = w - 72;
         if (cur == null) {
             int ly = y + 60;
-            String t = pageId.equals("alerts") ? "Clique un item pour voir sa courbe et ses prix." : "Rien à afficher ici pour l'instant.";
-            for (String l : c.wrap(t, iw, 20, false)) { c.text(l, ix, ly, 20, false, SOFT); ly += 32; }
+            for (String l : c.wrap("Rien à afficher ici pour l'instant.", iw, 20, false)) { c.text(l, ix, ly, 20, false, SOFT); ly += 32; }
             return;
         }
         Ui.Card k = cur;
         String org = curOrg;
         head(k, sub(org, k), ix, y + 36, iw);
-        int by = y + h - 36 - 50;
+        int by = y + h - 24 - 50;
         boolean pinnable = pinnable(org, k);
         String pin = client.isPinned(org, k.id()) ? "Désépingler" : "Épingler";
         int pw = pinnable ? bw("Désépingler") : 0;
         button("open", org.equals("sacks") && k.kind().equals("sack") ? "Voir tout le contenu" : "Voir tout le détail", ix, by, iw - (pinnable ? pw + 14 : 0), 50, true,
                 () -> { fiche = true; ficheScroll.reset(); selKey = key(org, k); transNs = System.nanoTime(); });
         if (pinnable) button("pin", pin, ix + iw - pw, by, pw, 50, false, () -> togglePin(org, k));
-        py = y + 147;
-        pEnd = by - 24;
+        py = y + 130;
+        pEnd = by - 16;
         if (k.kind().equals("plain")) { for (Ui.Line l : k.tip()) { say(l.text(), ix, iw, tone(l.tone())); py -= 10; } }
         else if (k.kind().equals("price")) pricePanel(k, ix, iw);
         else if (k.kind().equals("sack")) sackPanel(k, ix, iw);
@@ -1036,10 +1101,10 @@ public final class SkyFlipScreen extends Screen {
             case "sell" -> sellPanel(k, ix, iw);
             default -> { for (Ui.Line l : k.tip()) { say(l.text(), ix, iw, tone(l.tone())); py -= 10; } }
         }
-        if (k.warn() && !k.kind().equals("sack") && py + 60 <= pEnd) {
-            c.box(ix, py, iw, 60, 20, SAND);
-            c.icon(Icon.WARN, ix + 22, py + 18, 24, WARN);
-            c.text(c.fit("Prix suspect : lis d'abord le détail.", iw - 80, 18, false), ix + 60, py + 30, 18, false, WARN);
+        if (k.warn() && !k.kind().equals("sack") && py + 46 <= pEnd) {
+            c.box(ix, py, iw, 46, 18, SAND);
+            c.icon(Icon.WARN, ix + 22, py + 11, 24, WARN);
+            c.text(c.fit("Prix suspect : lis d'abord le détail.", iw - 80, 18, false), ix + 60, py + 23, 18, false, WARN);
         }
     }
 
@@ -1148,7 +1213,7 @@ public final class SkyFlipScreen extends Screen {
         String dur = val(t, "Durée de forge");
         if (!dur.isEmpty()) stats.add(new String[]{"Durée de forge, 7 slots", number(dur)});
         else stats.add(new String[]{"Gain par craft", number(val(t, "Gain par craft"))});
-        int statY = pEnd - 88 - (k.warn() ? 74 : 0);
+        int statY = pEnd - 88 - (k.warn() ? 66 : 0);
         c.text("Il te faut", x, py + 6, 18, true, TEXT);
         py += 26;
         List<Ui.Part> ing = k.schema();
@@ -1194,13 +1259,13 @@ public final class SkyFlipScreen extends Screen {
         cr[2] = x + w - 24; cr[1] = cr[2] - wd[2] - 22; cr[0] = cr[1] - wd[1] - 22;
         boolean need = cr[0] - wd[0] - x - 70 > 110;        // nombres enormes : on retire "Il faut" plutot que d'abreger
         int nameR = need ? cr[0] - wd[0] - 14 : cr[0];
-        int limit = pEnd - (k.warn() ? 74 : 0), n = Math.min(res.size(), Math.max(1, (limit - py - 60) / 48)), i = 0;
-        c.box(x, py, w, 56 + n * 48, 22, BOX);
+        int limit = pEnd - (k.warn() ? 58 : 0), n = Math.min(res.size(), Math.max(1, (limit - py - 62) / 40)), i = 0;
+        c.box(x, py, w, 50 + n * 40, 22, BOX);
         c.text("Ressource", x + 24, py + 26, 16, false, SOFT);
         for (int j = need ? 0 : 1; j < 3; j++) c.textR(hd[j], cr[j], py + 26, 16, false, SOFT);
         for (Map.Entry<String, long[]> e : res.entrySet()) {
-            int cy = py + 70 + i * 48;
-            c.rect(x + 20, cy - 24, w - 40, 1, LINE);
+            int cy = py + 66 + i * 40;
+            c.rect(x + 20, cy - 20, w - 40, 1, LINE);
             if (i++ == n - 1 && res.size() > n) { c.text("+ " + (res.size() - n + 1) + " autres dans le détail", x + 24, cy, 18, false, SOFT); break; }
             long[] v = e.getValue();
             icon("item", e.getKey(), x + 40, cy, 32);
@@ -1209,7 +1274,7 @@ public final class SkyFlipScreen extends Screen {
             c.textR(Fmt.exact(v[2]), cr[1], cy, 18, true, v[2] > 0 ? GOOD : SOFT);
             if (v[1] > 0) c.textR(Fmt.exact(v[1]), cr[2], cy, 18, true, WARN); else c.icon(Icon.CHECK, cr[2] - 22, cy - 12, 24, GOOD);
         }
-        py += 56 + n * 48 + 20;
+        py += 50 + n * 40 + 12;
     }
 
     private void sackPanel(Ui.Card k, int x, int w) {
@@ -1388,7 +1453,7 @@ public final class SkyFlipScreen extends Screen {
             top += 54 + ch + 20;
         }
         // blocs ranges en colonnes, dans l'ordre de lecture
-        int view = y + h - 20 - top, cols = iw >= 1500 ? 3 : 2, cw = (iw - 14 - (cols - 1) * 20) / cols;
+        int view = y + h - 20 - top, cols = iw >= 1380 ? 3 : 2, cw = (iw - 14 - (cols - 1) * 20) / cols;
         List<Block> bl = blocks(k, org, cw, Math.max(400, view));
         int total = 0, col = 0, cy = 0, tall = 0;
         for (Block b : bl) total += b.h() + 20;
@@ -1618,7 +1683,7 @@ public final class SkyFlipScreen extends Screen {
     private boolean dragging, dragGoal;
     private int dragDx, dragDy, dragCX, dragCY;  // coin tire : -1 gauche/haut, +1 droite/bas ; 0 = on deplace la fenetre
     private int hudSel;                          // 0 rien, 1 notifications, 2 suivi A farmer
-    private double fixX, fixY, dragHL;           // coin oppose (fixe pendant l'etirement) et hauteur a l'echelle 1
+    private double fixX, fixY, dragWL, dragHL;   // coin oppose (fixe pendant l'etirement), largeur et hauteur a l'echelle 1
 
     private static double stepD(double v, double d) { return Math.max(0, Math.min(1, Math.round((v + d) * 10) / 10.0)); }
 
@@ -1672,6 +1737,7 @@ public final class SkyFlipScreen extends Screen {
                 dragCX = cxk; dragCY = cyk;
                 fixX = cxk > 0 ? q[0] : q[0] + q[2];
                 fixY = cyk > 0 ? q[1] : q[1] + q[3];
+                dragWL = q[2] / (dragGoal ? k.goalScale : k.hudScale);
                 dragHL = q[3] / (dragGoal ? k.goalScale : k.hudScale);
                 // ecart entre la souris et le coin attrape (evite un saut au premier mouvement)
                 dragDx = cxk == 0 ? gx - q[0] : gx - (cxk > 0 ? q[0] + q[2] : q[0]);
@@ -1685,8 +1751,8 @@ public final class SkyFlipScreen extends Screen {
                 nx = Math.max(0, Math.min((this.width - q[2]) / (double) this.width, (gx - dragDx) / (double) this.width));
                 ny = Math.max(0, Math.min((this.height - q[3]) / (double) this.height, (gy - dragDy) / (double) this.height));
             } else {
-                double ns = cornerScale(gx - dragDx - fixX, gy - dragDy - fixY, dragCX, dragCY, Toasts.W, dragHL);
-                nx = Math.max(0, dragCX > 0 ? fixX : fixX - Toasts.W * ns) / this.width;
+                double ns = cornerScale(gx - dragDx - fixX, gy - dragDy - fixY, dragCX, dragCY, dragWL, dragHL);
+                nx = Math.max(0, dragCX > 0 ? fixX : fixX - dragWL * ns) / this.width;
                 ny = Math.max(0, dragCY > 0 ? fixY : fixY - dragHL * ns) / this.height;
                 if (dragGoal) k.goalScale = ns; else k.hudScale = ns;
             }

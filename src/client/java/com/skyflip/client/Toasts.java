@@ -13,11 +13,11 @@ import java.util.List;
  * Le dessin passe par le HUD de Fabric (enregistre par reflexion : si ca echoue, tout retombe dans le chat, rien n'est perdu).
  */
 final class Toasts {
-    /** Largeur d'un popup en pixels GUI a l'echelle 1. Le dessin se fait en demi-pixels GUI : 460 points de large. */
-    static final int W = 230;
-    private static final int PW = W * 2, PAD = 20, LINE_H = 23;
-    static final int GOOD = 0xFFB7D8C4, WARN = 0xFFE6C79C, INFO = 0xFFA6B7CE, BAD = 0xFFE79C97, TEXT = 0xFFEFE8E4, DIM = 0xFFC2CAD6;
-    private final Canvas c = new Canvas();
+    /** Largeur maximale en points (demi-pixels GUI) : chaque fenetre se serre sur son contenu. */
+    private static final int MAX = 360, PAD = 12, GAP = 18, LINE_H = 21;
+    static final int GOOD = 0xFFB7D8C4, WARN = 0xFFE6C79C, INFO = 0xFFA6B7CE, BAD = 0xFFE79C97, TEXT = 0xFFFFFFFF, DIM = 0xFFE3E7ED;
+    private static final Canvas.Fill BACK = Canvas.Fill.flat(0xF00B0E13, 0x40D6DEEA);   // presque noir : le texte se lit sur n'importe quel decor
+    private final Canvas c = new Canvas(true);
 
     record GoalRow(String name, long have, long need) {}
     record Goal(String title, List<GoalRow> rows, boolean done) {}
@@ -66,11 +66,11 @@ final class Toasts {
         while (list.size() > 5) list.remove(0);
     }
 
-    private static int height(int lines) { return PAD * 2 + 18 + lines * LINE_H; }
+    private static int height(int lines) { return PAD * 2 + 16 + lines * LINE_H; }
 
     private List<String> wrapAll(List<String> lines) {
         List<String> w = new ArrayList<>();
-        for (String l : lines) w.addAll(c.wrap(l, PW - PAD * 2 - 22, 16, true));
+        for (String l : lines) w.addAll(c.wrap(l, MAX - PAD * 2 - GAP, 15, true));
         return w;
     }
 
@@ -82,47 +82,61 @@ final class Toasts {
     /** Point de la toile qui correspond a un pixel GUI. */
     private static int at(double gui, double scale) { return (int) Math.round(gui * 2 / scale); }
 
-    /** bg = opacite du fond (reglage du joueur), a = opacite de l'ensemble pendant l'animation. */
-    private void box(int x, int y, String title, List<String> w, int accent, double bg, double a) {
-        int al = (int) Math.round(255 * a) << 24;
-        c.box(x, y, PW, height(w.size()), 22, SkyFlipScreen.DARK, bg * a);
-        c.box(x + PAD, y + PAD + 4, 10, 10, 5, Canvas.Fill.flat(accent, 0), a);
-        c.text(c.fit(title, PW - PAD * 2 - 22, 18, true), x + PAD + 22, y + PAD + 9, 18, true, al | TEXT & 0xFFFFFF);
-        int ly = y + PAD + 37;
-        for (String l : w) { c.text(l, x + PAD + 22, ly, 16, true, al | DIM & 0xFFFFFF); ly += LINE_H; }
+    /** Dessine un popup et retourne sa largeur. bg = opacite du fond (reglage du joueur), a = opacite de l'ensemble pendant l'animation. */
+    private int box(int x, int y, String title, List<String> w, int accent, double bg, double a) {
+        int al = (int) Math.round(255 * a) << 24, tw = c.tw(title, 16, true);
+        for (String l : w) tw = Math.max(tw, c.tw(l, 15, true));
+        int pw = Math.min(MAX, tw + PAD * 2 + GAP);
+        c.box(x, y, pw, height(w.size()), 14, BACK, bg * a);
+        c.box(x + PAD, y + PAD + 4, 8, 8, 4, Canvas.Fill.flat(accent, 0), a);
+        c.text(c.fit(title, pw - PAD * 2 - GAP, 16, true), x + PAD + GAP, y + PAD + 8, 16, true, al | TEXT & 0xFFFFFF);
+        int ly = y + PAD + 29;
+        for (String l : w) { c.text(l, x + PAD + GAP, ly, 15, true, al | DIM & 0xFFFFFF); ly += LINE_H; }
+        return pw;
     }
 
     private static String num(long n) { return String.format(java.util.Locale.ROOT, "%,d", n).replace(',', ' '); }
 
-    /** Suivi d'objectifs A farmer : une ligne par ingredient (vert quand complet). Retourne la hauteur dessinee. */
-    private int drawGoals(List<Goal> gs, int x, int y, double alpha) {
-        int ly = y;
+    /** Suivi d'objectifs A farmer : seulement ce qui manque encore, le reste est compte dans le titre. Retourne {largeur, hauteur}. */
+    private int[] drawGoals(List<Goal> gs, int x, int y, double alpha) {
+        int ly = y, pw = 0;
+        List<List<GoalRow>> miss = new ArrayList<>();
         for (Goal go : gs) {
-            int h = height(go.rows().size());
-            c.box(x, ly, PW, h, 22, SkyFlipScreen.DARK, clampA(alpha));
-            c.box(x + PAD, ly + PAD + 4, 10, 10, 5, Canvas.Fill.flat(go.done() ? GOOD : WARN, 0));
-            c.text(c.fit(go.title(), PW - PAD * 2 - 22, 18, true), x + PAD + 22, ly + PAD + 9, 18, true, go.done() ? GOOD : TEXT);
-            int ry = ly + PAD + 37;
-            for (GoalRow r : go.rows()) {
-                int col = r.have() >= r.need() ? GOOD : DIM;
+            List<GoalRow> m = go.rows().stream().filter(r -> r.have() < r.need()).toList();
+            miss.add(m);
+            pw = Math.max(pw, c.tw(go.title(), 16, true) + GAP + c.tw(state(go, m), 15, true));
+            for (GoalRow r : m) pw = Math.max(pw, c.tw(r.name(), 15, true) + GAP + c.tw(num(r.have()) + " / " + num(r.need()), 15, true));
+        }
+        pw = Math.min(MAX, pw + PAD * 2);
+        for (int i = 0; i < gs.size(); i++) {
+            Goal go = gs.get(i);
+            int h = height(miss.get(i).size()), right = x + pw - PAD;
+            String st = state(go, miss.get(i));
+            c.box(x, ly, pw, h, 14, BACK, clampA(alpha));
+            c.textR(st, right, ly + PAD + 8, 15, true, go.done() ? GOOD : WARN);
+            c.text(c.fit(go.title(), pw - PAD * 2 - 10 - c.tw(st, 15, true), 16, true), x + PAD, ly + PAD + 8, 16, true, go.done() ? GOOD : TEXT);
+            int ry = ly + PAD + 29;
+            for (GoalRow r : miss.get(i)) {
                 String qty = num(r.have()) + " / " + num(r.need());   // la quantite reste toujours lisible
-                c.textR(qty, x + PW - PAD, ry, 16, true, col);
-                c.text(c.fit(r.name(), PW - PAD * 2 - 36 - c.tw(qty, 16, true), 16, true), x + PAD + 22, ry, 16, true, col);
+                c.textR(qty, right, ry, 15, true, TEXT);
+                c.text(c.fit(r.name(), pw - PAD * 2 - 10 - c.tw(qty, 15, true), 15, true), x + PAD, ry, 15, true, DIM);
                 ry += LINE_H;
             }
-            ly += h + 8;
+            ly += h + 6;
         }
-        return Math.max(0, ly - y - 8);
+        return new int[]{pw, Math.max(0, ly - y - 6)};
     }
+
+    private static String state(Goal go, List<GoalRow> miss) { return go.done() ? "Prêt" : (go.rows().size() - miss.size()) + " / " + go.rows().size(); }
 
     /** Exemple pour l'editeur HUD. Retourne {largeur, hauteur} en pixels GUI. */
     int[] drawGoalSample(GuiGraphicsExtractor g, Config cfg, int sw, int sh) {
         double s = cfg.goalScale;
         begin(g, s);
-        int h = drawGoals(List.of(new Goal("Enchanted Gold Block", List.of(new GoalRow("Enchanted Gold", 96, 160), new GoalRow("Gold Ingot", 64, 64)), false)),
+        int[] d = drawGoals(List.of(new Goal("Enchanted Gold Block", List.of(new GoalRow("Enchanted Gold", 96, 160), new GoalRow("Gold Ingot", 64, 64)), false)),
                 at((int) (cfg.goalX * sw), s), at((int) (cfg.goalY * sh), s), cfg.goalAlpha);
         c.end();
-        return new int[]{(int) Math.round(W * s), (int) Math.round(h * s / 2)};
+        return new int[]{(int) Math.round(d[0] * s / 2), (int) Math.round(d[1] * s / 2)};
     }
 
     /** Popup d'exemple (editeur HUD). Retourne {largeur, hauteur} en pixels GUI. */
@@ -130,9 +144,9 @@ final class Toasts {
         double s = cfg.hudScale;
         begin(g, s);
         List<String> w = List.of("1.2k -> 1.5k l'unité, 3 000 en stock");
-        box(at((int) (cfg.hudX * sw), s), at((int) (cfg.hudY * sh), s), "Enchanted Coal en hausse", w, WARN, clampA(cfg.hudAlpha), 1);
+        int pw = box(at((int) (cfg.hudX * sw), s), at((int) (cfg.hudY * sh), s), "Enchanted Coal en hausse", w, WARN, clampA(cfg.hudAlpha), 1);
         c.end();
-        return new int[]{(int) Math.round(W * s), (int) Math.round(height(w.size()) * s / 2)};
+        return new int[]{(int) Math.round(pw * s / 2), (int) Math.round(height(w.size()) * s / 2)};
     }
 
     /** Appele a chaque image par le HUD. */
@@ -170,7 +184,7 @@ final class Toasts {
             List<String> w = wrapAll(t.lines());
             box(bx + (int) Math.round((1 - e) * 30), Math.round(ly), t.title(), w, t.accent(), clampA(cfg.hudAlpha), e);   // glisse depuis la droite en fondu
             // a la sortie, la place se referme en douceur : les popups suivants remontent sans sauter
-            ly += (height(w.size()) + 8) * (float) (age > life - OUT_MS ? e : 1);
+            ly += (height(w.size()) + 6) * (float) (age > life - OUT_MS ? e : 1);
         }
         c.end();
     }
