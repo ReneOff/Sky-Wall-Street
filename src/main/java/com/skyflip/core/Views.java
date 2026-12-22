@@ -868,30 +868,14 @@ public final class Views {
 
     /** Commandes ; une ligne seule est le titre du groupe qui suit. */
     public static final String[][] COMMANDS = {
-            {"Ouvrir un onglet"},
-            {"/sws", "L'écran d'accueil"},
-            {"/sws sell", "Vendre : ce que valent tes items et comment les vendre"},
-            {"/sws craft", "Crafts : ce que tu peux fabriquer tout de suite, jamais à perte"},
-            {"/sws farm", "À farmer : ce qu'il te manque pour un craft rentable"},
-            {"/sws prix", "Prix : les hausses, les baisses et les courbes"},
-            {"/sws pins", "Épingles : tes items suivis et leur étape en cours"},
-            {"/sws sacks", "Sacks, ender chest et backpacks lus par le mod"},
-            {"/sws notifs", "Choisir les notifications"},
-            {"/sws hud", "Placer et agrandir les fenêtres affichées en jeu"},
-            {"/sws credits", "Qui a fait le mod et d'où viennent les données"},
-            {"Dans le chat"},
-            {"/sws price <item>", "Prix d'un item, par exemple /sws price enchanted coal"},
-            {"/sws search <texte>", "Filtre les listes (vide = tout)"},
-            {"/sws chat <page>", "Affiche une page dans le chat, par exemple /sws chat sell"},
-            {"Réglages"},
-            {"/sws tax [pct]", "Voir ou fixer ta taxe Bazaar"},
-            {"/sws refresh", "Mettre à jour les prix maintenant"},
+            {"Le menu"},
+            {"/sws", "Ouvre le mod. Tout le reste se fait dans les onglets"},
+            {"Réglages en plus"},
+            {"/sws tax [pct]", "Voir ou fixer ta taxe Bazaar, par exemple /sws tax 1.125"},
             {"/sws icons", "Images du pack Hypixel ou images Minecraft classiques"},
-            {"/sws config [clé valeur]", "Voir ou changer un réglage avancé"},
-            {"Dépannage"},
-            {"/sws check", "Compare le mod au menu Sell Sacks Now du jeu (écrit check.txt)"},
-            {"/sws dump", "Enregistre les 3 prochains sacks ouverts, pour corriger la lecture"},
-            {"/sws debug", "Messages de diagnostic"}
+            {"/sws config", "Voir ou changer un réglage avancé"},
+            {"En cas de souci"},
+            {"/sws dump", "Enregistre les 3 prochains sacks que tu ouvres"}
     };
 
     /** Credits ; meme format que COMMANDS. */
@@ -912,7 +896,7 @@ public final class Views {
     };
 
     private static Page cmds() {
-        return new Page("cmds", "Commandes", "Tape-les dans le chat. Clique une commande du premier groupe pour l'ouvrir ici.",
+        return new Page("cmds", "Commandes", "À taper dans le chat. Seulement ce que le menu ne fait pas.",
                 new String[]{"Commande", "Ce que ça fait"}, new int[]{30, 70}, groups(COMMANDS), "");
     }
 
@@ -928,39 +912,5 @@ public final class Views {
             else rows.add(Row.of(c[0], c[1], "", "", Tone.NORMAL, ""));
         }
         return secs;
-    }
-
-    // ------------------------------------------------------------------ CHAT
-
-    /** Version texte (codes couleur Minecraft) d'une page, limitee a max lignes. */
-    public static List<String> toChat(Page p, int max) {
-        List<String> out = new ArrayList<>();
-        out.add("§6§l" + p.title() + " §7- " + p.summary());
-        int n = 0;
-        for (Section s : p.sections()) {
-            if (s.size() == 0) continue;
-            if (!s.title().isEmpty()) out.add("§e" + s.title() + (s.startCollapsed() ? " §8(liste cachée dans l'interface)" : ""));
-            for (Row r : s.rows()) {
-                if (n++ >= max) { out.add("§7... (utilise /sws " + p.id() + " pour tout voir dans l'interface)"); return out; }
-                String color = color(r.tone());
-                StringBuilder b = new StringBuilder(color).append("  ".repeat(r.indent())).append(r.a());
-                for (String x : new String[]{r.b(), r.c(), r.d()}) if (x != null && !x.isEmpty()) b.append(" §7| ").append(color).append(x);
-                out.add(b.toString());
-            }
-            for (Card k : s.cards()) {
-                if (n++ >= max) { out.add("§7... (utilise /sws " + p.id() + " pour tout voir dans l'interface)"); return out; }
-                StringBuilder b = new StringBuilder(color(k.tone())).append(k.warn() ? "§6[!] " + color(k.tone()) : "").append(k.title());
-                if (k.badge() != null && !k.badge().isEmpty()) b.append(" §7| ").append(color(k.tone())).append(k.badge());
-                if (k.sub() != null && !k.sub().isEmpty()) b.append(" §7| §8").append(k.sub());
-                out.add(b.toString());
-            }
-        }
-        if (p.hidden() > 0) out.add("§8" + p.hidden() + " tuile(s) cachée(s) par tes filtres.");
-        if (n == 0) out.add("§7" + p.empty());
-        return out;
-    }
-
-    private static String color(Tone t) {
-        return switch (t) { case GOOD -> "§a"; case INFO -> "§b"; case WARN -> "§6"; case BAD -> "§c"; case DIM -> "§8"; default -> "§f"; };
     }
 }

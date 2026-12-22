@@ -36,12 +36,10 @@ Tape /storage puis ouvre chaque page et chaque backpack une fois : le mod retien
 et relit a chaque ouverture. L'inventaire est suivi en direct. L'equipement ameliore ou "Soulbound" n'est jamais compte.
 
 ## Commandes
-- `/sws` menu · `/sws sell` · `craft` · `farm` · `prix` · `sacks` · `cmds`
-- `/sws chat <page>` : la meme page en texte dans le chat
-- `/sws price <item>` · `/sws refresh` · `/sws config [cle valeur]`
+- `/sws` : ouvre le mod. Tout le reste se fait dans les onglets.
+- `/sws tax [pct]` : voir ou fixer ta taxe Bazaar · `/sws config [cle valeur]` : reglages avances
 - `/sws icons` : essaie les icones du resource pack Hypixel (si tout devient violet/noir, retape la commande)
 - `/sws dump` puis ouvre 3 menus de sack : ecrit `config/skyflip/dump.txt` (pour calibrer la lecture des sacks)
-- `/sws debug`
 
 ## Donnees
 Recettes (craft + forge) : NotEnoughUpdates-REPO, verifie via son dernier commit et recoupe avec la liste officielle Hypixel

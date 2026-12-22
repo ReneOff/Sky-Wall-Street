@@ -63,16 +63,6 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class SkyFlipClient implements ClientModInitializer {
     public static final Logger LOG = LoggerFactory.getLogger("skyflip");
 
-    static final Map<String, String> PAGES = new HashMap<>();
-    static {
-        String[][] a = {{"home", "cmds"}, {"menu", "cmds"}, {"sell", "sell"}, {"vendre", "sell"}, {"craft", "craft"},
-                {"crafts", "craft"}, {"farm", "farm"}, {"farmer", "farm"}, {"prix", "alerts"}, {"alerts", "alerts"},
-                {"alertes", "alerts"}, {"sacks", "sacks"}, {"sack", "sacks"}, {"cmds", "cmds"},
-                {"commandes", "cmds"}, {"help", "cmds"}, {"aide", "cmds"}, {"pins", "pins"}, {"epingles", "pins"}, {"notifs", "notifs"}, {"notifications", "notifs"}, {"hud", "hud"},
-                {"reglages", "sacks"}, {"settings", "sacks"}, {"credits", "credits"}};
-        for (String[] x : a) PAGES.put(x[0], x[1]);
-    }
-
     private final Object lock = new Object();
     private Store store;
     private Path dir;
@@ -102,7 +92,6 @@ public final class SkyFlipClient implements ClientModInitializer {
     /** Derniere lecture exacte de chaque item dans un menu de sack (ms) : evite de compter deux fois un changement [Sacks]. */
     private final Map<String, Long> readAt = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, String> lastReported = new HashMap<>();
-    private final Set<String> unresolved = new LinkedHashSet<>();
     private final ScheduledExecutorService ex = Executors.newScheduledThreadPool(3, r -> {
         Thread t = new Thread(r, "skyflip-worker");
         t.setDaemon(true);
@@ -110,10 +99,9 @@ public final class SkyFlipClient implements ClientModInitializer {
     });
     final Toasts toasts = new Toasts();
     final com.skyflip.core.Curves curves = new com.skyflip.core.Curves();
-    private boolean debug = false;
     private int tick = 0;
-    private volatile String pendingPage = null;
-    private int pendingDelay = 0;
+    /** Ticks avant d'ouvrir l'accueil : laisse le chat se fermer. */
+    private volatile int openIn = 0;
 
     @Override
     public void onInitializeClient() {
@@ -148,17 +136,13 @@ public final class SkyFlipClient implements ClientModInitializer {
         });
         // [API MC] scan du GUI des sacks + ouverture differee de l'interface
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            if (pendingPage != null && --pendingDelay <= 0) {
-                String p = pendingPage;
-                pendingPage = null;
-                mc.gui.setScreen(p.equals("splash") ? new SplashScreen(this) : new SkyFlipScreen(this, p)); // [API MC] documente pour 26.2
-            }
+            if (openIn > 0 && --openIn == 0) mc.gui.setScreen(new SplashScreen(this)); // [API MC] documente pour 26.2
             if (++tick % 10 != 0) return;
             if (currentScreen(mc) instanceof AbstractContainerScreen<?> acs) {
-                try { harvestScreen(acs); } catch (Throwable t) { if (debug) LOG.warn("harvest : {}", t.toString()); }
+                try { harvestScreen(acs); } catch (Throwable t) { LOG.debug("harvest : {}", t.toString()); }
                 if (acs.getTitle().getString().contains("Sack")) scanGui(acs);
             }
-            try { scanStorage(mc); } catch (Throwable t) { if (debug) LOG.warn("rangements : {}", t.toString()); }
+            try { scanStorage(mc); } catch (Throwable t) { LOG.debug("rangements : {}", t.toString()); }
         });
 
         safeLater(this::loadData, 1, 6 * 3600);                 // recettes + items officiels : verifies toutes les 6 h
@@ -407,10 +391,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         try { harvest.put(id, st.copy()); } catch (Throwable ignored) { }
     }
 
-    private volatile SackParse.GameSell gameSell;
-    private volatile long gameSellAt;
-
-    /** Lit la taxe Bazaar du joueur ("Your Tax Rate") et le total annonce par "Sell Sacks Now" dans les menus ouverts. */
+    /** Lit la taxe Bazaar du joueur ("Your Tax Rate") dans les menus ouverts. */
     private void readLore(ItemStack st) {
         ItemLore lore = st.get(DataComponents.LORE); // [API MC]
         if (lore == null) return;
@@ -424,8 +405,6 @@ public final class SkyFlipClient implements ClientModInitializer {
                 notify(cfg.nTax, "Taxe Bazaar lue dans ton jeu", String.format(java.util.Locale.ROOT, "%.3f", r * 100) + " % : utilisee pour tous les calculs", Toasts.INFO);
             }
         }
-        SackParse.GameSell g = SackParse.parseGameSell(lines);
-        if (g != null) { gameSell = g; gameSellAt = System.currentTimeMillis(); }
     }
 
     private void harvestScreen(AbstractContainerScreen<?> acs) {
@@ -650,56 +629,6 @@ public final class SkyFlipClient implements ClientModInitializer {
         }
     }
 
-    /** Compare les prix du mod a "Sell Sacks Now" (le jeu) : ouvre /sacks avant, les lignes y sont lues. */
-    private void checkAgainstGame() {
-        SackParse.GameSell g = gameSell;
-        PriceBook pb = prices;
-        if (g == null || pb == null) { say("§cOuvre /sacks (menu principal) pour que je lise \"Sell Sacks Now\", puis refais /sws check."); return; }
-        List<String> out = new ArrayList<>();
-        out.add("Taxe utilisee : " + String.format(java.util.Locale.ROOT, "%.3f", cfg.bzTaxNow() * 100) + " % | menu lu il y a " + (System.currentTimeMillis() - gameSellAt) / 1000 + " s | prix du mod vieux de " + (System.currentTimeMillis() - pricesAt) / 1000 + " s");
-        double sumGame = 0, sumMod = 0;
-        for (Map.Entry<String, long[]> e : g.rows().entrySet()) {
-            if (e.getKey().toLowerCase().startsWith("other items")) continue;
-            String id = repo.resolve(e.getKey(), pb);
-            PriceBook.Insta in = id == null ? null : pb.instaSell(id, e.getValue()[0], cfg);
-            long have;
-            synchronized (lock) { have = id == null ? -1 : sack.items.getOrDefault(Ids.norm(id), 0L); }
-            if (in == null) { out.add(e.getKey() + " : jeu " + Fmt.exact(e.getValue()[1]) + " | mod : item non reconnu ou sans prix (id " + id + ")"); continue; }
-            double modGross = in.net() / (1 - cfg.bzTaxNow());   // les lignes de "Sell Sacks Now" sont AVANT taxe (verifie : somme x (1 - taxe) = "You earn")
-            double d = modGross / e.getValue()[1] - 1;
-            out.add(e.getKey() + " : jeu " + Fmt.exact(e.getValue()[1]) + " | mod " + Fmt.exact(Math.round(modGross)) + " (" + Fmt.pct(d) + ")"
-                    + (have != e.getValue()[0] ? " | QTE jeu " + Fmt.exact(e.getValue()[0]) + " / mod " + Fmt.exact(have) : "") + (in.beyondBook() ? " | carnet insuffisant côté mod" : ""));
-            sumGame += e.getValue()[1]; sumMod += modGross;
-        }
-        out.add("Lignes nommees : jeu " + Fmt.exact(Math.round(sumGame)) + " | mod " + Fmt.exact(Math.round(sumMod)) + " (" + Fmt.pct(sumGame > 0 ? sumMod / sumGame - 1 : 0) + ")");
-        double allMod = 0; int n = 0, noPrice = 0, unknown;
-        List<String> unpriced = new ArrayList<>();
-        synchronized (lock) {
-            unknown = sack.unknown.size();
-            for (Map.Entry<String, Long> e : sack.items.entrySet()) {
-                if (e.getValue() <= 0) continue;
-                n++;
-                PriceBook.Insta in = pb.instaSell(e.getKey(), e.getValue(), cfg);
-                if (in == null) { noPrice++; unpriced.add(e.getKey() + " x" + Fmt.exact(e.getValue())); } else allMod += in.net();
-            }
-        }
-        out.add("Tout le sac : jeu " + Fmt.exact(g.total()) + " | mod " + Fmt.exact(Math.round(allMod)) + " (" + Fmt.pct(g.total() > 0 ? allMod / g.total() - 1 : 0) + ") | " + n + " items lus, " + noPrice + " sans prix Bazaar, " + unknown + " non reconnus");
-        if (!unpriced.isEmpty()) out.add("Sans prix Bazaar (id x quantité) : " + String.join(", ", unpriced));
-        synchronized (lock) {
-            List<String> never = sack.toOpen();
-            if (sack.sackNames.isEmpty()) out.add("Sacks : ouvre \"Sack of Sacks\" une fois pour que je sache lesquels tu as.");
-            else out.add("Sacks à ouvrir ou pages manquantes (leur contenu manque dans le total du mod) : " + (never.isEmpty() ? "aucun" : String.join(", ", never)));
-            out.add("Sacks lus : " + String.join(", ", sack.guis.keySet()));
-        }
-        if (g.someUnsold()) out.add("Le jeu signale des items invendables (pas assez d'ordres).");
-        for (String l : out) say("§7" + l);
-        try {
-            java.nio.file.Files.createDirectories(dir);
-            java.nio.file.Files.writeString(dir.resolve("check.txt"), String.join("\n", out) + "\n");
-            say("§aRapport complet : §fcheck.txt §adans le dossier du mod (config/skyflip) : envoie-le moi.");
-        } catch (Exception ex) { /* pas de fichier : les lignes du chat suffisent */ }
-    }
-
     private void saveSackIfDirty() {
         if (!sackDirty.getAndSet(false)) return;
         synchronized (lock) { store.save("sack.json", sack); }
@@ -835,7 +764,6 @@ public final class SkyFlipClient implements ClientModInitializer {
             if (id == null) {
                 unknown++;
                 synchronized (lock) { sack.setUnknown(display, qty); }
-                synchronized (unresolved) { unresolved.add(display); }
                 seen.put("?" + display, qty);
                 continue;
             }
@@ -872,9 +800,9 @@ public final class SkyFlipClient implements ClientModInitializer {
         }
         if (anyChange || changed) { dirty.set(true); sackDirty.set(true); }
         String sig = items + "/" + unknown;
-        if (!sig.equals(lastReported.get(base)) || changed && debug) {
+        if (!sig.equals(lastReported.get(base))) {
             lastReported.put(base, sig);
-            notify(cfg.nSacks, base + " lu", items + " items" + (unknown > 0 ? ", " + unknown + " non reconnus (/sws sacks)" : " (tous reconnus)"), Toasts.GOOD);
+            notify(cfg.nSacks, base + " lu", items + " items" + (unknown > 0 ? ", " + unknown + " non reconnus" : " (tous reconnus)"), Toasts.GOOD);
         }
     }
 
@@ -895,24 +823,14 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     private void onChat(Component message) {
         String plain = Ids.stripColor(message.getString());
-        if (debug && !plain.startsWith("[Sacks]")) {   // capture des autres messages (Bazaar, crafts...) pour trouver leur format
-            StringBuilder h = new StringBuilder();
-            collectHover(message, h, new java.util.HashSet<>());
-            LOG.info("[SWS chat] '{}' hover='{}'", plain, h.toString().replace('\n', '|'));
-        }
         if (!plain.startsWith("[Sacks]")) return;
         StringBuilder hover = new StringBuilder();
         collectHover(message, hover, new java.util.HashSet<>());
-        if (debug) {
-            LOG.info("[Sacks] chat='{}' hover='{}'", plain, hover.toString().replace('\n', '|'));
-            say("§7[debug] chat sacks : " + plain + " | survol : " + hover.toString().replace('\n', '|'));
-        }
         long now = System.currentTimeMillis();
         int window = SackParse.windowSec(plain);
-        int skipped = 0;
         for (SackParse.Delta d : SackParse.parseDeltas(hover.toString())) {
             String id = repo.resolveSack(d.name(), prices);
-            if (id != null && !SackParse.applyDelta(readAt.getOrDefault(Ids.norm(id), 0L), now, window)) { skipped++; continue; }   // deja compte par le menu
+            if (id != null && !SackParse.applyDelta(readAt.getOrDefault(Ids.norm(id), 0L), now, window)) continue;   // deja compte par le menu
             synchronized (lock) {
                 if (id == null) {
                     sack.applyUnknown(d.name(), d.qty());
@@ -928,7 +846,6 @@ public final class SkyFlipClient implements ClientModInitializer {
                 }
             }
         }
-        if (debug && skipped > 0) say("§7[debug] " + skipped + " changement(s) ignoré(s) : déjà lus dans le menu du sack");
         dirty.set(true);
         sackDirty.set(true);
     }
@@ -1082,23 +999,10 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     // ---------------------------------------------------------------- commandes
 
-    private void openPage(String id) {
-        if (!cfg.openUi) { chatPage(id.equals("splash") ? "cmds" : id); return; }
-        pendingPage = id;
-        pendingDelay = 2; // laisse le chat se fermer avant d'ouvrir l'interface
-    }
+    /** Sous-commandes proposees avec Tab apres "/sws " : seulement ce que le menu ne sait pas faire. */
+    static final String[] SUBS = {"tax", "icons", "config", "dump"};
 
-    private void chatPage(String id) {
-        if (prices == null) { say("§eDonnées en cours de chargement (" + status + ")."); return; }
-        for (String l : Views.toChat(filteredPage(id), cfg.topResults * 3)) say(l);
-    }
-
-    /** Sous-commandes proposees avec Tab apres "/sws ". */
-    static final String[] SUBS = {"sell", "craft", "farm", "prix", "pins", "sacks", "notifs", "hud", "cmds", "credits", "chat", "price",
-            "tax", "check", "search", "refresh", "icons", "config", "dump", "debug", "test"};
-    static final String[] PAGE_ARGS = {"sell", "craft", "farm", "prix", "pins", "sacks", "cmds", "credits"};
-
-    /** Autocompletion : 1er mot = sous-commande ; puis pages (chat), noms d'items (price), cles de reglage (config). */
+    /** Autocompletion : 1er mot = sous-commande ; puis cles de reglage (config). */
     private java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggest(com.mojang.brigadier.suggestion.SuggestionsBuilder b) {
         String rem = b.getRemaining();
         int sp = rem.lastIndexOf(' ');
@@ -1108,14 +1012,6 @@ public final class SkyFlipClient implements ClientModInitializer {
         String first = w.length == 0 ? "" : w[0].toLowerCase(Locale.ROOT);
         if (sp < 0) {
             for (String x : SUBS) if (x.startsWith(last)) o.suggest(x);
-        } else if (first.equals("price")) {   // nom d'item (plusieurs mots possibles) : on remplace tout apres "price "
-            o = b.createOffset(b.getStart() + 6);
-            String typed = rem.substring(Math.min(rem.length(), 6)).toLowerCase(Locale.ROOT);
-            int n = 0;
-            for (String name : new java.util.TreeSet<>(repo.idToName.values()))
-                if (name.toLowerCase(Locale.ROOT).startsWith(typed) && n++ < 40) o.suggest(name);
-        } else if (w.length <= 2 && first.equals("chat")) {
-            for (String x : PAGE_ARGS) if (x.startsWith(last) && !x.equals("pins")) o.suggest(x);
         } else if (w.length <= 2 && first.equals("config")) {
             for (java.lang.reflect.Field f : Config.class.getFields())
                 if (!java.lang.reflect.Modifier.isStatic(f.getModifiers()) && f.getName().toLowerCase(Locale.ROOT).startsWith(last)) o.suggest(f.getName());
@@ -1125,24 +1021,9 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     private void handleCommand(String args) {
         String[] p = args.isEmpty() ? new String[0] : args.split("\\s+");
-        String sub = p.length == 0 ? "splash" : p[0].toLowerCase(Locale.ROOT);
+        String sub = p.length == 0 ? "" : p[0].toLowerCase(Locale.ROOT);
         try {
-            if (sub.equals("chat")) {
-                String id = p.length > 1 ? PAGES.get(p[1].toLowerCase(Locale.ROOT)) : "cmds";
-                if (id == null) { say("§cPage inconnue. Pages : sell, craft, farm, prix, sacks, cmds"); return; }
-                chatPage(id);
-                return;
-            }
-            if (sub.equals("price") && p.length >= 2) { showPrice(args.substring(6).trim()); return; }
-            if (sub.equals("splash")) { openPage("splash"); return; }
-            String page = PAGES.get(sub.equals("price") ? "prix" : sub);
-            if (page != null) {
-                if (p.length > 1 && p[1].equalsIgnoreCase("chat")) chatPage(page); else openPage(page);
-                return;
-            }
             switch (sub) {
-                case "goal" -> say("§e/sws goal n'existe plus : ouvre §f/sws farm§e, le mod te propose de lui-même quoi farmer.");
-                case "missing" -> openPage("farm");
                 case "tax" -> {
                     if (p.length > 1) {
                         double v;
@@ -1153,20 +1034,6 @@ public final class SkyFlipClient implements ClientModInitializer {
                     }
                     say("§eTaxe Bazaar : §f" + String.format(java.util.Locale.ROOT, "%.3f", cfg.bzTax * 100) + " %" + (cfg.bzTaxDetected ? " §7(lue dans ton jeu / fixée)" : " §7(par defaut, la plus haute : ouvre Elizabeth > Bazaar Flipper pour que je lise la tienne, ou /sws tax 1.125)"));
                 }
-                case "check" -> checkAgainstGame();
-                case "test" -> notify(true, "\u25B2 HAUSSE  Enchanted Coal  +24%", "1.2k -> 1.5k l'unité, 3 000 en stock\nGain potentiel : 900 000 coins", Toasts.WARN);
-                case "search" -> {
-                    cfg.search = String.join(" ", java.util.Arrays.copyOfRange(p, 1, p.length));
-                    dirty.set(true);
-                    say("§aRecherche : " + (cfg.search.isEmpty() ? "(vide)" : cfg.search));
-                }
-                case "refresh" -> {
-                    say("§7Mise à jour des prix...");
-                    ex.execute(() -> {
-                        try { refreshBazaar(); refreshBins(); rebuildPages(); say("§aPrix à jour."); }
-                        catch (Throwable t) { say("§cÉchec : " + t); }
-                    });
-                }
                 case "icons" -> {
                     cfg.useServerModels = !cfg.useServerModels;
                     saveAll();
@@ -1175,11 +1042,7 @@ public final class SkyFlipClient implements ClientModInitializer {
                 }
                 case "config" -> configCmd(p);
                 case "dump" -> dump();
-                case "debug" -> {
-                    debug = !debug;
-                    say("§7debug " + (debug ? "ON" : "OFF") + " | non reconnus : " + (unresolved.isEmpty() ? "aucun" : String.join(", ", unresolved)));
-                }
-                default -> openPage("cmds");
+                default -> openIn = 2;
             }
         } catch (Exception e) {
             say("§cErreur : " + e);
@@ -1223,25 +1086,6 @@ public final class SkyFlipClient implements ClientModInitializer {
         } catch (Exception e) {
             say("§cDump impossible : " + e);
         }
-    }
-
-    private void showPrice(String name) {
-        PriceBook pb = prices;
-        if (pb == null) { say("§eDonnées en cours de chargement."); return; }
-        String id = repo.resolve(name, pb);
-        if (id == null) id = Ids.norm(name.replace(' ', '_'));
-        PriceBook.Bz b = pb.bz(id);
-        say("§6" + repo.displayName(id) + " §7(" + id + ")");
-        if (b != null) {
-            say("§7BZ : offre la plus basse " + b.lowestAsk() + " | ordre d'achat le plus haut " + b.highestBid()
-                    + " | achats instant/jour " + Math.round(b.instantBuysPerDay()) + " | ventes instant/jour " + Math.round(b.instantSellsPerDay()));
-            say("§7Compare avec /bz en jeu pour vérifier que les valeurs collent.");
-        }
-        Double bin = pb.ahBin(id);
-        if (bin != null) say("§7AH : BIN le plus bas " + bin);
-        PriceBook.Valuation v = pb.sell(id, cfg);
-        if (v != null) say("§7Net par unité en sell offer : §a" + Fmt.coins(v.netPerUnit()));
-        else say("§7Aucun marché connu pour cet item.");
     }
 
     private void configCmd(String[] p) {

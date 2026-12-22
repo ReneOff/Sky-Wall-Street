@@ -42,9 +42,6 @@ public final class Config {
     public double minRowCoins = 1000;
     /** Variation de prix (entre deux mises a jour) a partir de laquelle un mouvement est note. */
     public double priceMovePct = 0.02;
-    /** true = les commandes ouvrent l'interface ; false = tout reste dans le chat. */
-    public boolean openUi = true;
-    public int topResults = 8;
 
     // ---- detection de manipulation de prix
     /** Ecart offre de vente / ordre d'achat (Bazaar) au-dela duquel le prix n'est pas confirme par des acheteurs. */

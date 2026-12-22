@@ -1394,8 +1394,6 @@ public final class SkyFlipScreen extends Screen {
 
     private void drawCmd(It t, int x, int y, int w, boolean sep) {
         Ui.Row r = t.row;
-        String to = t.sec.title().equals("Ouvrir un onglet") && r.a().startsWith("/sws ") ? SkyFlipClient.PAGES.get(r.a().substring(5)) : null;
-        if (to != null) c.box(x, y + 1, w, 50, 16, HOVER, anim("cmd" + to, zone(x, y, w, 52, () -> switchTo(to))));
         int a = w * pg.widths()[0] / 100;
         c.text(c.fit(r.a(), a - 34, 18, true), x + 24, y + 26, 18, true, TEXT);
         c.text(c.fit(r.b(), w - a - 24, 18, false), x + a, y + 26, 18, false, SOFT);
