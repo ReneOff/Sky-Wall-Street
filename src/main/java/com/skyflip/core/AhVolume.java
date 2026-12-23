@@ -12,6 +12,9 @@ public final class AhVolume {
     public Map<String, Map<Long, Integer>> sales = new HashMap<>();
     public Map<Long, Long> observedMs = new HashMap<>();
     public long lastObserve = 0;
+    /** Derniers prix vraiment payes, a l'unite (le plus recent a la fin). */
+    public Map<String, List<Double>> paid = new HashMap<>();
+    private static final int PAID = 15;
 
     public void observe(long now) {
         if (lastObserve > 0) {
@@ -22,7 +25,10 @@ public final class AhVolume {
         prune(now);
     }
 
-    public void recordSale(String id, long ts) {
+    public void recordSale(String id, double price, long ts) {
+        List<Double> p = paid.computeIfAbsent(Ids.norm(id), k -> new ArrayList<>());
+        p.add(price);
+        if (p.size() > PAID) p.remove(0);
         sales.computeIfAbsent(Ids.norm(id), k -> new HashMap<>()).merge(ts / HOUR, 1, Integer::sum);
     }
 
@@ -31,6 +37,13 @@ public final class AhVolume {
         observedMs.keySet().removeIf(h -> h < minHour);
         sales.values().forEach(m -> m.keySet().removeIf(h -> h < minHour));
         sales.values().removeIf(Map::isEmpty);
+        paid.keySet().retainAll(sales.keySet());
+    }
+
+    /** Prix paye d'habitude (mediane des dernieres ventes) ; NaN sous 3 ventes. */
+    public double usualPaid(String id) {
+        List<Double> p = paid.getOrDefault(Ids.norm(id), List.of());
+        return p.size() < 3 ? Double.NaN : p.stream().sorted().toList().get((p.size() - 1) / 2);
     }
 
     /** Ventes/jour (fenetre glissante de 7 jours) ; -1 tant que moins de 6 h d'observation. */

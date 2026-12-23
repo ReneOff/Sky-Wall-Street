@@ -84,7 +84,7 @@ class ViewsTest {
             long t = now - d * 24 * h;
             a.lastObserve = 0;
             for (int m = 0; m <= 60; m += 2) a.observe(t + m * 60_000L);
-            for (int i = 0; i < 3; i++) a.recordSale("SHARD", t + i);
+            for (int i = 0; i < 3; i++) a.recordSale("SHARD", 5e6, t + i);
         }
         assertEquals(72, a.salesPerDay("SHARD", now), 1e-6);
         pb.putAhLowestBin("SHARD", 5_000_000);

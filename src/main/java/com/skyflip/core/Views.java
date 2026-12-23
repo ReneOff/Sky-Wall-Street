@@ -147,7 +147,7 @@ public final class Views {
         need.forEach((id, n) -> {
             long own = c.sack().getOrDefault(id, 0L), miss = n - own;
             if (miss <= 0) return;
-            double unit = c.pb() == null ? Double.NaN : c.pb().buyCost(id, c.cfg());
+            double unit = c.pb() == null ? Double.NaN : c.pb().buyCost(id, 1, c.cfg());
             boolean priced = unit > 0;
             out.add(item(c, id, Fmt.exact(miss), "Tu as " + Fmt.exact(own) + " sur " + Fmt.exact(n), Tone.WARN, false, priced ? miss * unit : 0, List.of(
                     Line.of("Il en manque " + Fmt.exact(miss) + ".", Tone.WARN),
@@ -185,6 +185,19 @@ public final class Views {
         if (Double.isInfinite(days)) return "très lent (presque personne n'achète)";
         String d = Fmt.days(days);
         return d.startsWith("<") || d.startsWith(">") ? d : "~" + d;
+    }
+
+    /** Temps pour vendre ce que le joueur a (ou un seul), au prix habituel. */
+    private static Line saleTime(Ctx c, String id, PriceBook.Valuation v) {
+        long n = Math.max(1, c.sack().getOrDefault(id, 0L));
+        double perDay = v.demandPerDay() * (v.bazaar() ? c.cfg().fillShare : c.cfg().ahFillShare);
+        return Line.kv("Temps pour en vendre " + Fmt.exact(n), sellTime(perDay > 0 ? n / perDay : Double.POSITIVE_INFINITY, v.volumeKnown()), Tone.NORMAL);
+    }
+
+    /** Le prix du moment est au-dessus du prix habituel : les calculs de craft gardent le prix habituel, et la fiche le dit. */
+    private static void addUsual(Ctx c, List<Line> det, String id) {
+        PriceBook.Valuation now = c.pb().sell(id, c.cfg()), safe = c.pb().craftSale(id, c.cfg());
+        if (now != null && safe.listPrice() < now.listPrice()) det.add(Line.kv("Prix en ce moment", Fmt.unit(now.listPrice()) + ", plus haut que d'habitude", Tone.WARN));
     }
 
     private static String ago(long now, long ts) {
@@ -453,6 +466,7 @@ public final class Views {
         tip.add(Line.h("Vente"));
         double be = a.breakEvenPrice();
         if (a.listPrice() > 0) tip.add(Line.kv("Prix de vente", Fmt.unit(a.listPrice()) + " l'unité", Tone.NORMAL));
+        addUsual(c, tip, a.item());
         if (!Double.isNaN(be) && a.listPrice() > 0)
             tip.add(Line.kv("Ne vends pas sous", Fmt.unit(be) + " l'unité", Tone.WARN));
         tip.add(Line.kv("Temps pour tout vendre", sellTime(a.daysToSell(), a.volumeKnown()), Tone.NORMAL));
@@ -725,6 +739,7 @@ public final class Views {
         det.add(Line.kv("Profit total", Fmt.coinsExact(best.gain()), best.gain() > 0 ? Tone.GOOD : Tone.WARN));
         det.add(Line.kv("Rendement", Fmt.pct(best.base() > 0 ? best.gain() / best.base() : 0), best.gain() > 0 ? Tone.GOOD : Tone.WARN));
         det.add(Line.kv(onBz ? "Sell order à" : "BIN à", Fmt.unit(a.listPrice()) + " l'unité", Tone.NORMAL));
+        addUsual(c, det, a.item());
         det.add(Line.kv("Temps de vente estimé", sellTime(a.daysToSell(), a.volumeKnown()), Tone.NORMAL));
         det.add(Line.kv("Coût de ce qui manque", Fmt.coinsExact(plan.acquireCost()) + (plan.unpriced() ? " + farm" : ""), Tone.NORMAL));
         det.add(Line.h("Tu as déjà"));
@@ -877,6 +892,9 @@ public final class Views {
                     det.add(Line.kv("Mets-le en vente à", Fmt.unit(v.listPrice()) + " coins", Tone.NORMAL));
                     det.add(Line.kv("Tu reçois, taxe déduite", Fmt.unit(v.netPerUnit()) + " coins", Tone.GOOD));
                     det.add(Line.kv("Ventes par jour", v.volumeKnown() ? Fmt.unit(v.demandPerDay()) : "pas encore connu", Tone.NORMAL));
+                    if (v.volumeKnown()) det.add(saleTime(c, id, v));
+                    PriceBook.Valuation usual = c.pb().craftSale(id, cfg);
+                    if (usual.listPrice() < v.listPrice()) det.add(Line.kv("Se vend d'habitude à", Fmt.unit(usual.listPrice()) + " coins", Tone.WARN));
                     if (!v.volumeKnown()) det.add(Line.of(AH_WAIT, Tone.DIM));
                 }
                 det.add(Line.h("À savoir"));
@@ -891,6 +909,8 @@ public final class Views {
         if (b.highestBid() > 0 && b.lowestAsk() > 0) det.add(Line.kv("Écart entre les deux", Fmt.pct(b.lowestAsk() / b.highestBid() - 1), Tone.NORMAL));
         det.add(Line.kv("Insta-buy par jour", Fmt.exact(Math.round(b.instantBuysPerDay())), Tone.NORMAL));
         det.add(Line.kv("Insta-sell par jour", Fmt.exact(Math.round(b.instantSellsPerDay())), Tone.NORMAL));
+        PriceBook.Valuation v = c.pb().sell(id, cfg);
+        if (v != null) det.add(saleTime(c, id, v));
         det.add(Line.h("Variation du prix"));
         String[] labs = {"1 h", "24 h", "7 jours", "30 jours"};
         long[] wins = {3600_000L, 86_400_000L, 7 * 86_400_000L, 30 * 86_400_000L};
@@ -903,7 +923,6 @@ public final class Views {
                 det.add(Line.kv(labs[i] + span, Fmt.pct(chg) + "  " + Fmt.coins(then[0]) + " -> " + Fmt.coins(b.lowestAsk()), chg > 0.005 ? Tone.GOOD : chg < -0.005 ? Tone.BAD : Tone.NORMAL));
             }
         }
-        PriceBook.Valuation v = c.pb().sell(id, cfg);
         if (v != null && v.bazaar() && b.highestBid() > 0) {
             double buyOrder = b.highestBid() + cfg.undercut;
             double margin = v.netPerUnit() - buyOrder;

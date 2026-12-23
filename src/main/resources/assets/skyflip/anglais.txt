@@ -643,3 +643,7 @@ Flèche => Arrow
 Le prix monte (verte) ou baisse (rouge) depuis 1 h. => Price rising (green) or falling (red) over the last hour.
 Insta-buy par jour => Insta-buys per day
 Insta-sell par jour => Insta-sells per day
+Temps pour en vendre {} => Time to sell {}
+Prix en ce moment => Current price
+{}, plus haut que d'habitude => {}, higher than usual
+Se vend d'habitude à => Usually sells for

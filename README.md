@@ -53,6 +53,11 @@ Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour obser
 sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, gardees sur disque ; un trait pale = jeu ferme. Prix "normal" = moyenne glissante 24 h gardee sur disque.
 
 ## Nouveautes 2.3.0
+**Des crafts plus surs**
+- Le stock est partage entre tous les crafts d'un coup : une ressource rare va la ou elle rapporte le plus.
+- Un craft est calcule au prix habituel quand le prix du moment est plus haut. A l'AH, le mod regarde aussi ce que les joueurs paient vraiment.
+- Un ingredient achete a l'AH est compte offre par offre, et seulement s'il y en a assez en vente.
+- La fiche d'un item (Prix) donne le temps pour le vendre.
 **Farmer te dit quoi faire en premier**
 - Pour chaque ressource de tes sacks, le craft le plus rentable passe devant.
 - Une section « Facile pour débuter » : un seul craft, sans forge, avec une collection de bas niveau.

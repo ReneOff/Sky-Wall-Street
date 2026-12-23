@@ -26,6 +26,9 @@ public final class PriceBook {
 
     private final Map<String, Bz> bz = new HashMap<>();
     private final Map<String, Double> ahLowestBin = new HashMap<>();
+    /** AH : les offres les moins cheres {prix a l'unite, quantite}, de la moins chere a la plus chere. */
+    private final Map<String, double[][]> ahOffers = new HashMap<>();
+    private ToDoubleFunction<String> usual = id -> Double.POSITIVE_INFINITY;
     private ToDoubleFunction<String> ahSalesPerDay = id -> -1;
 
     private volatile Map<String, Double> npc = Map.of();
@@ -40,7 +43,11 @@ public final class PriceBook {
     }
 
     public void putBz(String id, Bz b) { bz.put(Ids.norm(id), b); }
-    public void putAhLowestBin(String id, double bin) { ahLowestBin.put(Ids.norm(id), bin); }
+    public void putAhLowestBin(String id, double bin) { putAhOffers(id, new double[][]{{bin, Double.MAX_VALUE}}); }
+    public void putAhOffers(String id, double[][] offers) { ahLowestBin.put(Ids.norm(id), offers[0][0]); ahOffers.put(Ids.norm(id), offers); }
+    public double[][] ahOffers(String id) { return ahOffers.getOrDefault(Ids.norm(id), new double[0][]); }
+    /** Prix habituel d'un item, NaN = pas encore connu. */
+    public void setUsualSource(ToDoubleFunction<String> f) { usual = f; }
     public void setAhSalesSource(ToDoubleFunction<String> f) { this.ahSalesPerDay = f; }
     public boolean hasBz(String id) { return bz.containsKey(Ids.norm(id)); }
     public Bz bz(String id) { return bz.get(Ids.norm(id)); }
@@ -85,6 +92,22 @@ public final class PriceBook {
         return null;
     }
 
+    /** Au-dela de cet ecart, le prix du moment n'est pas celui auquel l'item se vend d'habitude. */
+    private static final double MAX_OVER_USUAL = 1.05;
+
+    /**
+     * Prix de vente retenu pour un craft : celui du moment, ramene au prix habituel s'il est au-dessus. Une seule annonce trop chere
+     * a l'AH (ou un prix gonfle) ferait sinon passer un mauvais craft pour le meilleur. Prix habituel inconnu a l'AH : vente pas sure.
+     */
+    public Valuation craftSale(String id, Config cfg) {
+        Valuation v = sell(id, cfg);
+        if (v == null) return null;
+        double u = usual.applyAsDouble(Ids.norm(id));
+        if (Double.isNaN(u)) return v.bazaar() ? v : new Valuation(v.listPrice(), v.netPerUnit(), v.demandPerDay(), false, false);
+        if (v.listPrice() <= u * MAX_OVER_USUAL) return v;
+        return new Valuation(u, v.bazaar() ? u * (1 - cfg.bzTaxNow()) : ahNet(u, cfg.taxMult), v.demandPerDay(), v.bazaar(), v.volumeKnown());
+    }
+
     /** Insta-sell de qty unites : on mange le carnet d'ordres d'achat niveau par niveau, puis taxe Bazaar. null = impossible. */
     public Insta instaSell(String rawId, long qty, Config cfg) {
         Bz b = bz.get(Ids.norm(rawId));
@@ -99,16 +122,22 @@ public final class PriceBook {
         return new Insta(gross * (1 - cfg.bzTaxNow()), qty - left, left > 0);
     }
 
-    /** Cout d'achat d'un ingredient manquant : buy order au BZ, BIN a l'AH. NaN = introuvable. */
-    public double buyCost(String rawId, Config cfg) {
+    /** Cout total de qty ingredients manquants : buy order au BZ, les BIN les moins chers a l'AH. NaN = introuvable, ou pas assez en vente. */
+    public double buyCost(String rawId, long qty, Config cfg) {
         String id = Ids.norm(rawId);
         Bz b = bz.get(id);
         if (b != null) {
-            if (b.highestBid() > 0) return b.highestBid() + cfg.undercut;
-            if (b.lowestAsk() > 0) return b.lowestAsk();
+            if (b.highestBid() > 0) return qty * (b.highestBid() + cfg.undercut);
+            if (b.lowestAsk() > 0) return qty * b.lowestAsk();
             return Double.NaN;
         }
-        Double bin = ahLowestBin.get(id);
-        return bin != null && bin > 0 ? bin : Double.NaN;
+        double cost = 0, left = qty;
+        for (double[] o : ahOffers(id)) {
+            double take = Math.min(left, o[1]);
+            cost += take * o[0];
+            left -= take;
+            if (left <= 0) return cost;
+        }
+        return Double.NaN;
     }
 }

@@ -82,7 +82,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     private final HypixelApi api = new HypixelApi();
     private volatile PriceBook prices;
     private volatile Advisor advisor;
-    private volatile Map<String, Double> ahSnapshot = new HashMap<>();
+    private volatile Map<String, double[][]> ahSnapshot = new HashMap<>();
     private volatile String recipeInfo = "recettes : chargement...";
     private volatile String status = "démarrage...";
     private volatile long pricesAt = 0;
@@ -636,6 +636,13 @@ public final class SkyFlipClient implements ClientModInitializer {
         dirty.set(true);
     }
 
+    /** Prix habituel d'un item : le plus bas entre sa moyenne sur 24 h et ce que les joueurs paient vraiment a l'AH. NaN si aucun des deux n'est connu. */
+    private double usualPrice(String id) {
+        double avg = hist.baseline(id, System.currentTimeMillis(), cfg.riskMinHistoryHours), paid;
+        synchronized (ahVol) { paid = ahVol.usualPaid(id); }
+        return Double.isNaN(avg) ? paid : Double.isNaN(paid) ? avg : Math.min(avg, paid);
+    }
+
     private PriceBook newBook() {
         PriceBook p = new PriceBook();
         p.setNpc(official.npc);
@@ -643,6 +650,8 @@ public final class SkyFlipClient implements ClientModInitializer {
         p.setAhSalesSource(id -> known.computeIfAbsent(id, k -> {
             synchronized (ahVol) { return ahVol.salesPerDay(k, System.currentTimeMillis()); }
         }));
+        Map<String, Double> usual = new java.util.concurrent.ConcurrentHashMap<>();
+        p.setUsualSource(id -> usual.computeIfAbsent(id, this::usualPrice));
         return p;
     }
 
@@ -679,7 +688,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         long hyAt = api.loadBazaar(fresh);
         if (hyAt < 0 || hyAt > 0 && hyAt == bazaarAt) return;   // Hypixel n'a pas encore publie de nouveaux prix : rien de neuf (pas de faux point de courbe)
         bazaarAt = hyAt;
-        ahSnapshot.forEach(fresh::putAhLowestBin);
+        ahSnapshot.forEach(fresh::putAhOffers);
         prices = fresh;
         rebuildAdvisor();
         long now = System.currentTimeMillis();
@@ -702,18 +711,18 @@ public final class SkyFlipClient implements ClientModInitializer {
     }
 
     private void refreshBins() throws Exception {
-        Map<String, Double> snap = api.lowestBins();
+        Map<String, double[][]> snap = api.lowestBins();
         if (snap == null) return;
         ahSnapshot = snap;
         long nowBin = System.currentTimeMillis();
         Set<String> rel = new HashSet<>(relevant);
         synchronized (lock) { rel.addAll(sack.items.keySet()); rel.addAll(portfolio.lots.keySet()); }
         for (String id : rel) {
-            Double v = snap.get(id);
-            if (v != null && v > 0 && !(prices != null && prices.hasBz(id))) hist.observe(id, v, nowBin);
+            double[][] v = snap.get(id);
+            if (v != null && v[0][0] > 0 && !(prices != null && prices.hasBz(id))) hist.observe(id, v[0][0], nowBin);
         }
         PriceBook cur = prices;
-        if (cur != null) snap.forEach(cur::putAhLowestBin);
+        if (cur != null) snap.forEach(cur::putAhOffers);
         dirty.set(true);
     }
 
@@ -728,10 +737,10 @@ public final class SkyFlipClient implements ClientModInitializer {
     }
 
     private void pollEnded() throws Exception {
-        java.util.List<String> sold = api.fetchEnded(); // reseau, hors verrou
+        List<HypixelApi.Sale> sold = api.fetchEnded(); // reseau, hors verrou
         long now = System.currentTimeMillis();
         synchronized (ahVol) {
-            for (String id : sold) ahVol.recordSale(id, now);
+            for (HypixelApi.Sale s : sold) ahVol.recordSale(s.item(), s.price(), now);
             ahVol.observe(now);
         }
     }

@@ -153,7 +153,11 @@ public final class HypixelApi {
     /** Seuls ces champs sont lus : le reste (descriptions, encheres...) n'est jamais garde en memoire. */
     record Auction(String uuid, boolean bin, boolean claimed, double starting_bid, long end, long last_updated, String item_bytes) {}
     record AuctionPage(boolean success, int totalPages, long lastUpdated, List<Auction> auctions) {}
-    private record Bin(String item, double price, long end) {}
+    private record Bin(String item, double price, int count, long end) {}
+    /** Une vente : prix a l'unite. */
+    public record Sale(String item, double price) {}
+    /** Offres gardees par item : personne n'en achete plus d'un coup. */
+    private static final int OFFERS = 20;
 
     /** Relecture complete (une cinquantaine de pages) : retire les annonces annulees, que rien d'autre ne signale. */
     private static final long FULL_MS = 60 * 60_000L;
@@ -171,10 +175,10 @@ public final class HypixelApi {
     }
 
     /**
-     * BIN le plus bas par item "propre", ou null si rien n'a change. Hypixel range les encheres de la plus recente a la plus
+     * Offres BIN les moins cheres par item "propre", ou null si rien n'a change. Hypixel range les encheres de la plus recente a la plus
      * ancienne : on s'arrete a la premiere deja lue, donc une seule page suffit presque toujours.
      */
-    public Map<String, Double> lowestBins() throws Exception {
+    public Map<String, double[][]> lowestBins() throws Exception {
         long now = System.currentTimeMillis();
         boolean full = now - fullAt > FULL_MS;
         AuctionPage p = auctions(0, !full);
@@ -200,16 +204,19 @@ public final class HypixelApi {
             try {
                 var root = NbtMini.parseGzip(Base64.getDecoder().decode(a.item_bytes()));
                 var extra = NbtMini.extraAttributes(root);
-                if (NbtMini.isClean(extra)) into.put(a.uuid(), new Bin(Ids.norm(NbtMini.skyblockId(extra)), a.starting_bid() / NbtMini.count(root), a.end()));
+                if (NbtMini.isClean(extra)) into.put(a.uuid(), new Bin(Ids.norm(NbtMini.skyblockId(extra)), a.starting_bid() / NbtMini.count(root), NbtMini.count(root), a.end()));
             } catch (Exception ignored) { }
         }
         return true;
     }
 
-    private Map<String, Double> lowest(Map<String, Bin> all, long now) {
+    private Map<String, double[][]> lowest(Map<String, Bin> all, long now) {
         all.entrySet().removeIf(e -> e.getValue().end() < now || seenEnded.contains(e.getKey()));
-        Map<String, Double> low = new HashMap<>();
-        for (Bin b : all.values()) low.merge(b.item(), b.price(), Math::min);
+        Map<String, List<Bin>> by = new HashMap<>();
+        for (Bin b : all.values()) by.computeIfAbsent(b.item(), k -> new java.util.ArrayList<>()).add(b);
+        Map<String, double[][]> low = new HashMap<>();
+        by.forEach((k, l) -> low.put(k, l.stream().sorted(java.util.Comparator.comparingDouble(Bin::price)).limit(OFFERS)
+                .map(b -> new double[]{b.price(), b.count()}).toArray(double[][]::new)));
         return low;
     }
 
@@ -227,11 +234,11 @@ public final class HypixelApi {
         return false;
     }
 
-    /** Ventes BIN terminees depuis le dernier appel (ID des items "propres"). Appel reseau : a faire SANS verrou. */
-    public java.util.List<String> fetchEnded() throws Exception {
+    /** Ventes BIN terminees depuis le dernier appel (items "propres"). Appel reseau : a faire SANS verrou. */
+    public List<Sale> fetchEnded() throws Exception {
         JsonObject o = get(BASE + "auctions_ended");
         if (o == null) return List.of();
-        java.util.List<String> sold = new java.util.ArrayList<>();
+        List<Sale> sold = new java.util.ArrayList<>();
         Set<String> batch = new HashSet<>();
         for (JsonElement el : o.getAsJsonArray("auctions")) {
             JsonObject a = el.getAsJsonObject();
@@ -244,7 +251,7 @@ public final class HypixelApi {
                 var root = NbtMini.parseGzip(Base64.getDecoder().decode(a.get("item_bytes").getAsString()));
                 var extra = NbtMini.extraAttributes(root);
                 if (!NbtMini.isClean(extra)) continue;
-                sold.add(NbtMini.skyblockId(extra));
+                sold.add(new Sale(NbtMini.skyblockId(extra), a.get("price").getAsDouble() / NbtMini.count(root)));
             } catch (Exception ignored) { }
         }
         if (seenEnded.size() > 5000) seenEnded.retainAll(batch);   // on garde la derniere liste : sinon ses ventes seraient comptees deux fois
