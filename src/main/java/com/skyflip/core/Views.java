@@ -123,7 +123,7 @@ public final class Views {
             }
             if (!cards.isEmpty()) secs.add(Section.ofCards(pp[1], "", false, false, cards));
         }
-        return new Page("pins", "Suivis", pinned.isEmpty() ? "" : pinned.size() + (pinned.size() > 1 ? " items suivis." : " item suivi."), new String[]{}, new int[]{}, secs,
+        return new Page("pins", "Suivis", pinned.isEmpty() ? "" : pinned.size() + (pinned.size() > 1 ? " items suivis" : " item suivi"), new String[]{}, new int[]{}, secs,
                 "Aucun item suivi.", "", 0);
     }
 
@@ -636,7 +636,7 @@ public final class Views {
                 long nSack = 0;
                 for (Map.Entry<String, Integer> e : r.ingredients().entrySet()) {
                     long have = c.sack().getOrDefault(Ids.norm(e.getKey()), 0L);
-                    if (have > 0) nSack = Math.max(nSack, ceilDiv(have, e.getValue()));
+                    if (have > 0) nSack = Math.max(nSack, Math.max(1, have / e.getValue()));   // jamais un craft de plus que ce que cette ressource couvre
                 }
                 if (nSack <= 0) continue;                      // rien dans le sac pour cet item
                 long limit = Math.min(nSack, a0.batches());
@@ -889,8 +889,8 @@ public final class Views {
         det.add(Line.kv("Insta-buy", Fmt.unit(b.lowestAsk()) + " coins", Tone.NORMAL));
         det.add(Line.kv("Insta-sell", Fmt.unit(b.highestBid()) + " coins", Tone.NORMAL));
         if (b.highestBid() > 0 && b.lowestAsk() > 0) det.add(Line.kv("Écart entre les deux", Fmt.pct(b.lowestAsk() / b.highestBid() - 1), Tone.NORMAL));
-        det.add(Line.kv("Achats directs par jour", Fmt.exact(Math.round(b.instantBuysPerDay())), Tone.NORMAL));
-        det.add(Line.kv("Ventes directes par jour", Fmt.exact(Math.round(b.instantSellsPerDay())), Tone.NORMAL));
+        det.add(Line.kv("Insta-buy par jour", Fmt.exact(Math.round(b.instantBuysPerDay())), Tone.NORMAL));
+        det.add(Line.kv("Insta-sell par jour", Fmt.exact(Math.round(b.instantSellsPerDay())), Tone.NORMAL));
         det.add(Line.h("Variation du prix"));
         String[] labs = {"1 h", "24 h", "7 jours", "30 jours"};
         long[] wins = {3600_000L, 86_400_000L, 7 * 86_400_000L, 30 * 86_400_000L};
