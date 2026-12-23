@@ -56,8 +56,9 @@ final class SharpItems {
     }
 
     /** Dessine l'item dans un carre de px pixels ; faux s'il faut passer par le dessin normal. */
-    static boolean draw(GuiGraphicsExtractor g, ItemStack st, int x, int y, int px) {
+    static boolean draw(GuiGraphicsExtractor g, ItemStack st, int x, int y, int px, double alpha) {
         if (broken || st == null || st.isEmpty()) return false;
+        int a = (int) Math.round(255 * alpha);
         try {
             Minecraft mc = Minecraft.getInstance();
             TrackingItemStackRenderState state = new TrackingItemStackRenderState();
@@ -75,7 +76,7 @@ final class SharpItems {
             if (v == null) { s.full = true; return false; }
             g.guiRenderState.addGuiElement(new BlitRenderState(RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA,
                     TextureSetup.singleTexture(v.textureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR)),
-                    new Matrix3x2f(g.pose()), x, y, x + px, y + px, v.u0(), v.u1(), v.v0(), v.v1(), -1, g.scissorStack.peek()));
+                    new Matrix3x2f(g.pose()), x, y, x + px, y + px, v.u0(), v.u1(), v.v0(), v.v1(), a << 24 | a << 16 | a << 8 | a, g.scissorStack.peek()));
             return true;
         } catch (Throwable t) {
             broken = true;

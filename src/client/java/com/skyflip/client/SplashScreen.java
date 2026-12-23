@@ -62,7 +62,7 @@ public final class SplashScreen extends Screen {
     private void openMod() {
         if (opened) return;
         opened = true;
-        Minecraft.getInstance().gui.setScreen(new SkyFlipScreen(client, client.config().place.page));
+        Minecraft.getInstance().gui.setScreen(new SkyFlipScreen(client, client.startPage()));
     }
 
     // ---------------------------------------------------------------- reflexion (une seule fois)

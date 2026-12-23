@@ -72,4 +72,56 @@ class AdvisorTest {
         }
         assertTrue(chains > 100, chains + " chaines");
     }
+
+    /** Une ressource rare va aux crafts qui en tirent le plus, pas au plus gros gain unitaire. Compare au meilleur partage, cherche a la main. */
+    @Test void partageLeStockAuMieux() {
+        Random rnd = new Random(3);
+        Config cfg = new Config();
+        double got = 0, max = 0;
+        for (int i = 0; i < 200; i++) {
+            PriceBook pb = new PriceBook();
+            pb.putBz("A", new PriceBook.Bz(11_000, 10_000, 1e6, 1e6));
+            pb.putBz("B", new PriceBook.Bz(1_100, 1_000, 1e6, 1e6));
+            int[][] use = new int[3][];
+            double[] gain = new double[3];
+            long[] cap = new long[3];
+            List<Recipe> rs = new java.util.ArrayList<>();
+            for (int k = 0; k < 3; k++) {
+                use[k] = new int[]{1 + rnd.nextInt(32), 1 + rnd.nextInt(32)};
+                double price = (use[k][0] * 11_000 + use[k][1] * 1_100) * (1.1 + rnd.nextDouble() * 3);
+                cap[k] = 1 + rnd.nextInt(20);
+                pb.putBz("C" + k, new PriceBook.Bz(price, price * 0.9, cap[k] / cfg.maxDaysToSell / cfg.fillShare + 0.01, 1e6));
+                rs.add(new Recipe("C" + k, 1, Map.of("A", use[k][0], "B", use[k][1])));
+                gain[k] = pb.sell("C" + k, cfg).netPerUnit() - use[k][0] * pb.worth("A", cfg) - use[k][1] * pb.worth("B", cfg);
+            }
+            long a = 50 + rnd.nextInt(200), b = 50 + rnd.nextInt(200);
+            double best = 0;
+            for (int x = 0; x <= cap[0]; x++) for (int y = 0; y <= cap[1]; y++) for (int z = 0; z <= cap[2]; z++)
+                if (x * use[0][0] + y * use[1][0] + z * use[2][0] <= a && x * use[0][1] + y * use[1][1] + z * use[2][1] <= b)
+                    best = Math.max(best, x * gain[0] + y * gain[1] + z * gain[2]);
+            for (Advisor.Advice c : new Advisor(pb, cfg, rs).advise(Map.of("A", a, "B", b)))
+                if (c.kind() == Advisor.Kind.CRAFT && c.missing().isEmpty()) got += c.profit();
+            max += best;
+        }
+        assertTrue(got <= max * 1.0001 && got > 0.95 * max, got / max + " du meilleur partage");
+    }
+
+    @Test void decraftsGardesSaufCeuxQuiCreentDesItems() {
+        Recipe pack = new Recipe("BLOCK", 1, Map.of("COAL", 9)), undo = new Recipe("COAL", 9, Map.of("BLOCK", 1));
+        Recipe free = new Recipe("DUST", 10, Map.of("LUMP", 1)), back = new Recipe("LUMP", 1, Map.of("DUST", 9)), self = new Recipe("WOOL", 2, Map.of("WOOL", 1));
+        List<Recipe> kept = RecipeFilter.filter(List.of(pack, undo, free, back, self)).kept();
+        assertTrue(kept.containsAll(List.of(pack, undo, back)), "1 bloc = 9 : un vrai craft");
+        assertFalse(kept.contains(free), "9 -> 1 -> 10 donnerait des items gratuits");
+        assertFalse(kept.contains(self));
+    }
+
+    /** Le meme item de l'AH dans deux pieces : la deuxieme prend l'offre suivante, plus chere. */
+    @Test void offreDeLAhCompteeUneSeuleFois() {
+        PriceBook pb = new PriceBook();
+        Config cfg = new Config();
+        pb.putAhOffers("CORE", new double[][]{{100, 1}, {500, 1}});
+        pb.putBz("OUT", new PriceBook.Bz(1e6, 9e5, 1e6, 1e6));
+        Advisor ad = new Advisor(pb, cfg, List.of(new Recipe("P1", 1, Map.of("CORE", 1)), new Recipe("P2", 1, Map.of("CORE", 1)), new Recipe("OUT", 1, Map.of("P1", 1, "P2", 1))));
+        assertEquals(600, ad.uses("CORE").stream().filter(u -> u.a().item().equals("OUT")).findFirst().orElseThrow().plan().acquireCost(), 0.01);
+    }
 }

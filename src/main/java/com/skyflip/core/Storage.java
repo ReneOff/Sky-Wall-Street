@@ -83,15 +83,16 @@ public final class Storage {
         return change;
     }
 
-    public long get(String id) {
+    /** skip = rangements a ne pas compter. */
+    public long get(String id, Set<String> skip) {
         String k = Ids.norm(id);
         long n = 0;
-        for (Box b : boxes.values()) n += b.items.getOrDefault(k, 0L);
+        for (Map.Entry<String, Box> b : boxes.entrySet()) if (!skip.contains(b.getKey())) n += b.getValue().items.getOrDefault(k, 0L);
         return n;
     }
 
-    public void addTo(Map<String, Long> into) {
-        for (Box b : boxes.values()) b.items.forEach((k, v) -> into.merge(k, v, Long::sum));
+    public void addTo(Map<String, Long> into, Set<String> skip) {
+        boxes.forEach((name, b) -> { if (!skip.contains(name)) b.items.forEach((k, v) -> into.merge(k, v, Long::sum)); });
     }
 
     public Storage copy() {

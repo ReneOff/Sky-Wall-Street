@@ -3,9 +3,9 @@ package com.skyflip.core;
 import java.util.*;
 
 /**
- * Retire les recettes qui ne sont pas de vrais crafts : decrafts (bloc -> lingots, qui ont une recette inverse),
- * recettes circulaires, recettes qui s'utilisent elles-memes.
- * Verifie sur la base NEU du 18/12/2026 (2884 recettes brutes, crafts "recipe" + "recipes" + forge).
+ * Retire les recettes impossibles : celles qui s'utilisent elles-memes, et les allers-retours qui creeraient des items a partir de rien.
+ * Un decraft exact (1 bloc -> 9 lingots, 9 lingots -> 1 bloc) est un vrai craft du jeu : on le garde.
+ * Verifie sur la base NEU du 22/12/2026, comparee recette par recette a une seconde base (SkyblockRepo, tiree du wiki officiel).
  */
 public final class RecipeFilter {
     private RecipeFilter() {}
@@ -46,19 +46,18 @@ public final class RecipeFilter {
             String out = Ids.norm(r.output());
             int consumed = 0;
             boolean self = false;
-            boolean mutual = false;
+            boolean free = false;
             for (Map.Entry<String, Integer> e : r.ingredients().entrySet()) {
                 consumed += e.getValue();
                 String ing = Ids.norm(e.getKey());
                 if (ing.equals(out)) self = true;
                 for (Recipe s : byOut.getOrDefault(ing, List.of()))
-                    if (s != r && s.ingredients().keySet().stream().anyMatch(k -> Ids.norm(k).equals(out))) mutual = true;
+                    for (Map.Entry<String, Integer> b : s.ingredients().entrySet())   // l'aller-retour rend plus que ce qu'on y met
+                        if (s != r && Ids.norm(b.getKey()).equals(out) && (double) r.outCount() * s.outCount() > (double) e.getValue() * b.getValue()) free = true;
             }
             if (r.ingredients().isEmpty()) removed.add(out + " : sans ingredient");
             else if (self) removed.add(out + " : s'utilise lui-meme");
-            // decraft = l'inverse d'un compactage (bloc -> 9 lingots) : sortie >= entree ET une recette refait l'ingredient a partir de la sortie.
-            // Sans recette inverse, c'est un vrai craft qui donne beaucoup (appats x16/x32, Amalgamated Crimsonite x40...) : on le garde.
-            else if (mutual && r.outCount() >= consumed) removed.add(out + " : decraft / recette circulaire (" + consumed + " -> " + r.outCount() + ")");
+            else if (free && r.outCount() >= consumed) removed.add(out + " : aller-retour impossible (" + consumed + " -> " + r.outCount() + ")");
             else kept.add(r);
         }
         return new Result(kept, removed);

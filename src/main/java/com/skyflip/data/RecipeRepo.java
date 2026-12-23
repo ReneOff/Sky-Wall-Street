@@ -37,7 +37,7 @@ public final class RecipeRepo {
     private static final long CHECK_MS = 3 * 86_400_000L;
     private static final String[] GRID = {"A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3"};
 
-    /** Recettes deja filtrees (decrafts, circulaires). */
+    /** Recettes deja filtrees (voir RecipeFilter). */
     public volatile List<Recipe> recipes = List.of();
     /** nom affiche -> tous les IDs qui portent ce nom (plusieurs items SkyBlock partagent parfois un nom). */
     public final Map<String, List<String>> nameToIds = new ConcurrentHashMap<>();
@@ -50,6 +50,9 @@ public final class RecipeRepo {
     private static final Pattern SKULL = Pattern.compile("SkullOwner:\\{.*?Value:\"([A-Za-z0-9+/=]{20,})\"", Pattern.DOTALL);
     private static final Pattern MODEL = Pattern.compile("ItemModel:\"([^\"]+)\"");
     private static final Pattern BOOK = Pattern.compile("^([A-Z0-9_]+);(\\d+)$");
+
+    /** Debut du nom d'un pet dans NEU. */
+    private static final String PET = "[Lvl {LVL}] ";
 
     /** Ligne de description d'un livre qui porte le vrai nom du jeu : "Last Stand IV", "Turbo-Wheat IV". */
     private static final Pattern BOOK_LINE = Pattern.compile("[A-Z][A-Za-z' -]* [IVX]+");
@@ -71,7 +74,7 @@ public final class RecipeRepo {
         try { return (n.substring(0, at + 1) + ROMAN[Integer.parseInt(n.substring(at + 1))]).trim(); } catch (RuntimeException e) { return n; }
     }
 
-    /** Combien de recettes ont ete ecartees (decrafts, circulaires...) au dernier chargement. */
+    /** Combien de recettes ont ete ecartees au dernier chargement. */
     public volatile int filteredOut = 0;
     /** Items qui peuvent etre dans un sack (NEU constants/sacks.json) : sert a lever les noms partages (Cactus / Builder's Cactus...). */
     public volatile Set<String> sackIds = Set.of();
@@ -198,9 +201,10 @@ public final class RecipeRepo {
                     String t = Ids.stripColor(l.getAsString()).trim();
                     if (BOOK_LINE.matcher(t).matches()) { clean = "Livre " + t; break; }
                 }
+            String raw = o.get("displayname").getAsString();
+            if (clean.startsWith(PET)) { clean = clean.substring(PET.length()) + " Pet"; raw = raw.substring(raw.indexOf(']') + 1).trim(); }
             i2n.put(id, clean);
             n2i.computeIfAbsent(Ids.nameKey(clean), k -> new ArrayList<>()).add(id);
-            String raw = o.get("displayname").getAsString();
             if (raw.length() >= 2 && raw.charAt(0) == '\u00a7') col.put(id, raw.charAt(1));
         }
         try {

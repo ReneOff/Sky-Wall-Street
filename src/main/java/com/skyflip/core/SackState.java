@@ -31,10 +31,36 @@ public final class SackState {
     /** Inventaire, ender chest et backpacks. */
     public Storage storage = new Storage();
 
-    /** Tout ce que possede le joueur, sacks et rangements. */
+    /** Sacks (titre du menu) et rangements verrouilles : le joueur garde leur contenu, il ne compte plus. */
+    public Set<String> locked = new TreeSet<>();
+
+    public boolean locked(String name) {
+        return locked.contains(name) || !locked.isEmpty() && guis.containsKey(name) && locked.stream().anyMatch(l -> SackParse.sameSack(l, name));   // le titre change quand le sack est agrandi
+    }
+
+    public void toggleLock(String name) {
+        if (locked(name)) locked.removeIf(l -> l.equals(name) || guis.containsKey(name) && SackParse.sameSack(l, name)); else locked.add(name);
+    }
+
+    /** Quantite dans les sacks non verrouilles. */
+    public long free(String id) {
+        String k = Ids.norm(id);
+        if (!locked.isEmpty()) for (Map.Entry<String, GuiInfo> g : guis.entrySet()) if (g.getValue().contents.containsKey(k) && locked(g.getKey())) return 0;
+        return get(k);
+    }
+
+    /** Ce que le mod peut proposer : sacks et rangements, sauf ce qui est verrouille. */
     public Map<String, Long> all() {
+        Map<String, Long> m = new HashMap<>();
+        for (String id : items.keySet()) { long n = free(id); if (n > 0) m.put(id, n); }
+        storage.addTo(m, locked);
+        return m;
+    }
+
+    /** Tout ce que possede le joueur, verrouille ou non. */
+    public Map<String, Long> everything() {
         Map<String, Long> m = new HashMap<>(items);
-        storage.addTo(m);
+        storage.addTo(m, Set.of());
         return m;
     }
     /** Copie independante (pour calculer sans bloquer le jeu). */
@@ -51,6 +77,7 @@ public final class SackState {
         }
         c.lastGuiSync = lastGuiSync;
         c.sackNames.addAll(sackNames);
+        c.locked.addAll(locked);
         c.storage = storage.copy();
         return c;
     }

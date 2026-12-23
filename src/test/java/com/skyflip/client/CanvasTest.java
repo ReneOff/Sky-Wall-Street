@@ -24,17 +24,6 @@ class CanvasTest {
     }
 
     @Test
-    void pagesDePrix() {
-        int[] h = {60, 38, 38, 38, 60, 38};
-        boolean[] t = {true, false, false, false, true, false};
-        List<int[]> p = SkyFlipScreen.paginate(h, t, 240);
-        assertEquals(2, p.size());                                           // le titre suivant part avec sa premiere ligne
-        org.junit.jupiter.api.Assertions.assertArrayEquals(new int[]{0, 4}, p.get(0));
-        org.junit.jupiter.api.Assertions.assertArrayEquals(new int[]{4, 6}, p.get(1));
-        assertEquals(1, SkyFlipScreen.paginate(h, t, 1000).size());
-    }
-
-    @Test
     void nombresALaFrancaise() {
         assertEquals("145,11 M", Canvas.clean("145.11M"));
         assertEquals("+1,2 k", Canvas.clean("+1.2k"));

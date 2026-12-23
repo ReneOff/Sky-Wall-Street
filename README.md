@@ -1,4 +1,4 @@
-# Sky Wall Street (SWS) 2.2.0 (Fabric 26.2, Java 25)
+# Sky Wall Street (SWS) 2.3.0 (Fabric 26.2, Java 25)
 
 Mod client Hypixel SkyBlock : lit tes sacks, dit quoi vendre / crafter / forger / farmer (jamais a perte), previent quand un prix monte,
 et signale les prix suspects (manipulation possible).
@@ -10,30 +10,31 @@ Hypixel ne garantit aucun mod : comme pour tous les autres, tu l'utilises a tes 
     set JAVA_HOME=C:\java\jdk-25.0.5.1+2
     set PATH=%JAVA_HOME%\bin;%PATH%
     gradlew build
-Le jar est dans `build\libs\skyflip-2.2.0.jar` (PAS le `-sources`). Mets-le dans `.minecraft\mods` (ou le dossier mods de ton modpack).
+Le jar est dans `build\libs\skyflip-2.3.0.jar` (PAS le `-sources`). Mets-le dans `.minecraft\mods` (ou le dossier mods de ton modpack).
 
 ## Interface (`/sws`)
 `/sws` ouvre l'ecran d'accueil : clique sur le logo pour entrer (Echap pour fermer). Les onglets sont en haut.
 - Vendre : tes items ranges par sack ("Hors des sacks" = inventaire, ender chest, backpacks), le total, et en bas quoi faire de l'item choisi.
   Le detail dit quoi faire, combien tu recois et montre la courbe de prix ; l'endroit ou l'item est range est ecrit sous son nom.
-- Crafts : ce que tu peux fabriquer tout de suite. Grille pleine page (tous, a la main, forge). Un clic deplie
+- Fabriquer : ce que tu peux fabriquer tout de suite. Grille pleine page (tous, a la main, forge). Un clic deplie
   les etapes a droite : ce que tu mets, une fleche, ce que tu obtiens. Croix ou nouveau clic : le volet se referme. Clic sur un resultat : sa recette dans le jeu.
-- A farmer : nombre de crafts, tableau Il faut / Tu as / Reste (ce qui manque en premier), puis ce qu'il faudra fabriquer.
-- Prix : hausses, baisses et courbes. Epingles : tes items suivis et leur etape en cours.
+- Farmer : nombre de crafts, tableau Il faut / Tu as / Reste (ce qui manque en premier), puis ce qu'il faudra fabriquer.
+  Recherche : tape un item (« Mit ») et choisis une suggestion pour voir comment le fabriquer et tout ce qu'on peut fabriquer avec, du plus gros profit au plus petit.
+- Prix : hausses, baisses et courbes. Suivis : tes items suivis et leur etape en cours.
 - Reglages : une colonne a gauche mene a Sacks (contenu lu, rangements, ce qu'il reste a ouvrir), Notifications, Historique,
-  HUD (position, taille et opacite des fenetres), Ouverture (passer l'accueil, mode leger), Commandes et Credits (auteur, sources des donnees, licences).
-Clic droit sur un item : epingler, blacklister, ouvrir au Bazaar, alerte de prix.
+  HUD (position, taille et opacite des fenetres), Affichage (taille du menu, opacite, mode leger), Conseils (taxe, forge, limites), Guide et Credits (auteur, sources des donnees, licences).
+Clic droit sur un item : suivre, masquer, crafts possibles, copier le prix, ouvrir au Bazaar, alerte de prix.
 Touche Y (reglable dans les controles de Minecraft) : ouvre le mod, comme `/sws`.
-Bouton "Trier", "Cacher les suspects", recherche et "Blacklister" dans les onglets qui en ont besoin. Triangle orange = prix suspect.
+Bouton "Trier", "Cacher les suspects", recherche et "Masquer" dans les onglets qui en ont besoin. Losange orange = prix suspect.
 Le fond du menu est un peu transparent et glisse avec la souris ; textes, items et boutons ne bougent pas.
 Texte et images d'items ont la meme taille et la meme nettete quel que soit le "GUI Scale" de Minecraft.
 
-Clavier : tape une lettre pour chercher, fleches = item suivant ou precedent dans un volet ou un detail.
+Clavier : tape une lettre pour chercher, fleches = item suivant ou precedent dans un volet ou un detail, Tab = onglet suivant.
 Echap ferme le mod. Il rouvre exactement ou tu l'as laisse (onglet, item, detail, defilement), meme apres un redemarrage du jeu.
 La recherche, elle, se vide quand tu changes d'onglet ou fermes le mod.
 
 ### Suivre un craft
-"Suivre a l'ecran" (Crafts ou A farmer) affiche l'etape en cours pendant que tu joues. Elle avance toute seule des que tu possedes
+"Suivre a l'ecran" (Fabriquer ou Farmer) affiche l'etape en cours pendant que tu joues. Elle avance toute seule des que tu possedes
 ce qu'elle demande : ressources reunies, puis chaque craft ou forge, jusqu'au resultat.
 
 ### Ender chest et backpacks
@@ -42,15 +43,78 @@ et relit a chaque ouverture. L'inventaire est suivi en direct. L'equipement amel
 
 ## Commandes
 - `/sws` : ouvre le mod. Tout le reste se fait dans les onglets.
+- `/sws hud` : regle les fenetres affichees a l'ecran.
 - `/sws tax [pct]` : voir ou fixer ta taxe Bazaar · `/sws config [cle valeur]` : reglages avances
+
+Pour chercher un bug (absentes du guide en jeu) :
 - `/sws icons` : essaie les icones du resource pack Hypixel (si tout devient violet/noir, retape la commande)
 - `/sws dump` puis ouvre 3 menus de sack : ecrit `config/skyflip/dump.txt` (pour calibrer la lecture des sacks)
 
 ## Donnees
 Recettes (craft + forge) : NotEnoughUpdates-REPO, verifie via son dernier commit et recoupe avec la liste officielle Hypixel
-`/v2/resources/skyblock/items`. Decrafts et recettes circulaires filtres.
+`/v2/resources/skyblock/items`. Un decraft (1 bloc = 9 lingots) compte comme un vrai craft. Recettes impossibles ecartees.
 Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour observees pendant que tu joues,
 sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, gardees sur disque ; un trait pale = jeu ferme. Prix "normal" = moyenne glissante 24 h gardee sur disque.
+
+## Nouveautes 2.3.0
+**Tous les crafts d'un item**
+- Farmer : cherche n'importe quel item du jeu. Une matière première montre tous les crafts faits avec, un item fini montre comment le fabriquer.
+- Du plus gros profit au plus petit. Les prix suspects et les pertes sont rangés à part.
+- Le suivi à l'écran montre toutes les ressources, sans « et 1 autre ».
+- Clic droit sur un item, partout : « Crafts possibles ».
+- Suis un craft : il passe dans Fabriquer quand tu as tout, puis dans Vendre quand il est fait.
+- Fabriquer montre aussi tes autres crafts rentables. Si les mêmes ressources rapportent plus ailleurs, il te le dit.
+- Base de recettes revérifiée : pets et décrafts (1 bloc = 9 lingots) ajoutés.
+
+**Des crafts plus surs**
+- Le stock est partage entre tous les crafts d'un coup : une ressource rare va la ou elle rapporte le plus.
+- Un craft est calcule au prix habituel quand le prix du moment est plus haut. A l'AH, le mod regarde aussi ce que les joueurs paient vraiment.
+- Un ingredient achete a l'AH est compte offre par offre, et seulement s'il y en a assez en vente.
+- La fiche d'un item (Prix) donne le temps pour le vendre.
+**Farmer te dit quoi faire en premier**
+- Pour chaque ressource de tes sacks, le craft le plus rentable passe devant.
+- Une section « Facile pour débuter » : un seul craft, sans forge, avec une collection de bas niveau.
+- La fiche dit pourquoi : « Le plus rentable avec tes Griffin Feather ».
+- Quand tu as tout farmé, le craft passe tout seul dans Fabriquer.
+- Un joueur avec peu d'items voit aussi des crafts : le profit minimum s'adapte à ses sacks.
+
+**L'essentiel sur les pages, le détail au clic**
+- « Crafts » devient « Fabriquer », « À farmer » devient « Farmer », « Épingles » devient « Suivis ».
+- Moins de texte partout, avec les mots du jeu : Sell order, Insta-sell, Buy order, Insta-buy.
+- Vendre : ce que tu reçois, le conseil et le craft qui rapporte plus sont sur une seule ligne.
+- Réglages : seules les options pas évidentes ont une explication.
+- Un écran de bienvenue explique comment faire lire tes sacks.
+
+**Pendant que tu joues**
+- Les suivis avancent tout seuls : À farmer, À fabriquer, À forger.
+- Seul ce que tu suis dans Farmer s'affiche à l'écran. Un bouton permet de suivre un craft sans l'afficher.
+- Suivis : chaque catégorie se replie et se déplie.
+- HUD : l'éditeur montre tes vraies fenêtres. Chaque craft suivi a sa place, sa taille et son opacité (un point à glisser).
+- `/sws hud` ouvre l'éditeur directement.
+- La molette agrandit une fenêtre, elles s'alignent quand tu les déplaces.
+
+**Sacks et rangements verrouillés**
+- Un sack, un Ender Chest ou un backpack se verrouille (bouton ou clic droit). Son contenu ne compte plus pour vendre ou fabriquer. Le même item rangé ailleurs compte toujours.
+
+**Prix**
+- Une seule liste qui défile, ouverte sur le Bazaar. Deux catégories : ce qui monte chez toi, et tout le marché. Elles se replient.
+
+**Items masqués**
+- Fabriquer et Farmer ont le même bouton « Masqués » que Vendre.
+
+**Première ouverture**
+- Le mod s'ouvre une seule fois sur le Guide : sacks, rangements, taxe Bazaar chez Elizabeth.
+
+**Réglages**
+- Le mod suit la langue de Minecraft (français ou anglais).
+- Affichage : taille du menu, opacité du fond (un point à glisser), son des clics, mode léger.
+- Conseils : taxe, slots de forge, temps de forge, temps de vente, profit minimum.
+- Notifications : 5 sons, volume, seuils de hausse et de baisse, et « Tout désactiver ». L'historique garde les 50 dernières.
+
+**Corrigé**
+- La durée de forge comptait toujours 7 slots, même si tu en avais moins.
+- Trop d'items étaient marqués suspects. Seuls les vrais doutes le sont encore.
+- Farmer pouvait afficher une quantité choisie à perte.
 
 ## Nouveautes 2.2.0
 **Plus rapide à utiliser**

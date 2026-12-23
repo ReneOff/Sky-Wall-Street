@@ -22,4 +22,13 @@ class HypixelApiTest {
         assertEquals(240, HypixelApi.pauseSec("Wed, 21 Oct 2026 07:28:00 GMT", 3), "date : attente qui double");
         assertEquals(1800, HypixelApi.pauseSec(null, 500), "30 min au plus, sans debordement");
     }
+
+    @Test void petsDuNiveau1() {
+        java.util.Map<String, Object> pet = new java.util.HashMap<>(java.util.Map.of("id", "PET", "petInfo", "{\"type\":\"AMMONITE\",\"tier\":\"LEGENDARY\",\"exp\":0.0,\"candyUsed\":0}"));
+        assertEquals("AMMONITE;4", HypixelApi.soldAs(pet));
+        pet.put("petInfo", "{\"type\":\"AMMONITE\",\"tier\":\"LEGENDARY\",\"exp\":25353230.0,\"candyUsed\":0}");
+        assertEquals(null, HypixelApi.soldAs(pet), "un pet entraine vaut plus cher que celui qu'on fabrique");
+        pet.put("petInfo", "{\"type\":\"AMMONITE\",\"tier\":\"LEGENDARY\",\"exp\":0.0,\"heldItem\":\"X\"}");
+        assertEquals(null, HypixelApi.soldAs(pet));
+    }
 }

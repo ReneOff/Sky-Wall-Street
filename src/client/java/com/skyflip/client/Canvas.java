@@ -1,5 +1,6 @@
 package com.skyflip.client;
 
+import com.skyflip.core.Lang;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -38,7 +39,7 @@ final class Canvas {
     }
 
     /** Icones de icones.png, dans l'ordre de la planche (cases de 48 px). */
-    enum Icon { SELL, CRAFT, FARM, PRICE, PIN, SACK, BELL, HUD, CMDS, SEARCH, ARROW, CHECK, DOWN, X, GRID, LIST, BACK, WARN, SORT, HIDE, GEAR, INFO }
+    enum Icon { SELL, CRAFT, FARM, PRICE, PIN, SACK, BELL, HUD, CMDS, SEARCH, ARROW, CHECK, DOWN, X, GRID, LIST, BACK, WARN, SORT, HIDE, GEAR, INFO, LOCK }
 
     private static final Identifier FOND = Identifier.fromNamespaceAndPath("skyflip", "textures/gui/fond.png"),
             ICONS = Identifier.fromNamespaceAndPath("skyflip", "textures/gui/icones.png");
@@ -49,6 +50,7 @@ final class Canvas {
     private static final Map<String, String> clean = new HashMap<>();
 
     private final Map<String, Integer> widths = new HashMap<>();
+    private boolean widthsEn;
     GuiGraphicsExtractor g;
     /** Taille de la toile (points de maquette). */
     int w, h;
@@ -60,7 +62,7 @@ final class Canvas {
     void begin(GuiGraphicsExtractor g) {
         SharpItems.frame();
         var win = Minecraft.getInstance().getWindow();
-        begin(g, step(win.getWidth(), win.getHeight()));
+        begin(g, sized(win.getWidth(), win.getHeight(), size));
     }
 
     /** nf = pixels de l'ecran par point (popups : taille choisie par le joueur). */
@@ -100,6 +102,20 @@ final class Canvas {
         double max = Math.min(sw / 1920.0, sh / 1080.0) * 1.2 + 1e-6, r = STEPS[0];
         for (double s : STEPS) if (s <= max) r = s;
         return r;
+    }
+
+    /** Opacite de tout ce qui suit (changement de page, infobulles, popups). */
+    double fade = 1;
+
+    private int faded(int argb) { return fade >= 1 ? argb : (int) Math.round((argb >>> 24) * fade) << 24 | argb & 0xFFFFFF; }
+
+    /** Taille choisie par le joueur : -1 compact, 0 normal, 1 grand. */
+    static int size;
+
+    /** Echelle avec la taille choisie ; le menu garde toujours au moins 1560 x 880 points, sinon ses barres se chevauchent. */
+    static double sized(int sw, int sh, int size) {
+        double r = step(sw, sh);
+        return size < 0 ? r * 0.88 : size > 0 ? Math.max(r, Math.min(r * 1.14, Math.min(sw / 1560.0, sh / 880.0))) : r;
     }
 
     /** Libere les panneaux inutilises depuis 5 s (jamais ceux de l'image en cours, encore a dessiner). */
@@ -186,7 +202,7 @@ final class Canvas {
             sh = add(key, im);
         }
         sh.used = System.nanoTime();
-        g.blit(RenderPipelines.GUI_TEXTURED, sh.id, p(x) - PAD, p(cy + 0.35 * size) - base(px), 0f, 0f, sh.w, sh.h, sh.w, sh.h, tint);
+        g.blit(RenderPipelines.GUI_TEXTURED, sh.id, p(x) - PAD, p(cy + 0.35 * size) - base(px), 0f, 0f, sh.w, sh.h, sh.w, sh.h, faded(tint));
     }
 
     private static Shape add(String key, NativeImage im) {
@@ -202,14 +218,24 @@ final class Canvas {
     /** Caracteres absents de la police et nombres a la francaise : 145.11M devient 145,11 M. */
     static String clean(String s) {
         if (clean.size() > 6000) clean.clear();
+        if (Lang.english) return clean.computeIfAbsent(s, t -> Lang.t(t).replaceAll("(?<=\\d) (?=\\d{3}(?!\\d))", ",").replaceAll("\\.0(?=[kMB](?![\\p{L}\\d]))", "")
+                .replace("\u2248", "~").replace(" \u2692", "").replace("\u25B2 ", "").replace("\u2713 ", "")
+                .replaceAll("^[+-]0\\.0%", "0%").replaceAll("^0\\.0$", "0"));
         return clean.computeIfAbsent(s, t -> t.replaceAll("(\\d)\\.(\\d)", "$1,$2").replaceAll("(\\d)([kMB])(?![\\p{L}\\d])", "$1 $2")
                 .replace("\u2248", "~").replace(" \u2692", "").replace("\u25B2 ", "").replace("\u2713 ", "")
-                .replaceAll("^[+-]0,0%", "0%").replaceAll("^0,0$", "0"));
+                .replaceAll(",0(?= [kMB])", "").replaceAll("^[+-]0,0%", "0%").replaceAll("^0,0$", "0"));
+    }
+
+    /** Change de langue : les textes gardes en memoire sont refaits. */
+    static void language(boolean english) {
+        if (Lang.english == english) return;
+        Lang.english = english;
+        clean.clear();
     }
 
     int tw(String s, int size, boolean med) {
         if (s == null || s.isEmpty()) return 0;
-        if (widths.size() > 6000) widths.clear();
+        if (widths.size() > 6000 || widthsEn != Lang.english) { widths.clear(); widthsEn = Lang.english; }
         return widths.computeIfAbsent(size + (med ? "m" : "r") + s, k -> {
             String t = clean(s);
             return t.isEmpty() ? 0 : (int) Math.ceil(layout(t, size * f, med || size < 72).getAdvance() / f);
@@ -231,6 +257,7 @@ final class Canvas {
 
     String fit(String s, int px, int size, boolean med) {
         if (s == null) return "";
+        s = Lang.t(s);
         if (tw(s, size, med) <= px) return s;
         int n = s.length();
         while (n > 1 && tw(s.substring(0, n).stripTrailing() + "...", size, med) > px) n--;
@@ -241,6 +268,7 @@ final class Canvas {
     List<String> wrap(String s, int px, int size, boolean med) {
         List<String> out = new ArrayList<>();
         if (s == null || s.isEmpty()) return out;
+        s = Lang.t(s);
         String line = "";
         for (String word : s.split("(?<!\\d) (?![:;!?%])|(?<=\\d) (?!\\d|[:;!?%]|(?:[hjkMB]|min|an|coins)(?!\\p{L}))")) {
             String t = line.isEmpty() ? word : line + " " + word;
@@ -260,12 +288,15 @@ final class Canvas {
 
     void rect(double x, double y, double w, double h, int color) {
         int x0 = p(x), y0 = p(y);
-        g.fill(x0, y0, Math.max(x0 + 1, p(x + w)), Math.max(y0 + 1, p(y + h)), color);
+        g.fill(x0, y0, Math.max(x0 + 1, p(x + w)), Math.max(y0 + 1, p(y + h)), faded(color));
     }
+
+    /** Voile vertical : la couleur en haut, rien en bas. */
+    void veil(int x, int y, int h, int color) { if (h > 0) g.fillGradient(p(x), p(y), Math.max(p(x) + 1, p(x + 1)), p(y + h), faded(color), color & 0xFFFFFF); }
 
     /** Rectangle a coins arrondis lisses, en degrade. alpha 0..1 (apparitions). Au-dela de 4096 px de haut : simple aplat. */
     void box(int x, int y, int w, int h, int r, Fill s, double alpha) {
-        int pw = p(x + w) - p(x), ph = p(y + h) - p(y), a = (int) Math.round(255 * alpha);
+        int pw = p(x + w) - p(x), ph = p(y + h) - p(y), a = (int) Math.round(255 * alpha * fade);
         if (pw < 2 || ph < 2 || a < 2) return;
         if (pw > 4096 || ph > 4096) { rect(x, y, w, h, s.c1()); return; }
         String key = pw + "," + ph + "," + p(r) + "," + s.hashCode();
@@ -321,8 +352,8 @@ final class Canvas {
      * Fond de la fenetre. px, py de -1 a 1 : la lumiere glisse derriere un contour fixe (contour et coins ronds sont dans l'image).
      * Le reste de l'interface ne bouge pas : textes et items restent nets, les boutons restent sous la souris.
      */
-    void fond(double px, double py, boolean solid) {
-        tint = solid ? 0xFFFFFFFF : 0xD2FFFFFF;
+    void fond(double px, double py, double alpha) {
+        tint = (int) Math.round(255 * Math.max(0.5, Math.min(1, alpha))) << 24 | 0xFFFFFF;
         int pw = p(w), ph = p(h), edge = (int) Math.ceil(32.0 * ph / FH);
         for (int y = 0; y < ph; y++) {
             int n = y == edge ? Math.max(1, ph - 2 * edge) : 1, in = (int) Math.ceil(inner((y + 0.5) * FH / ph) * pw / FW);
@@ -351,15 +382,15 @@ final class Canvas {
     static double ease(double v, double to, double dtMs, double tauMs) { return Double.isNaN(v) ? to : to + (v - to) * Math.exp(-dtMs / tauMs); }
 
     void icon(Icon i, double x, double y, int size, int color) {
-        g.blit(RenderPipelines.GUI_TEXTURED, ICONS, p(x), p(y), i.ordinal() * 48f, 0f, p(size), p(size), 48, 48, 1056, 148, color);
+        g.blit(RenderPipelines.GUI_TEXTURED, ICONS, p(x), p(y), i.ordinal() * 48f, 0f, p(size), p(size), 48, 48, 1104, 148, faded(color));
     }
 
-    void logo(int x, int y, int w, int h) { g.blit(RenderPipelines.GUI_TEXTURED, ICONS, p(x), p(y), 2f, 52f, p(w), p(h), 92, 88, 1056, 148, 0xFFFFFFFF); }
+    void logo(int x, int y, int w, int h) { g.blit(RenderPipelines.GUI_TEXTURED, ICONS, p(x), p(y), 2f, 52f, p(w), p(h), 92, 88, 1104, 148, 0xFFFFFFFF); }
 
     /** Item centre sur (cx, cy), au multiple de 16 pixels le plus proche de size : chaque pixel de son image garde la meme taille. */
     boolean item(ItemIcons icons, ItemStack st, double cx, double cy, int size) {
         int px = 16 * (int) Math.max(1, Math.round(size * f / 16));
-        if (SharpItems.draw(g, st, (int) Math.round(cx * f - px / 2.0), (int) Math.round(cy * f - px / 2.0), px)) return true;
+        if (SharpItems.draw(g, st, (int) Math.round(cx * f - px / 2.0), (int) Math.round(cy * f - px / 2.0), px, fade)) return true;
         // secours : dessin du jeu, a 16 x echelle pixels, en multiples entiers
         double base = 16.0 * gs, best = base / 4;
         for (double m : new double[]{0.5, 1, 2, 3, 4}) if (base * m <= size * f * 1.25) best = Math.max(best, base * m);
