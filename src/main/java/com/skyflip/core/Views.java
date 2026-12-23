@@ -1151,6 +1151,7 @@ public final class Views {
             {"Le mod"},
             {"Développeurs", "ReneOff et Nixtyyy"},
             {"Twitch", "twitch.tv/rene_off", "https://www.twitch.tv/rene_off"},
+            {"Discord", "discord.gg/vryHqNwVWt", "https://discord.gg/vryHqNwVWt"},
             {"Code du mod", "github.com/ReneOff/Sky-Wall-Street", REPO},
             {"Données"},
             {"Prix et items", "API publique Hypixel"},
