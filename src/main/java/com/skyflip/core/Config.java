@@ -136,6 +136,10 @@ public final class Config {
     public boolean skipSplash = false;
     /** Ni animations ni flou. */
     public boolean light = false;
+    /** "fr", "en" ou "" = la langue du jeu (francais si le mod servait deja avant l'arrivee de l'anglais). */
+    public String lang = "";
+    /** Compteur de farm affiche a l'ecran. */
+    public boolean meter = false;
     /** Petit clic sonore dans le menu. */
     public boolean clicks = true;
     /** Taille du menu : -1 compact, 0 normal, 1 grand. */

@@ -1,5 +1,6 @@
 package com.skyflip.client;
 
+import com.skyflip.core.Lang;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -49,6 +50,7 @@ final class Canvas {
     private static final Map<String, String> clean = new HashMap<>();
 
     private final Map<String, Integer> widths = new HashMap<>();
+    private boolean widthsEn;
     GuiGraphicsExtractor g;
     /** Taille de la toile (points de maquette). */
     int w, h;
@@ -216,14 +218,24 @@ final class Canvas {
     /** Caracteres absents de la police et nombres a la francaise : 145.11M devient 145,11 M. */
     static String clean(String s) {
         if (clean.size() > 6000) clean.clear();
+        if (Lang.english) return clean.computeIfAbsent(s, t -> Lang.t(t).replaceAll("(?<=\\d) (?=\\d{3}(?!\\d))", ",").replaceAll("\\.0(?=[kMB](?![\\p{L}\\d]))", "")
+                .replace("\u2248", "~").replace(" \u2692", "").replace("\u25B2 ", "").replace("\u2713 ", "")
+                .replaceAll("^[+-]0\\.0%", "0%").replaceAll("^0\\.0$", "0"));
         return clean.computeIfAbsent(s, t -> t.replaceAll("(\\d)\\.(\\d)", "$1,$2").replaceAll("(\\d)([kMB])(?![\\p{L}\\d])", "$1 $2")
                 .replace("\u2248", "~").replace(" \u2692", "").replace("\u25B2 ", "").replace("\u2713 ", "")
                 .replaceAll(",0(?= [kMB])", "").replaceAll("^[+-]0,0%", "0%").replaceAll("^0,0$", "0"));
     }
 
+    /** Change de langue : les textes gardes en memoire sont refaits. */
+    static void language(boolean english) {
+        if (Lang.english == english) return;
+        Lang.english = english;
+        clean.clear();
+    }
+
     int tw(String s, int size, boolean med) {
         if (s == null || s.isEmpty()) return 0;
-        if (widths.size() > 6000) widths.clear();
+        if (widths.size() > 6000 || widthsEn != Lang.english) { widths.clear(); widthsEn = Lang.english; }
         return widths.computeIfAbsent(size + (med ? "m" : "r") + s, k -> {
             String t = clean(s);
             return t.isEmpty() ? 0 : (int) Math.ceil(layout(t, size * f, med || size < 72).getAdvance() / f);
@@ -245,6 +257,7 @@ final class Canvas {
 
     String fit(String s, int px, int size, boolean med) {
         if (s == null) return "";
+        s = Lang.t(s);
         if (tw(s, size, med) <= px) return s;
         int n = s.length();
         while (n > 1 && tw(s.substring(0, n).stripTrailing() + "...", size, med) > px) n--;
@@ -255,6 +268,7 @@ final class Canvas {
     List<String> wrap(String s, int px, int size, boolean med) {
         List<String> out = new ArrayList<>();
         if (s == null || s.isEmpty()) return out;
+        s = Lang.t(s);
         String line = "";
         for (String word : s.split("(?<!\\d) (?![:;!?%])|(?<=\\d) (?!\\d|[:;!?%]|(?:[hjkMB]|min|an|coins)(?!\\p{L}))")) {
             String t = line.isEmpty() ? word : line + " " + word;

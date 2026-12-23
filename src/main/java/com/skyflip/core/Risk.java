@@ -27,7 +27,7 @@ public final class Risk {
         PriceBook.Bz b = pb.bz(id);
         if (b != null && b.lowestAsk() > 0) {
             if (b.highestBid() <= 0) {
-                r.add(new Reason("Aucun ordre d'achat : rien ne prouve que quelqu'un paierait ce prix", true));
+                r.add(new Reason("Personne ne propose d'acheter à ce prix", true));
             } else {
                 double spread = b.lowestAsk() / b.highestBid() - 1;
                 if (spread > cfg.riskSpread)
@@ -54,6 +54,6 @@ public final class Risk {
         if (Double.isNaN(base) || base <= 0) return;
         double up = price / base - 1;
         if (up > cfg.riskSpikePct)
-            r.add(new Reason("Prix monté de " + Math.round(up * 100) + "% au-dessus de sa moyenne récente (" + Fmt.coins(base) + ") : il peut retomber", true));
+            r.add(new Reason("Prix " + Math.round(up * 100) + "% plus haut que d'habitude (" + Fmt.coins(base) + "), il peut retomber", true));
     }
 }

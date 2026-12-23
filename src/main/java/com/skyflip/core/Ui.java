@@ -109,11 +109,11 @@ public final class Ui {
 
     /** Onglets (id, libelle) dans l'ordre d'affichage. */
     public static final String[][] TABS = {
-            {"sell", "Vendre"}, {"craft", "Crafts"}, {"farm", "À farmer"}, {"alerts", "Prix"}, {"pins", "Épingles"}, {"settings", "Réglages"}
+            {"sell", "Vendre"}, {"craft", "Crafts"}, {"farm", "À farmer"}, {"alerts", "Prix"}, {"pins", "Suivis"}, {"settings", "Réglages"}
     };
     /** Pages rangees dans l'onglet Reglages. */
     public static final String[][] SETTINGS = {
-            {"sacks", "Sacks"}, {"notifs", "Notifications"}, {"hist", "Historique"}, {"hud", "HUD"}, {"prefs", "Affichage"}, {"calc", "Calculs"}, {"cmds", "Guide"}, {"credits", "Crédits"}
+            {"sacks", "Sacks"}, {"notifs", "Notifications"}, {"hist", "Historique"}, {"hud", "HUD"}, {"prefs", "Affichage"}, {"calc", "Conseils"}, {"cmds", "Guide"}, {"credits", "Crédits"}
     };
 
     private static final String[] FAST = {"vite", "Vente la plus rapide"}, NAME = {"nom", "Nom, de A à Z"},
@@ -188,7 +188,7 @@ public final class Ui {
         return true;
     }
 
-    /** Range les items blacklistes de la page dans une section "Black list", en dernier. */
+    /** Range les items blacklistes de la page dans une section "Masqués", en dernier. */
     private static Page blacklist(Page p, Config c) {
         if (c.blacklist == null || c.blacklist.isEmpty()) return p;
         List<Section> out = new ArrayList<>();
@@ -199,7 +199,7 @@ public final class Ui {
             out.add(new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), s.rows(), keep));
         }
         if (bl.isEmpty()) return p;
-        out.add(Section.ofCards("Black list", "", false, true, bl));
+        out.add(Section.ofCards("Masqués", "", false, true, bl));
         return new Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), out, p.empty(), p.filterKey(), p.hidden());
     }
 
@@ -207,7 +207,7 @@ public final class Ui {
     public static Page market(Page p, Config c, PriceBook pb) {
         if (p.filterKey().isEmpty() || pb == null || c.market == null || c.market.isEmpty()) return p;
         List<Section> out = new ArrayList<>();
-        for (Section s : p.sections()) out.add(s.title().startsWith("Black list") ? s : new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed() && (c.market.equals("bz") || s.cards().isEmpty()),
+        for (Section s : p.sections()) out.add(s.title().startsWith("Masqués") ? s : new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed() && (c.market.equals("bz") || s.cards().isEmpty()),
                 s.rows().stream().filter(r -> c.market.equals(pb.market(r.id()))).toList(), s.cards().stream().filter(k -> c.market.equals(pb.market(k.id()))).toList()));
         return new Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), out,
                 "Rien ici " + (c.market.equals("bz") ? "au Bazaar" : "à l'Auction House") + ". Clique « Tous » pour revoir les deux marchés.", p.filterKey(), p.hidden());
@@ -222,7 +222,7 @@ public final class Ui {
         List<Section> out = new ArrayList<>();
         int hidden = 0;
         for (Section s : p.sections()) {
-            if (s.title().startsWith("Black list")) { out.add(s); continue; }
+            if (s.title().startsWith("Masqués")) { out.add(s); continue; }
             if (s.cards().isEmpty() && !s.rows().isEmpty()) {          // listes (page Prix) 
                 List<Row> keepR = new ArrayList<>();
                 for (Row r : s.rows()) {

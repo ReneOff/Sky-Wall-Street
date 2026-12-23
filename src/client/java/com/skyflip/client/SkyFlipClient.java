@@ -117,7 +117,9 @@ public final class SkyFlipClient implements ClientModInitializer {
         Thread.ofPlatform().daemon().name("sws-police").start(Canvas::warm);
         dir = FabricLoader.getInstance().getConfigDir().resolve("skyflip");
         store = new Store(dir);
+        boolean known = Files.exists(dir.resolve("config.json"));
         cfg = store.config();
+        if (cfg.lang.isEmpty() && known) cfg.lang = "fr";       // le mod n'existait qu'en francais
         if (cfg.forgeSlots == 2) cfg.forgeSlots = 7;   // ancien defaut : la forge a 7 slots au maximum
         portfolio = store.portfolio();
         ahVol = store.ahVolume();
@@ -153,6 +155,8 @@ public final class SkyFlipClient implements ClientModInitializer {
             while (openKey.consumeClick()) openIn = 1;   // [API MC] ne compte pas pendant qu'un menu ou le chat est ouvert
             if (openIn > 0 && --openIn == 0) mc.gui.setScreen(cfg.skipSplash ? new SkyFlipScreen(this, cfg.place.page) : new SplashScreen(this)); // [API MC] documente pour 26.2
             if (++tick % 10 != 0) return;
+            if (cfg.lang.isEmpty()) cfg.lang = mc.options.languageCode.startsWith("fr") ? "fr" : "en"; // [API MC]
+            Canvas.language(cfg.lang.equals("en"));
             if (tick % 20 == 0) try { fighting = inFight(mc); } catch (Throwable t) { fighting = false; }
             if (currentScreen(mc) instanceof AbstractContainerScreen<?> acs) {
                 try { harvestScreen(acs); } catch (Throwable t) { LOG.debug("harvest : {}", t.toString()); }
@@ -221,7 +225,7 @@ public final class SkyFlipClient implements ClientModInitializer {
                     case "calc" -> "Ce que le mod suppose pour te conseiller.";
                     default -> status;
                 }, new String[]{"", "", "", ""}, new int[]{40, 20, 20, 20}, List.of(),
-                "Données en cours de chargement (" + status + "). Reviens dans quelques secondes.");
+                "Chargement (" + status + "). Reviens dans quelques secondes.");
     }
 
     /** Les donnees de cette page sont arrivees. */
@@ -384,12 +388,21 @@ public final class SkyFlipClient implements ClientModInitializer {
     List<Toasts.Goal> goalsView() {
         List<Toasts.Goal> out = new ArrayList<>();
         long now = System.currentTimeMillis();
+        if (cfg.meter && !meter.idle(now)) {
+            double h = meter.perHour();
+            List<Toasts.GoalRow> rows = new ArrayList<>();
+            for (var e : meter.top(3)) rows.add(new Toasts.GoalRow(e.getKey(), itemName(e.getKey()), "+" + Toasts.num(e.getValue()), false));
+            out.add(new Toasts.Goal("Farm", (meter.coins() < 0 ? "" : "+") + Fmt.coins(meter.coins()), Double.isNaN(h) ? "Calcul du gain par heure..." : Fmt.coins(h) + " par heure, depuis " + Fmt.duration(meter.activeMs() / 1000), rows, "", false));
+        }
         synchronized (lock) {
             for (Map.Entry<String, Track> e : cfg.tracks.entrySet()) {
                 Track t = e.getValue();
                 if (t.finishedAt > 0 && now - t.finishedAt > 60_000) continue;
                 List<Toasts.GoalRow> rows = new ArrayList<>();
-                for (Track.Step s : t.current()) rows.add(new Toasts.GoalRow(itemName(s.item), t.have(s, this::owned), t.need(s)));
+                for (Track.Step s : t.current()) {
+                    long have = t.have(s, this::owned), need = t.need(s);
+                    rows.add(new Toasts.GoalRow(s.item, itemName(s.item), Toasts.num(have) + " / " + Toasts.num(need), have >= need));
+                }
                 Track.Step next = t.next();
                 out.add(new Toasts.Goal(itemName(e.getKey().substring(e.getKey().indexOf('|') + 1)), t.stage() + " / " + t.stages(), stageName(t), rows,
                         next == null ? "" : "Ensuite : " + (next.kind.equals("FORGE") ? "forge " : "fabrique ") + itemName(next.item), t.finishedAt > 0));
@@ -437,10 +450,10 @@ public final class SkyFlipClient implements ClientModInitializer {
                 boolean was = t.finishedAt > 0;
                 t.update(this::owned, System.currentTimeMillis());
                 String name = itemName(e.getKey().substring(e.getKey().indexOf('|') + 1));
-                if (t.finishedAt > 0 && !was) say.add(() -> notify(cfg.nGoal, "\u2713 " + name, "Terminé : il ne reste qu'à le vendre.", Toasts.GOOD));
+                if (t.finishedAt > 0 && !was) say.add(() -> notify(cfg.nGoal, "\u2713 " + name, "Terminé, tu peux le vendre.", Toasts.GOOD));
                 else if (t.stage() > before) {
                     String next = stageName(t) + " " + itemName(t.current().get(0).item);
-                    say.add(() -> notify(cfg.nGoal, name, "Étape finie. Ensuite : " + next, Toasts.GOOD));
+                    say.add(() -> notify(cfg.nGoal, name, "Étape finie. Maintenant, " + next, Toasts.GOOD));
                 }
             }
         }
@@ -482,7 +495,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             if (r > 0 && (Math.abs(r - cfg.bzTax) > 1e-9 || !cfg.bzTaxDetected)) {
                 cfg.bzTax = r; cfg.bzTaxDetected = true;
                 dirty.set(true); configChanged();
-                notify(cfg.nTax, "Taxe Bazaar lue dans ton jeu", String.format(java.util.Locale.ROOT, "%.3f", r * 100) + " % : utilisee pour tous les calculs", Toasts.INFO);
+                notify(cfg.nTax, "Taxe Bazaar lue dans ton jeu", String.format(java.util.Locale.ROOT, "%.3f", r * 100) + " % : utilisée pour tous les calculs", Toasts.INFO);
             }
         }
     }
@@ -1001,6 +1014,8 @@ public final class SkyFlipClient implements ClientModInitializer {
         for (Component sib : c.getSiblings()) collectHover(sib, sb, seen);
     }
 
+    final com.skyflip.core.FarmMeter meter = new com.skyflip.core.FarmMeter();
+
     private void onChat(Component message) {
         String plain = Ids.stripColor(message.getString());
         if (!plain.startsWith("[Sacks]")) return;
@@ -1008,8 +1023,10 @@ public final class SkyFlipClient implements ClientModInitializer {
         collectHover(message, hover, new java.util.HashSet<>());
         long now = System.currentTimeMillis();
         int window = SackParse.windowSec(plain);
+        List<com.skyflip.core.FarmMeter.Gain> got = new ArrayList<>();
         for (SackParse.Delta d : SackParse.parseDeltas(hover.toString())) {
             String id = repo.resolveSack(d.name(), prices);
+            if (id != null) got.add(new com.skyflip.core.FarmMeter.Gain(id, d.qty(), unitValue(id)));
             if (id != null && !SackParse.applyDelta(readAt.getOrDefault(Ids.norm(id), 0L), now, window)) continue;   // deja compte par le menu
             synchronized (lock) {
                 if (id == null) {
@@ -1026,6 +1043,7 @@ public final class SkyFlipClient implements ClientModInitializer {
                 }
             }
         }
+        meter.add(got, now, window);
         dirty.set(true);
         sackDirty.set(true);
     }
@@ -1142,7 +1160,7 @@ public final class SkyFlipClient implements ClientModInitializer {
                 days.get(days.size() - 1).rows().add(Ui.Row.of(t.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + "   " + n.title.replace("\u25B2 ", "").replace("\u2713 ", ""), n.body.replace("\n", ", "), "", "", Ui.Tone.NORMAL, ""));
             }
         }
-        return new Ui.Page("hist", "Historique", "Tes 100 dernières notifications, même celles arrivées en mode silencieux.", new String[]{"", ""}, new int[]{38, 62}, days, "Aucune notification pour l'instant.");
+        return new Ui.Page("hist", "Historique", "Tes 100 dernières notifications.", new String[]{"", ""}, new int[]{38, 62}, days, "Aucune notification pour l'instant.");
     }
 
     /** Touche qui ouvre le mod, "" si aucune. */
@@ -1158,7 +1176,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         Minecraft mc = Minecraft.getInstance();
         mc.execute(() -> {
             if (mc.player == null) return;
-            if (!sendChat(mc, Component.literal(text))) LOG.info(text);
+            if (!sendChat(mc, Component.literal(com.skyflip.core.Lang.t(text)))) LOG.info(text);
         });
     }
 

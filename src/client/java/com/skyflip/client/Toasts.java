@@ -19,7 +19,8 @@ final class Toasts {
     private static final Canvas.Fill BACK = Canvas.Fill.flat(0xF00B0E13, 0x40D6DEEA);   // presque noir : le texte se lit sur n'importe quel decor
     private final Canvas c = new Canvas();
 
-    record GoalRow(String name, long have, long need) {}
+    /** qty = "15 360 / 25 600" ; ok = l'item est reuni. */
+    record GoalRow(String id, String name, String qty, boolean ok) {}
     /** state = "2 / 3", head = ce que demande l'etape, next = l'etape d'apres ("" si c'est la derniere). */
     record Goal(String title, String state, String head, List<GoalRow> rows, String next, boolean done) {}
     java.util.function.Supplier<List<Goal>> goals = List::of;
@@ -98,16 +99,16 @@ final class Toasts {
         return pw;
     }
 
-    private static String num(long n) { return String.format(java.util.Locale.ROOT, "%,d", n).replace(',', ' '); }
+    static String num(long n) { return String.format(java.util.Locale.ROOT, "%,d", n).replace(',', ' '); }
 
-    private static final int ROWS = 6;
+    private static final int ROWS = 6, ROW_ICON = 26;
 
     /** Crafts suivis : l'etape en cours, ce qu'il reste a y mettre, puis l'etape suivante. Retourne {largeur, hauteur}. */
     private int[] drawGoals(List<Goal> gs, int x, int y, double alpha) {
         int ly = y, pw = 0;
         for (Goal go : gs) {
-            pw = Math.max(pw, Math.max(c.tw(go.title(), 16, true) + GAP + c.tw(state(go), 15, true), c.tw(go.next(), 15, true)));
-            for (GoalRow r : go.rows()) pw = Math.max(pw, c.tw(r.name(), 15, true) + GAP + c.tw(num(r.have()) + " / " + num(r.need()), 15, true));
+            pw = Math.max(pw, Math.max(c.tw(go.title(), 16, true) + GAP + c.tw(state(go), 15, true), Math.max(c.tw(go.head(), 15, true), c.tw(go.next(), 15, true))));
+            for (GoalRow r : go.rows()) pw = Math.max(pw, ROW_ICON + c.tw(r.name(), 15, true) + GAP + c.tw(r.qty(), 15, true));
         }
         pw = Math.min(MAX, pw + PAD * 2);
         for (Goal go : gs) {
@@ -116,16 +117,17 @@ final class Toasts {
             int h = height(go.done() ? 0 : 1 + rows.size() + (more > 0 ? 1 : 0) + (go.next().isEmpty() ? 0 : 1)), left = x + PAD, right = x + pw - PAD, iw = pw - PAD * 2;
             String st = state(go);
             c.box(x, ly, pw, h, 14, BACK, clampA(alpha));
-            c.textR(st, right, ly + PAD + 8, 15, true, go.done() ? GOOD : WARN);
+            c.textR(st, right, ly + PAD + 8, 15, true, go.done() || st.startsWith("+") ? GOOD : WARN);
             c.text(c.fit(go.title(), iw - 10 - c.tw(st, 15, true), 16, true), left, ly + PAD + 8, 16, true, go.done() ? GOOD : TEXT);
             int ry = ly + PAD + 29;
             if (!go.done()) {
-                c.text(go.head(), left, ry, 15, true, INFO);
+                c.text(c.fit(go.head(), iw, 15, true), left, ry, 15, true, INFO);
                 for (GoalRow r : rows) {
                     ry += LINE_H;
-                    String qty = num(r.have()) + " / " + num(r.need());   // la quantite reste toujours lisible
-                    c.textR(qty, right, ry, 15, true, TEXT);
-                    c.text(c.fit(r.name(), iw - 10 - c.tw(qty, 15, true), 15, true), left, ry, 15, true, DIM);
+                    c.textR(r.qty(), right, ry, 15, true, r.ok() ? GOOD : TEXT);   // la quantite reste toujours lisible
+                    var img = stacks.apply(r.id());
+                    if (img != null) c.item(icons, img, left + 9, ry, 18); else c.box(left + 5, ry - 4, 8, 8, 4, Canvas.Fill.flat(INFO, 0));
+                    c.text(c.fit(r.name(), iw - 10 - ROW_ICON - c.tw(r.qty(), 15, true), 15, true), left + ROW_ICON, ry, 15, true, DIM);
                 }
                 if (more > 0) c.text("et " + more + (more > 1 ? " autres" : " autre"), left, ry += LINE_H, 15, true, DIM);
                 if (!go.next().isEmpty()) c.text(c.fit(go.next(), iw, 15, true), left, ry + LINE_H, 15, true, INFO);
@@ -139,7 +141,7 @@ final class Toasts {
     int[] drawGoalSample(GuiGraphicsExtractor g, Config cfg, int sw, int sh) {
         double s = cfg.goalScale;
         begin(g, s);
-        int[] d = drawGoals(List.of(new Goal("Enchanted Gold Block", "1 / 3", "Réunis", List.of(new GoalRow("Gold Ingot", 15_360, 25_600)), "Ensuite : fabrique Enchanted Gold", false)),
+        int[] d = drawGoals(List.of(new Goal("Enchanted Gold Block", "1 / 3", "Réunis", List.of(new GoalRow("GOLD_INGOT", "Gold Ingot", "15 360 / 25 600", false)), "Ensuite : fabrique Enchanted Gold", false)),
                 at((int) (cfg.goalX * sw), s), at((int) (cfg.goalY * sh), s), cfg.goalAlpha);
         c.end();
         return new int[]{(int) Math.round(d[0] * s / 2), (int) Math.round(d[1] * s / 2)};

@@ -133,7 +133,7 @@ class ViewsTest {
         Ui.Page p = Ui.filter(pages().get("sell"), cfg);
         assertEquals(List.of("B"), ids(p.sections().get(0).cards()));
         Ui.Section bl = p.sections().get(p.sections().size() - 1);
-        assertEquals("Black list", bl.title());
+        assertEquals("Masqués", bl.title());
         assertEquals(List.of("A"), ids(bl.cards()));
         assertEquals(0, p.hidden());
     }
