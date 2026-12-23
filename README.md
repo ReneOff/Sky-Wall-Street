@@ -64,14 +64,14 @@ sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, g
 - Gain par heure de forge, et tri pour comparer un craft court et un craft long.
 - À farmer : section « Presque prêt », quand il ne manque qu'un ingrédient.
 - Épinglés : liste de courses qui regroupe tout ce qui manque pour tes crafts suivis, avec un bouton pour ouvrir l'item au Bazaar.
-- Vendre : conseille un marchand (PNJ) quand il paie plus que le marché, pour une quantité transportable. Ce prix compte aussi dans les crafts, qui restent jamais à perte.
+- Vendre : conseille un marchand (PNJ) quand il paie plus que le marché, pour une quantité transportable. Ce prix compte aussi dans les crafts, toujours sans perte.
 - Tous les items du Bazaar et de l'AH ont un nom lisible : shards, livres (« Last Stand IV »), skins de pets.
 - Auction House : un item avec un ajout de valeur (attributs, pièces de foreuse...) ne sert plus de prix de référence.
 - Vendre, Crafts, À farmer et Prix : filtre Tous / BZ / AH. L'onglet Prix liste aussi toute l'Auction House (prix BIN le plus bas).
 
 **Logo et icônes**
 - Prix suspect : un losange orange remplace le triangle.
-- Dessin plus sobre : aplats mats et traits un peu irréguliers.
+- Logo plus sobre : aplats mats et traits un peu irréguliers.
 
 **Notifications**
 - Alerte à un prix choisi, et alerte quand un item épinglé baisse.
