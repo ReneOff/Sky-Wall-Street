@@ -42,6 +42,8 @@ public final class Advisor {
 
     private final PriceBook pb;
     private final Config cfg;
+    /** Gain a partir duquel un craft est montre. */
+    private double minGain;
     private final Map<String, List<Recipe>> byIngredient = new HashMap<>();
     private final Map<String, String> notes = new HashMap<>();
     private final Map<String, List<Recipe>> byOutput = new HashMap<>();
@@ -51,6 +53,7 @@ public final class Advisor {
     public Advisor(PriceBook pb, Config cfg, List<Recipe> recipes) {
         this.pb = pb;
         this.cfg = cfg;
+        this.minGain = cfg.minProfitCoins;
         for (Recipe r : recipes) {
             if (r.note() != null && !r.note().isEmpty()) notes.putIfAbsent(Ids.norm(r.output()), r.note());
         }
@@ -106,7 +109,7 @@ public final class Advisor {
             return List.of(best.profit() < 0
                     ? "Plus rentable. Tu perdrais " + Fmt.exact(Math.round(-best.profit())) + " coins."
                     : String.format(java.util.Locale.ROOT, "Pas assez rentable. Il rapporte %s coins, ton minimum est %s ou %.0f %% de la vente.",
-                    Fmt.exact(Math.round(best.profit())), Fmt.exact(Math.round(cfg.minProfitCoins)), cfg.minProfitPct * 100));
+                    Fmt.exact(Math.round(best.profit())), Fmt.exact(Math.round(minGain)), cfg.minProfitPct * 100));
         return List.of();
     }
 
@@ -341,14 +344,25 @@ public final class Advisor {
                 days, out.volumeKnown(), List.of(), best.used, out.listPrice(), best.steps, r.forgeSeconds(), r);
     }
 
+    public double minGain() { return minGain; }
+
+    /** 5 000 coins ne montrent rien a un debutant : sans reglage du joueur, le minimum suit la valeur de son stock (1 %). */
+    private void fitMinGain(Map<String, Long> inv) {
+        if (cfg.minProfitCoins != Config.MIN_PROFIT) return;
+        double worth = 0;
+        for (Map.Entry<String, Long> e : inv.entrySet()) worth += e.getValue() * Math.max(0, pb.worth(e.getKey(), cfg));
+        minGain = Math.max(100, Math.min(Config.MIN_PROFIT, worth / 100));
+    }
+
     boolean passes(Advice a) {
-        return a != null && a.profit() >= Math.max(cfg.minProfitCoins, cfg.minProfitPct * a.revenue());
+        return a != null && a.profit() >= Math.max(minGain, cfg.minProfitPct * a.revenue());
     }
 
     /** Conseils complets pour le contenu des sacks : crafts rentables (glouton) puis ventes brutes. */
     public List<Advice> advise(Map<String, Long> sack) {
         Map<String, Long> inv = new HashMap<>();
         sack.forEach((k, v) -> { if (v > 0) inv.merge(Ids.norm(k), v, Long::sum); });
+        fitMinGain(inv);
         List<Advice> out = new ArrayList<>();
         Map<String, Long> virt = new HashMap<>(); // items qu'on n'a pas encore mais qu'un craft precedent produit
         Set<Recipe> done = new HashSet<>();        // une recette n'apparait qu'UNE fois : le reste part en vente brute
@@ -356,24 +370,22 @@ public final class Advisor {
         // chaines rentables au 1er tour : les seules re-testees ensuite (les sacks ne font que diminuer), et seulement si un de leurs ingredients a bouge
         Map<Recipe, Advice> chains = new HashMap<>();
         Map<Recipe, Set<String>> chainIds = new HashMap<>();
-        // Phase 0 : tout ce qu'on peut crafter MAINTENANT avec ce qu'on a (chaines comprises) -> onglet Crafts.
-        // Phase 1 : crafts rentables mais incomplets (il manque des ingredients) -> onglet A farmer.
-        for (int phase = 0; phase < 2; phase++) {
+        // Tout ce qu'on peut crafter MAINTENANT avec ce qu'on a (chaines comprises) -> onglet Fabriquer.
         for (int round = 0; round < 80; round++) {
             Set<Recipe> pool = new LinkedHashSet<>();
             for (Map.Entry<String, Long> e : inv.entrySet())
                 if (e.getValue() > 0) pool.addAll(byIngredient.getOrDefault(e.getKey(), List.of()));
-            if (phase == 0)   // + recettes dont un ingredient se crafte a partir de ce qu'on a (2 niveaux, comme bestChain)
-                for (int lvl = 0; lvl < 2; lvl++)
-                    for (Recipe r : new ArrayList<>(pool)) if (!r.forge()) pool.addAll(byIngredient.getOrDefault(Ids.norm(r.output()), List.of()));
+            // + recettes dont un ingredient se crafte a partir de ce qu'on a (2 niveaux, comme bestChain)
+            for (int lvl = 0; lvl < 2; lvl++)
+                for (Recipe r : new ArrayList<>(pool)) if (!r.forge()) pool.addAll(byIngredient.getOrDefault(Ids.norm(r.output()), List.of()));
             Advice best = null;
             Recipe bestR = null;
             for (Recipe r : pool) {
                 if (done.contains(r)) continue;
                 long already = planned.getOrDefault(Ids.norm(r.output()), 0L);
-                Advice a = phase == 0 ? bestOwned(r, inv, already) : bestPlan(r, inv, already);
+                Advice a = bestOwned(r, inv, already);
                 if (passes(a) && (best == null || a.profit() > best.profit())) { best = a; bestR = r; }
-                if (phase == 0 && (round == 0 || chainIds.containsKey(r))) {   // meme recette, en craftant d'abord ses ingredients avec ce qu'on a
+                if (round == 0 || chainIds.containsKey(r)) {   // meme recette, en craftant d'abord ses ingredients avec ce qu'on a
                     Advice ch = chains.containsKey(r) ? chains.get(r) : bestChain(r, inv, already);
                     if (round == 0 && passes(ch)) chainIds.put(r, reach(r));
                     if (chainIds.containsKey(r)) chains.put(r, ch);
@@ -387,7 +399,6 @@ public final class Advisor {
             Set<String> moved = new HashSet<>(best.usedFromSack().keySet());
             moved.add(best.item());
             chains.keySet().removeIf(r -> !Collections.disjoint(chainIds.get(r), moved));
-            if (phase == 1) { best.usedFromSack().forEach((k, v) -> inv.merge(k, -v, Long::sum)); continue; }
             for (Map.Entry<String, Long> u : best.usedFromSack().entrySet()) {   // d'abord ce qu'on a vraiment, ensuite ce qu'un craft precedent produit
                 long real = inv.getOrDefault(u.getKey(), 0L) - virt.getOrDefault(u.getKey(), 0L);
                 if (u.getValue() > real) virt.merge(u.getKey(), real - u.getValue(), Long::sum);
@@ -396,12 +407,33 @@ public final class Advisor {
             inv.merge(best.item(), best.units(), Long::sum);   // le produit peut servir a un craft suivant
             virt.merge(best.item(), best.units(), Long::sum);
         }
-        if (phase == 0) {   // les choix sont faits : chaque conseil est recalcule en partant UNIQUEMENT des sacks
-            out = onlyReal(out, sack, virt);
-            inv.clear();
-            sack.forEach((k, v) -> { if (v > 0) inv.merge(Ids.norm(k), v, Long::sum); });
-            for (Advice a : out) a.usedFromSack().forEach((k, v) -> inv.merge(k, -v, Long::sum));
+        // les choix sont faits : chaque conseil est recalcule en partant UNIQUEMENT des sacks
+        out = onlyReal(out, sack, virt);
+        inv.clear();
+        sack.forEach((k, v) -> { if (v > 0) inv.merge(Ids.norm(k), v, Long::sum); });
+        for (Advice a : out) a.usedFromSack().forEach((k, v) -> inv.merge(k, -v, Long::sum));
+        // Il manque un ingredient, mais ce qu'on a suffit pour le fabriquer ou le forger : a faire maintenant, pas a farmer.
+        Set<Recipe> rest = new LinkedHashSet<>();
+        for (Map.Entry<String, Long> e : inv.entrySet()) if (e.getValue() > 0) rest.addAll(byIngredient.getOrDefault(e.getKey(), List.of()));
+        rest.removeAll(done);
+        List<Advice> ready = new ArrayList<>();
+        for (Recipe r : rest) if (passes(bestPlan(r, inv, planned.getOrDefault(Ids.norm(r.output()), 0L)))) {
+            Advice a = ready(r, inv, planned);
+            if (passes(a)) ready.add(a);
         }
+        ready.sort(Comparator.comparingDouble(Advice::profit).reversed());
+        for (Advice p : ready) {
+            Advice a = ready(p.recipe(), inv, planned);        // les precedents ont pu prendre ses ressources
+            if (!passes(a)) continue;
+            out.add(a);
+            rest.remove(a.recipe());
+            planned.merge(a.item(), a.units(), Long::sum);
+            a.usedFromSack().forEach((k, v) -> inv.merge(k, -v, Long::sum));
+        }
+        // Crafts rentables mais incomplets -> onglet Farmer. Tous : c'est l'onglet qui dit lequel choisir pour une meme ressource.
+        for (Recipe r : rest) {
+            Advice a = bestPlan(r, inv, planned.getOrDefault(Ids.norm(r.output()), 0L));
+            if (passes(a) && !a.missing().isEmpty()) out.add(a);
         }
         List<Advice> raw = new ArrayList<>();
         for (Map.Entry<String, Long> e : inv.entrySet()) {
@@ -424,6 +456,15 @@ public final class Advisor {
         raw.sort(Comparator.comparingDouble(Advice::profit).reversed());
         out.addAll(raw);
         return out;
+    }
+
+    /** Craft faisable avec ce qu'on a en fabriquant ou forgeant tout ce qui manque, dans la limite des jours de forge ; null sinon. */
+    private Advice ready(Recipe r, Map<String, Long> inv, Map<String, Long> planned) {
+        long cap = liquidityCap(r, planned.getOrDefault(Ids.norm(r.output()), 0L));
+        Advice a = cap < 1 ? null : real(r, cap, inv, MAX_DEPTH, byOutput);
+        double most = cfg.forgeMaxDays * 86400;
+        if (a == null || a.batches() < 2 || a.forgeElapsed(cfg.forgeSlots) <= most) return a;
+        return real(r, Math.max(1, (long) (a.batches() * most / a.forgeElapsed(cfg.forgeSlots))), inv, MAX_DEPTH, byOutput);
     }
 
     /**

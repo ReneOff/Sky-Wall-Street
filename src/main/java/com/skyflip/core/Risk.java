@@ -27,21 +27,21 @@ public final class Risk {
         PriceBook.Bz b = pb.bz(id);
         if (b != null && b.lowestAsk() > 0) {
             if (b.highestBid() <= 0) {
-                r.add(new Reason("Personne ne propose d'acheter à ce prix", true));
+                r.add(new Reason("Aucun acheteur en ce moment", true));
             } else {
                 double spread = b.lowestAsk() / b.highestBid() - 1;
                 if (spread > cfg.riskSpread)
-                    r.add(new Reason("Vendu " + Fmt.coins(b.lowestAsk()) + " mais les acheteurs n'offrent que " + Fmt.coins(b.highestBid()), spread > 1));
+                    r.add(new Reason("Les acheteurs n'offrent que " + Fmt.coins(b.highestBid()), spread > 1));
             }
             if (b.instantBuysPerDay() < cfg.riskMinBzVolume)
-                r.add(new Reason("Peu d'achats : " + Math.round(b.instantBuysPerDay()) + " par jour", false));
+                r.add(new Reason("Peu de ventes : " + Math.round(b.instantBuysPerDay()) + " par jour", false));
             spike(r, id, b.lowestAsk(), hist, cfg, now);
         } else {
             Double bin = pb.ahBin(id);
             if (bin != null && bin > 0) {
                 PriceBook.Valuation v = pb.sell(id, cfg);
                 if (v != null && v.volumeKnown() && v.demandPerDay() < cfg.riskMinAhSales)
-                    r.add(new Reason("Moins de " + Math.round(cfg.riskMinAhSales) + " ventes par jour à l'AH : le prix peut bouger", false));
+                    r.add(new Reason("Peu de ventes : moins de " + Math.round(cfg.riskMinAhSales) + " par jour", false));
                 spike(r, id, bin, hist, cfg, now);
             }
         }
@@ -54,6 +54,6 @@ public final class Risk {
         if (Double.isNaN(base) || base <= 0) return;
         double up = price / base - 1;
         if (up > cfg.riskSpikePct)
-            r.add(new Reason("Prix " + Math.round(up * 100) + "% plus haut que d'habitude (" + Fmt.coins(base) + "), il peut retomber", true));
+            r.add(new Reason("Prix habituel : " + Fmt.coins(base), true));
     }
 }

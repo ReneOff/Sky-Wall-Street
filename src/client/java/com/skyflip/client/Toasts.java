@@ -141,7 +141,7 @@ final class Toasts {
     int[] drawGoalSample(GuiGraphicsExtractor g, Config cfg, int sw, int sh) {
         double s = cfg.goalScale;
         begin(g, s);
-        int[] d = drawGoals(List.of(new Goal("Enchanted Gold Block", "1 / 3", "Réunis", List.of(new GoalRow("GOLD_INGOT", "Gold Ingot", "15 360 / 25 600", false)), "Ensuite : fabrique Enchanted Gold", false)),
+        int[] d = drawGoals(List.of(new Goal("Enchanted Gold Block", "1 / 3", "À farmer", List.of(new GoalRow("GOLD_INGOT", "Gold Ingot", "15 360 / 25 600", false)), "Ensuite : fabriquer Enchanted Gold", false)),
                 at((int) (cfg.goalX * sw), s), at((int) (cfg.goalY * sh), s), cfg.goalAlpha);
         c.end();
         return new int[]{(int) Math.round(d[0] * s / 2), (int) Math.round(d[1] * s / 2)};

@@ -17,7 +17,9 @@ public final class Config {
     /** Marge de securite minimale (part du revenu) pour recommander un craft. */
     public double minProfitPct = 0.03;
     /** Profit minimal en coins pour recommander un craft. */
-    public double minProfitCoins = 5000;
+    public double minProfitCoins = MIN_PROFIT;
+    /** Valeur de depart : tant qu'elle n'est pas changee, elle baisse toute seule pour un petit stock (Advisor). */
+    public static final double MIN_PROFIT = 5000;
     /** Part des achats instantanes quotidiens qu'on peut raisonnablement capter avec un sell offer (BZ). */
     public double fillShare = 0.10;
     /** Part des ventes quotidiennes qu'on peut raisonnablement capter a l'AH. */
@@ -136,8 +138,6 @@ public final class Config {
     public boolean skipSplash = false;
     /** Ni animations ni flou. */
     public boolean light = false;
-    /** "fr", "en" ou "" = la langue du jeu (francais si le mod servait deja avant l'arrivee de l'anglais). */
-    public String lang = "";
     /** Compteur de farm affiche a l'ecran. */
     public boolean meter = false;
     /** Petit clic sonore dans le menu. */
@@ -146,8 +146,6 @@ public final class Config {
     public int menuSize = 0;
     /** Opacite du fond du menu (0,6 a 1). */
     public double menuAlpha = 0.82;
-    /** La lumiere du fond suit la souris. */
-    public boolean parallax = true;
 
     /** Valeur voisine de v dans une liste croissante (boutons - et +). */
     public static double next(double[] all, double v, int dir) {

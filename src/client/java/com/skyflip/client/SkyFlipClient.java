@@ -117,9 +117,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         Thread.ofPlatform().daemon().name("sws-police").start(Canvas::warm);
         dir = FabricLoader.getInstance().getConfigDir().resolve("skyflip");
         store = new Store(dir);
-        boolean known = Files.exists(dir.resolve("config.json"));
         cfg = store.config();
-        if (cfg.lang.isEmpty() && known) cfg.lang = "fr";       // le mod n'existait qu'en francais
         if (cfg.forgeSlots == 2) cfg.forgeSlots = 7;   // ancien defaut : la forge a 7 slots au maximum
         portfolio = store.portfolio();
         ahVol = store.ahVolume();
@@ -155,8 +153,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             while (openKey.consumeClick()) openIn = 1;   // [API MC] ne compte pas pendant qu'un menu ou le chat est ouvert
             if (openIn > 0 && --openIn == 0) mc.gui.setScreen(cfg.skipSplash ? new SkyFlipScreen(this, cfg.place.page) : new SplashScreen(this)); // [API MC] documente pour 26.2
             if (++tick % 10 != 0) return;
-            if (cfg.lang.isEmpty()) cfg.lang = mc.options.languageCode.startsWith("fr") ? "fr" : "en"; // [API MC]
-            Canvas.language(cfg.lang.equals("en"));
+            Canvas.language(!mc.options.languageCode.startsWith("fr")); // [API MC] la langue du jeu
             if (tick % 20 == 0) try { fighting = inFight(mc); } catch (Throwable t) { fighting = false; }
             if (currentScreen(mc) instanceof AbstractContainerScreen<?> acs) {
                 try { harvestScreen(acs); } catch (Throwable t) { LOG.debug("harvest : {}", t.toString()); }
@@ -221,9 +218,9 @@ public final class SkyFlipClient implements ClientModInitializer {
         for (String[][] l : new String[][][]{Ui.TABS, Ui.SETTINGS}) for (String[] t : l) if (t[0].equals(id)) title = t[1];
         return new Ui.Page(id, title, switch (id) {
                     case "hud" -> "";
-                    case "notifs" -> "Ce qui te prévient pendant que tu joues.";
-                    case "prefs" -> "La taille et l'allure du menu.";
-                    case "calc" -> "Ce que le mod suppose pour te conseiller.";
+                    case "notifs" -> "";
+                    case "prefs" -> "";
+                    case "calc" -> "";
                     default -> status;
                 }, new String[]{"", "", "", ""}, new int[]{40, 20, 20, 20}, List.of(),
                 "Chargement (" + status + "). Reviens dans quelques secondes.");
@@ -406,16 +403,16 @@ public final class SkyFlipClient implements ClientModInitializer {
                 }
                 Track.Step next = t.next();
                 out.add(new Toasts.Goal(itemName(e.getKey().substring(e.getKey().indexOf('|') + 1)), t.stage() + " / " + t.stages(), stageName(t), rows,
-                        next == null ? "" : "Ensuite : " + (next.kind.equals("FORGE") ? "forge " : "fabrique ") + itemName(next.item), t.finishedAt > 0));
+                        next == null ? "" : "Ensuite : " + (next.kind.equals("FORGE") ? "forger " : "fabriquer ") + itemName(next.item), t.finishedAt > 0));
             }
         }
         return out;
     }
 
-    /** "Réunis", "Fabrique" ou "Forge" : ce que demande l'etape en cours. */
+    /** "À farmer", "À fabriquer" ou "À forger" : ce que demande l'etape en cours. */
     static String stageName(Track t) {
         List<Track.Step> cur = t.current();
-        return cur.isEmpty() ? "" : cur.get(0).get() ? "Réunis" : cur.get(0).kind.equals("FORGE") ? "Forge" + (cur.get(0).seconds > 0 ? " (" + Fmt.duration(cur.get(0).seconds) + ")" : "") : "Fabrique";
+        return cur.isEmpty() ? "" : cur.get(0).get() ? "À farmer" : cur.get(0).kind.equals("FORGE") ? "À forger" + (cur.get(0).seconds > 0 ? " (" + Fmt.duration(cur.get(0).seconds) + ")" : "") : "À fabriquer";
     }
     /** Items epingles dont le nombre de crafts vient de changer : leur suivi est recalcule a la prochaine reconstruction. */
     private final Set<String> trackRefresh = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -439,6 +436,21 @@ public final class SkyFlipClient implements ClientModInitializer {
     }
     private boolean tracksSeeded = false;
 
+    /** Un craft suivi depuis Farmer dont tout est reuni devient un suivi de Fabriquer (appele sous le verrou). */
+    private void moveReady() {
+        for (String k : new ArrayList<>(cfg.tracks.keySet())) {
+            Track t = cfg.tracks.get(k);
+            if (!k.startsWith("farm|") || !t.gets().stream().allMatch(s -> s.done)) continue;
+            String to = "craft|" + k.substring(5);
+            int at = cfg.pins.indexOf(k);
+            cfg.tracks.remove(k);
+            if (cfg.pins.contains(to)) { cfg.pins.remove(k); continue; }
+            cfg.tracks.put(to, t);
+            if (at >= 0) cfg.pins.set(at, to);
+            dirty.set(true);
+        }
+    }
+
     /** Fait avancer les suivis avec ce que le joueur possede maintenant ; previent quand une etape se finit. */
     private void updateTracks() {
         List<Runnable> say = new ArrayList<>();
@@ -453,10 +465,11 @@ public final class SkyFlipClient implements ClientModInitializer {
                 String name = itemName(e.getKey().substring(e.getKey().indexOf('|') + 1));
                 if (t.finishedAt > 0 && !was) say.add(() -> notify(cfg.nGoal, "\u2713 " + name, "Terminé, tu peux le vendre.", Toasts.GOOD));
                 else if (t.stage() > before) {
-                    String next = stageName(t) + " " + itemName(t.current().get(0).item);
-                    say.add(() -> notify(cfg.nGoal, name, "Étape finie. Maintenant, " + next, Toasts.GOOD));
+                    String next = stageName(t) + " : " + itemName(t.current().get(0).item);
+                    say.add(() -> notify(cfg.nGoal, name, next, Toasts.GOOD));
                 }
             }
+            moveReady();
         }
         if (!first) say.forEach(Runnable::run);
     }
@@ -496,7 +509,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             if (r > 0 && (Math.abs(r - cfg.bzTax) > 1e-9 || !cfg.bzTaxDetected)) {
                 cfg.bzTax = r; cfg.bzTaxDetected = true;
                 dirty.set(true); configChanged();
-                notify(cfg.nTax, "Taxe Bazaar lue dans ton jeu", String.format(java.util.Locale.ROOT, "%.3f", r * 100) + " % : utilisée pour tous les calculs", Toasts.INFO);
+                notify(cfg.nTax, "Taxe Bazaar lue dans ton jeu", String.format(java.util.Locale.ROOT, "%.3f", r * 100) + " %", Toasts.INFO);
             }
         }
     }
@@ -1070,7 +1083,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             if (now > usual * (1 - cfg.dropPct / 2)) dropped.remove(id);
             else if (now <= usual * (1 - cfg.dropPct) && now <= dropped.getOrDefault(id, Double.MAX_VALUE) * 0.95) {
                 dropped.put(id, now);
-                notify(cfg.nDrop, id, itemName(id) + " en baisse, " + Math.round((now / usual - 1) * 100) + "%", Fmt.unit(now) + " coins, contre " + Fmt.unit(usual) + " en moyenne ces derniers temps.", Toasts.INFO);
+                notify(cfg.nDrop, id, itemName(id) + " en baisse, " + Math.round((now / usual - 1) * 100) + "%", Fmt.unit(now) + " coins au lieu de " + Fmt.unit(usual) + ".", Toasts.INFO);
             }
         }
     }
@@ -1103,7 +1116,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             notify(cfg.nRise, a.item(), repo.displayName(a.item()) + " en hausse, +" + Math.round(a.risePct() * 100) + "%",
                     Fmt.coins(a.basis()) + " -> " + Fmt.coins(a.current()) + " l'unité, " + Fmt.exact(a.qty()) + " en stock\nGain potentiel : " + Fmt.coinsExact(a.gain())
                     + "\n" + Ids.stripColor(advice), Toasts.WARN);
-            if (risk != null) notify(cfg.nSuspect, a.item(), repo.displayName(a.item()) + " : prix suspect", risk + "\nMéfie-toi, quelqu'un a pu gonfler ce prix.", Toasts.BAD);
+            if (risk != null) notify(cfg.nSuspect, a.item(), repo.displayName(a.item()) + " : prix suspect", risk, Toasts.BAD);
         }
         if (!alerts.isEmpty()) dirty.set(true);
     }

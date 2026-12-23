@@ -73,7 +73,7 @@ public final class Ui {
         public List<String> doubts() { return detail.stream().filter(l -> l.style().equals("RISK")).map(Line::text).toList(); }
         /** Nombre de crafts ou forges a la suite. */
         public long makes() { return steps.stream().filter(s -> s.kind().equals("CRAFT") || s.kind().equals("FORGE")).count(); }
-        /** Gain par heure de forge et par emplacement ; -1 si rien ne passe par la forge. */
+        /** Profit par heure de forge et par emplacement ; -1 si rien ne passe par la forge. */
         public double perHour() {
             long sec = steps.stream().filter(s -> s.kind().equals("FORGE")).mapToLong(Advisor.Step::seconds).sum();
             return sec <= 0 ? -1 : value * 3600 / sec;
@@ -109,9 +109,9 @@ public final class Ui {
 
     /** Onglets (id, libelle) dans l'ordre d'affichage. */
     public static final String[][] TABS = {
-            {"sell", "Vendre", "Ce que valent tes items et comment les vendre."}, {"craft", "Fabriquer", "Ce que tu peux faire avec ce que tu as déjà."},
-            {"farm", "Farmer", "Ce qu'il te manque pour un craft rentable."}, {"alerts", "Prix", "Ce qui monte et ce qui baisse au marché."},
-            {"pins", "Suivis", "Les items et les crafts que tu gardes à l'oeil."}, {"settings", "Réglages", "Sacks, notifications, affichage et guide."}
+            {"sell", "Vendre", "Ce que valent tes items."}, {"craft", "Fabriquer", "Avec ce que tu as déjà."},
+            {"farm", "Farmer", "Il manque des ressources."}, {"alerts", "Prix", "Le marché en direct."},
+            {"pins", "Suivis", "Tes items et crafts suivis."}, {"settings", "Réglages", ""}
     };
     /** Pages rangees dans l'onglet Reglages. */
     public static final String[][] SETTINGS = {
@@ -119,13 +119,13 @@ public final class Ui {
     };
 
     private static final String[] FAST = {"vite", "Vente la plus rapide"}, NAME = {"nom", "Nom, de A à Z"},
-            DEAR = {"cher", "Plus cher d'abord"}, CHEAP = {"moins", "Moins cher d'abord"}, GAIN = {"cher", "Plus gros gain"};
+            DEAR = {"cher", "Plus cher d'abord"}, CHEAP = {"moins", "Moins cher d'abord"}, GAIN = {"cher", "Plus gros profit"};
 
     /** Tris d'un onglet (cle, libelle), le premier par defaut ; vide = pas de tri. */
     public static String[][] sorts(String page) {
         return switch (page) {
             case "sell" -> new String[][]{DEAR, CHEAP, {"stock", "Plus gros stock"}, FAST, NAME};
-            case "craft" -> new String[][]{GAIN, {"heure", "Gain par heure de forge"}, {"simple", "Le moins d'étapes"}, FAST, NAME};
+            case "craft" -> new String[][]{GAIN, {"heure", "Profit par heure de forge"}, {"simple", "Le moins d'étapes"}, FAST, NAME};
             case "farm" -> new String[][]{GAIN, {"manque", "Le moins à ramener"}, FAST, NAME};
             case "alerts" -> new String[][]{{"hausse", "Plus forte hausse"}, {"baisse", "Plus forte baisse"}, DEAR, CHEAP, NAME};
             case "sacks" -> new String[][]{DEAR, CHEAP, {"items", "Plus d'items"}, NAME};

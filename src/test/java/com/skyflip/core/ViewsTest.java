@@ -159,10 +159,58 @@ class ViewsTest {
         pb.putBz("B", new PriceBook.Bz(11, 10, 1e6, 1e6));
         pb.putBz("OUT", new PriceBook.Bz(110_000, 100_000, 1e4, 1e4));
         sack.put("A", 130L);
+        cfg.farmCrafts = new java.util.HashMap<>(Map.of("OUT", 1L));
         Ui.Card k = card(pages(new Recipe("OUT", 1, Map.of("A", 4, "B", 2))).get("farm"), "OUT");
         Ui.Part a = k.parts().stream().filter(p -> p.id().equals("A")).findFirst().orElseThrow();
         assertEquals("4", a.label());
         assertEquals(130, a.stock());
+    }
+
+    private static List<String> section(Ui.Page p, String title) {
+        return ids(p.sections().stream().filter(s -> s.title().equals(title)).findFirst().orElseThrow().cards());
+    }
+
+    /** Une ressource, trois crafts : le plus rentable d'abord, un simple pour debuter, le reste replie. Un prix suspect n'est jamais premier. */
+    @Test void farmerDitQuelCraftChoisir() {
+        pb.putBz("A", new PriceBook.Bz(110, 100, 1e6, 1e6));
+        for (String x : List.of("B", "C")) pb.putBz(x, new PriceBook.Bz(11, 10, 1e6, 1e6));
+        pb.putBz("GROS", new PriceBook.Bz(330_000, 300_000, 1e6, 1e6));
+        pb.putBz("SIMPLE", new PriceBook.Bz(110_000, 100_000, 1e6, 1e6));
+        pb.putBz("MOYEN", new PriceBook.Bz(220_000, 200_000, 1e6, 1e6));
+        pb.putBz("LOUCHE", new PriceBook.Bz(9_000_000, 100_000, 1e6, 1e6));
+        sack.put("A", 40L);
+        cfg.maxCraftSpread = 1e9;
+        Ui.Page p = pages(new Recipe("GROS", 1, Map.of("A", 4, "B", 2), "Requires: Wolf Slayer 5"), new Recipe("SIMPLE", 1, Map.of("A", 4, "B", 2), "Requires: Wheat II"),
+                new Recipe("MOYEN", 1, Map.of("A", 4, "C", 2), "Requires: HotM 7"), new Recipe("LOUCHE", 1, Map.of("A", 4, "C", 2))).get("farm");
+        assertEquals(List.of("GROS"), section(p, Views.TOP));
+        assertEquals(List.of("SIMPLE"), section(p, Views.EASY));
+        assertEquals(List.of("LOUCHE", "MOYEN"), section(p, Views.MORE));
+        assertEquals("Avec tes A, GROS rapporte plus.", card(p, "SIMPLE").tip().get(0).text());
+    }
+
+    /** Ce qui manque se forge avec le stock : plus rien a farmer, l'item est dans Fabriquer et pas dans Farmer. */
+    @Test void plusRienAFarmerVaDansFabriquer() {
+        for (String x : List.of("A", "B")) pb.putBz(x, new PriceBook.Bz(110, 100, 1e6, 1e6));
+        pb.putBz("PIECE", new PriceBook.Bz(800, 700, 1e6, 1e6));   // a perte seule : 10 A valent 1 000
+        pb.putBz("OUT", new PriceBook.Bz(330_000, 300_000, 1e6, 1e6));
+        sack.put("A", 10L); sack.put("B", 1L);
+        Map<String, Ui.Page> m = pages(new Recipe("PIECE", 1, Map.of("A", 10), "", 60), new Recipe("OUT", 1, Map.of("PIECE", 1, "B", 1)));
+        assertEquals(2, card(m.get("craft"), "OUT").steps().size());
+        assertTrue(m.get("farm").sections().stream().allMatch(s -> s.cards().isEmpty()));
+        sack.put("A", 9L);                                          // il en manque un : retour dans Farmer
+        m = pages(new Recipe("PIECE", 1, Map.of("A", 10), "", 60), new Recipe("OUT", 1, Map.of("PIECE", 1, "B", 1)));
+        assertEquals(0, m.get("craft").rowCount());
+        assertEquals("OUT", card(m.get("farm"), "OUT").id());
+    }
+
+    /** Petit stock : le minimum de 5 000 coins baisse tout seul, sauf si le joueur en a choisi un. */
+    @Test void debutantVoitDesCrafts() {
+        pb.putBz("A", new PriceBook.Bz(2, 1, 1e6, 1e6));
+        pb.putBz("OUT", new PriceBook.Bz(660, 600, 1e6, 1e6));
+        sack.put("A", 200L);
+        assertEquals(1, pages(new Recipe("OUT", 1, Map.of("A", 100))).get("craft").rowCount());
+        cfg.minProfitCoins = 10_000;
+        assertEquals(0, pages(new Recipe("OUT", 1, Map.of("A", 100))).get("craft").rowCount());
     }
 
     @Test void hausseSuspecteAPart() {
