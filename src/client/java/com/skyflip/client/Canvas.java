@@ -41,7 +41,7 @@ final class Canvas {
     /** Icones de icones.png, dans l'ordre de la planche (cases de 48 px). */
     enum Icon { SELL, CRAFT, FARM, PRICE, PIN, SACK, BELL, HUD, CMDS, SEARCH, ARROW, CHECK, DOWN, X, GRID, LIST, BACK, WARN, SORT, HIDE, GEAR, INFO, LOCK }
 
-    private static final Identifier FOND = Identifier.fromNamespaceAndPath("skyflip", "textures/gui/fond.png"),
+    static final Identifier FOND = Identifier.fromNamespaceAndPath("skyflip", "textures/gui/fond.png"),
             ICONS = Identifier.fromNamespaceAndPath("skyflip", "textures/gui/icones.png");
     /** Panneau ou texte deja calcule, avec l'heure de sa derniere utilisation. */
     private static final class Shape { Identifier id; long used; int w, h; }

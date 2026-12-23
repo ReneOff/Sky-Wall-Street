@@ -113,7 +113,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         Thread.ofPlatform().daemon().name("sws-police").start(Canvas::warm);
-        dir = FabricLoader.getInstance().getConfigDir().resolve("skyflip");
+        dir = Store.folder(FabricLoader.getInstance().getConfigDir());
         store = new Store(dir);
         cfg = store.config();
         if (cfg.forgeSlots == 2) cfg.forgeSlots = 7;   // ancien defaut : la forge a 7 slots au maximum
@@ -1423,7 +1423,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     private int dumpArmed = 0;
     private Object lastDumpScreen = null;
 
-    /** /sws dump : arme l'ecriture des 3 prochains menus de sack ouverts dans config/skyflip/dump.txt (le chat doit etre ferme pour ouvrir un sack). */
+    /** /sws dump : arme l'ecriture des 3 prochains menus de sack ouverts dans config/SkyWallStreet/dump.txt (le chat doit etre ferme pour ouvrir un sack). */
     private void dump() {
         dumpArmed = 3;
         lastDumpScreen = null;

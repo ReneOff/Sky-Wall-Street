@@ -48,7 +48,7 @@ et relit a chaque ouverture. L'inventaire est suivi en direct. L'equipement amel
 
 Pour chercher un bug (absentes du guide en jeu) :
 - `/sws icons` : essaie les icones du resource pack Hypixel (si tout devient violet/noir, retape la commande)
-- `/sws dump` puis ouvre 3 menus de sack : ecrit `config/skyflip/dump.txt` (pour calibrer la lecture des sacks)
+- `/sws dump` puis ouvre 3 menus de sack : ecrit `config/SkyWallStreet/dump.txt` (pour calibrer la lecture des sacks)
 
 ## Donnees
 Recettes (craft + forge) : NotEnoughUpdates-REPO, verifie via son dernier commit et recoupe avec la liste officielle Hypixel
@@ -61,7 +61,8 @@ sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, g
 - Même contenu que la 2.3.0. Le numéro repart à 1.0.0 : les versions 2.x étaient les versions d'essai.
 - Le fichier s'appelle maintenant `SkyWallStreet.jar`.
 - **Important : supprime l'ancien fichier `skyflip-….jar` de ton dossier mods.** S'il reste, Minecraft peut lancer l'ancienne version.
-- Tes réglages, tes sacks et tes suivis sont gardés.
+- Le dossier de réglages devient `config/SkyWallStreet`. Tes réglages, tes sacks et tes suivis y passent tout seuls.
+- Corrigé : avec un shader, les items du menu étaient sombres et affichés de dos.
 
 ## Nouveautes 2.3.0
 **Tous les crafts d'un item**

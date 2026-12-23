@@ -17,6 +17,13 @@ public final class Store {
 
     public Store(Path dir) { this.dir = dir; }
 
+    /** Dossier du mod dans config. Les versions 2.x l'appelaient skyflip : il est renomme, le joueur garde tout. */
+    public static Path folder(Path config) {
+        Path dir = config.resolve("SkyWallStreet"), old = config.resolve("skyflip");
+        if (Files.exists(dir) || !Files.isDirectory(old)) return dir;
+        try { return Files.move(old, dir); } catch (IOException e) { return old; }   // dossier ouvert ailleurs : nouvel essai au prochain lancement
+    }
+
     public <T> T load(String file, Class<T> type, T fallback) {
         try {
             Path p = dir.resolve(file);
