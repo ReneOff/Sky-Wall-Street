@@ -584,8 +584,8 @@ public final class Views {
         return new FarmEval(a, plan, a.revenue() - base, base, have, buy, buyCost, farmOnly);
     }
 
-    /** Craft candidat : one = pour 1 craft, auto = quantite conseillee, best = quantite affichee, res = la ressource du joueur qui y compte le plus. */
-    private record Farm(FarmEval one, FarmEval auto, FarmEval best, long limit, boolean custom, String res, List<Risk.Reason> reasons, boolean easy) {}
+    /** Craft candidat : auto = quantite conseillee, best = quantite affichee, res = la ressource du joueur qui y compte le plus. */
+    private record Farm(FarmEval auto, FarmEval best, long limit, boolean custom, String res, List<Risk.Reason> reasons, boolean easy) {}
 
     /**
      * Quantite conseillee : le plus de crafts possible tant que ce qui manque ne vaut pas plus que ce que le joueur a deja.
@@ -648,7 +648,7 @@ public final class Views {
                 FarmEval best = chosen > 0 ? evalFarm(c, a0, Math.max(1, Math.min(chosen, limit))) : auto;
                 if (best.buy().isEmpty() || best.gain() <= 0) best = auto;   // quantite choisie sans rien a farmer, ou a perte
                 String res = Collections.max(auto.have().entrySet(), Comparator.comparingDouble(e -> e.getValue() * sellUnit(c, e.getKey()))).getKey();
-                byRes.computeIfAbsent(res, k -> new ArrayList<>()).add(new Farm(one, auto, best, limit, best != auto, res, risk(c, a0.item()), easy(one.plan(), c.advisor().note(a0.item()))));
+                byRes.computeIfAbsent(res, k -> new ArrayList<>()).add(new Farm(auto, best, limit, best != auto, res, risk(c, a0.item()), easy(one.plan(), c.advisor().note(a0.item()))));
             }
         }
         List<Card> top = new ArrayList<>(), easy = new ArrayList<>(), more = new ArrayList<>();
@@ -681,9 +681,8 @@ public final class Views {
     }
 
     private static Card farmCard(Ctx c, Farm f, Line rank) {
-        FarmEval one = f.one(), best = f.best();
+        FarmEval best = f.best();
         boolean custom = f.custom();
-        boolean reaches = best.gain() >= c.advisor().minGain();
         Advice a = best.a();
         Recipe r = a.recipe();
         long n = a.batches();
@@ -720,10 +719,9 @@ public final class Views {
         // ---- clic : tout
         List<Line> det = new ArrayList<>();
         det.add(Line.h("Résultat"));
-        det.add(Line.kv(a.forge() ? "Forges" : "Crafts", crafts + (custom ? " (choisi)" : " (auto)"), Tone.NORMAL));
+        det.add(Line.kv(a.forge() ? "Forges" : "Crafts", crafts + (custom ? " (choisi)" : " (conseillé)"), Tone.NORMAL));
         det.add(Line.kv("Tu obtiens", Fmt.exact(a.units()) + " " + name, Tone.NORMAL));
-        det.add(Line.kv("Profit par craft", Fmt.coinsExact(one.gain()), Tone.GOOD));
-        if (!custom && reaches) det.add(Line.kv("Rentable à partir de", crafts, Tone.NORMAL));
+        det.add(Line.kv("Profit par craft", Fmt.coinsExact(best.gain() / n), Tone.GOOD));
         det.add(Line.kv("Profit total", Fmt.coinsExact(best.gain()), best.gain() > 0 ? Tone.GOOD : Tone.WARN));
         det.add(Line.kv("Rendement", Fmt.pct(best.base() > 0 ? best.gain() / best.base() : 0), best.gain() > 0 ? Tone.GOOD : Tone.WARN));
         det.add(Line.kv(onBz ? "Sell order à" : "BIN à", Fmt.unit(a.listPrice()) + " l'unité", Tone.NORMAL));
@@ -1022,7 +1020,7 @@ public final class Views {
             {"Signes"},
             {"Losange orange", "Prix suspect. Vérifie en jeu avant de vendre."},
             {"Prix à surveiller", "Peu de ventes : le prix peut vite changer."},
-            {"Flèche verte ou rouge", "Le prix monte ou baisse depuis 1 h."},
+            {"Flèche", "Le prix monte (verte) ou baisse (rouge) depuis 1 h."},
             {"Raccourcis"},
             {"Clic droit", "Suivre, masquer, ouvrir au Bazaar, créer une alerte."},
             {"Tab", "Onglet suivant"},
