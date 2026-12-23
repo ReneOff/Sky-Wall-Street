@@ -102,6 +102,9 @@ public final class Config {
     public double hudAlpha = 1.0, goalScale = 1.0, goalAlpha = 1.0;
     /** Duree d'affichage des popups (secondes, 0,5 a 30), reglable dans l'onglet Notifications. */
     public double popupSec = 1.5;
+    /** Son des notifications (numero dans SkyFlipClient.SOUNDS) et volume, de 0 a 1. */
+    public int sound = 0;
+    public double volume = 1.0;
 
     /** "Objectif atteint" : popup quand un suivi A farmer est complet. */
     public boolean nGoal = true;
@@ -133,6 +136,19 @@ public final class Config {
     public boolean skipSplash = false;
     /** Ni animations ni flou. */
     public boolean light = false;
+    /** Taille du menu : -1 compact, 0 normal, 1 grand. */
+    public int menuSize = 0;
+    /** Opacite du fond du menu (0,6 a 1). */
+    public double menuAlpha = 0.82;
+    /** La lumiere du fond suit la souris. */
+    public boolean parallax = true;
+
+    /** Valeur voisine de v dans une liste croissante (boutons - et +). */
+    public static double next(double[] all, double v, int dir) {
+        if (dir > 0) { for (double a : all) if (a > v + 1e-9) return a; return all[all.length - 1]; }
+        for (int i = all.length - 1; i >= 0; i--) if (all[i] < v - 1e-9) return all[i];
+        return all[0];
+    }
 
     // ---- icones
     /** true = essaie les modeles d'items du resource pack Hypixel (sinon : icones Minecraft classiques). */

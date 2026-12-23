@@ -60,7 +60,7 @@ final class Canvas {
     void begin(GuiGraphicsExtractor g) {
         SharpItems.frame();
         var win = Minecraft.getInstance().getWindow();
-        begin(g, step(win.getWidth(), win.getHeight()));
+        begin(g, sized(win.getWidth(), win.getHeight(), size));
     }
 
     /** nf = pixels de l'ecran par point (popups : taille choisie par le joueur). */
@@ -100,6 +100,15 @@ final class Canvas {
         double max = Math.min(sw / 1920.0, sh / 1080.0) * 1.2 + 1e-6, r = STEPS[0];
         for (double s : STEPS) if (s <= max) r = s;
         return r;
+    }
+
+    /** Taille choisie par le joueur : -1 compact, 0 normal, 1 grand. */
+    static int size;
+
+    /** Echelle avec la taille choisie ; le menu garde toujours au moins 1560 x 880 points, sinon ses barres se chevauchent. */
+    static double sized(int sw, int sh, int size) {
+        double r = step(sw, sh);
+        return size < 0 ? r * 0.88 : size > 0 ? Math.max(r, Math.min(r * 1.14, Math.min(sw / 1560.0, sh / 880.0))) : r;
     }
 
     /** Libere les panneaux inutilises depuis 5 s (jamais ceux de l'image en cours, encore a dessiner). */
@@ -204,7 +213,7 @@ final class Canvas {
         if (clean.size() > 6000) clean.clear();
         return clean.computeIfAbsent(s, t -> t.replaceAll("(\\d)\\.(\\d)", "$1,$2").replaceAll("(\\d)([kMB])(?![\\p{L}\\d])", "$1 $2")
                 .replace("\u2248", "~").replace(" \u2692", "").replace("\u25B2 ", "").replace("\u2713 ", "")
-                .replaceAll("^[+-]0,0%", "0%").replaceAll("^0,0$", "0"));
+                .replaceAll(",0(?= [kMB])", "").replaceAll("^[+-]0,0%", "0%").replaceAll("^0,0$", "0"));
     }
 
     int tw(String s, int size, boolean med) {
@@ -321,8 +330,8 @@ final class Canvas {
      * Fond de la fenetre. px, py de -1 a 1 : la lumiere glisse derriere un contour fixe (contour et coins ronds sont dans l'image).
      * Le reste de l'interface ne bouge pas : textes et items restent nets, les boutons restent sous la souris.
      */
-    void fond(double px, double py, boolean solid) {
-        tint = solid ? 0xFFFFFFFF : 0xD2FFFFFF;
+    void fond(double px, double py, double alpha) {
+        tint = (int) Math.round(255 * Math.max(0.5, Math.min(1, alpha))) << 24 | 0xFFFFFF;
         int pw = p(w), ph = p(h), edge = (int) Math.ceil(32.0 * ph / FH);
         for (int y = 0; y < ph; y++) {
             int n = y == edge ? Math.max(1, ph - 2 * edge) : 1, in = (int) Math.ceil(inner((y + 0.5) * FH / ph) * pw / FW);

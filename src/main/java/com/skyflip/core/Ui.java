@@ -36,6 +36,8 @@ public final class Ui {
         public static Line kv(String label, String value, Tone tone, String icon) { return new Line(label + "\t" + value, tone, icon == null ? "" : icon, "KV"); }
         public static Line step(String text, Tone tone, String icon) { return new Line(text, tone, icon == null ? "" : icon, "STEP"); }
         public static Line arrow() { return new Line("", Tone.DIM, "", "ARROW"); }
+        /** Raison de se mefier d'un prix. */
+        public static Line risk(String text, Tone tone) { return new Line(text, tone, "", "RISK"); }
         public static Line sp() { return new Line("", Tone.DIM, "", "SP"); }
     }
 
@@ -67,6 +69,8 @@ public final class Ui {
         public Card withSteps(List<Advisor.Step> s) {
             return new Card(kind, id, title, badge, sub, tone, warn, value, tip, parts, detail, schema, max, stock, days, s);
         }
+        /** Pourquoi se mefier du prix, vide si rien a signaler. */
+        public List<String> doubts() { return detail.stream().filter(l -> l.style().equals("RISK")).map(Line::text).toList(); }
         /** Nombre de crafts ou forges a la suite. */
         public long makes() { return steps.stream().filter(s -> s.kind().equals("CRAFT") || s.kind().equals("FORGE")).count(); }
         /** Gain par heure de forge et par emplacement ; -1 si rien ne passe par la forge. */
@@ -109,7 +113,7 @@ public final class Ui {
     };
     /** Pages rangees dans l'onglet Reglages. */
     public static final String[][] SETTINGS = {
-            {"sacks", "Sacks"}, {"notifs", "Notifications"}, {"hist", "Historique"}, {"hud", "HUD"}, {"prefs", "Ouverture"}, {"cmds", "Commandes"}, {"credits", "Crédits"}
+            {"sacks", "Sacks"}, {"notifs", "Notifications"}, {"hist", "Historique"}, {"hud", "HUD"}, {"prefs", "Affichage"}, {"calc", "Calculs"}, {"cmds", "Commandes"}, {"credits", "Crédits"}
     };
 
     private static final String[] FAST = {"vite", "Vente la plus rapide"}, NAME = {"nom", "Nom, de A à Z"},

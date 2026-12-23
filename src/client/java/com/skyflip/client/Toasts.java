@@ -24,7 +24,11 @@ final class Toasts {
     record Goal(String title, String state, String head, List<GoalRow> rows, String next, boolean done) {}
     java.util.function.Supplier<List<Goal>> goals = List::of;
 
-    private record Toast(String title, List<String> lines, int accent, long born) {}
+    /** Image d'un item (null = aucune). */
+    java.util.function.Function<String, net.minecraft.world.item.ItemStack> stacks = id -> null;
+    ItemIcons icons;
+
+    private record Toast(String id, String title, List<String> lines, int accent, long born) {}
 
     private final List<Toast> list = new ArrayList<>();
     /** true quand le dessin sur le HUD est branche (sinon l'appelant utilise le chat). */
@@ -52,16 +56,19 @@ final class Toasts {
         } catch (Throwable t) { return new int[]{427, 240}; }
     }
 
-    synchronized void push(String title, String body, int accent) {
-        list.add(new Toast(title, body == null || body.isEmpty() ? List.of() : List.of(body.split("\n")), accent, System.currentTimeMillis()));
+    synchronized void push(String id, String title, String body, int accent) {
+        list.add(new Toast(id, title, body == null || body.isEmpty() ? List.of() : List.of(body.split("\n")), accent, System.currentTimeMillis()));
         while (list.size() > 5) list.remove(0);
     }
 
     private static int height(int lines) { return PAD * 2 + 16 + lines * LINE_H; }
 
-    private List<String> wrapAll(List<String> lines) {
+    /** Place prise a gauche par l'image de l'item. */
+    private static final int PICTURE = 42;
+
+    private List<String> wrapAll(List<String> lines, int left) {
         List<String> w = new ArrayList<>();
-        for (String l : lines) w.addAll(c.wrap(l, MAX - PAD * 2 - GAP, 15, true));
+        for (String l : lines) w.addAll(c.wrap(l, MAX - PAD * 2 - left, 15, true));
         return w;
     }
 
@@ -74,12 +81,16 @@ final class Toasts {
     private static int at(double gui, double scale) { return (int) Math.round(gui * 2 / scale); }
 
     /** Dessine un popup et retourne sa largeur. bg = opacite du fond (reglage du joueur), a = opacite de l'ensemble pendant l'animation. */
-    private int box(int x, int y, String title, List<String> w, int accent, double bg, double a) {
+    private int box(int x, int y, net.minecraft.world.item.ItemStack st, String title, List<String> w, int accent, double bg, double a) {
+        int GAP = st == null ? Toasts.GAP : PICTURE;
         int al = (int) Math.round(255 * a) << 24, tw = c.tw(title, 16, true);
         for (String l : w) tw = Math.max(tw, c.tw(l, 15, true));
         int pw = Math.min(MAX, tw + PAD * 2 + GAP);
         c.box(x, y, pw, height(w.size()), 14, BACK, bg * a);
-        c.box(x + PAD, y + PAD + 4, 8, 8, 4, Canvas.Fill.flat(accent, 0), a);
+        // l'image ne sait pas s'effacer : elle attend que le popup soit presque la ; une pastille garde la couleur du message
+        if (st != null && a > 0.6) c.item(icons, st, x + PAD + 14, y + height(w.size()) / 2.0, 30);
+        if (st != null) c.box(x + PAD + 25, y + height(w.size()) / 2 + 8, 9, 9, 5, Canvas.Fill.flat(accent, 0xFF0B0E13), a);
+        else c.box(x + PAD, y + PAD + 4, 8, 8, 4, Canvas.Fill.flat(accent, 0), a);
         c.text(c.fit(title, pw - PAD * 2 - GAP, 16, true), x + PAD + GAP, y + PAD + 8, 16, true, al | TEXT & 0xFFFFFF);
         int ly = y + PAD + 29;
         for (String l : w) { c.text(l, x + PAD + GAP, ly, 15, true, al | DIM & 0xFFFFFF); ly += LINE_H; }
@@ -138,7 +149,7 @@ final class Toasts {
         double s = cfg.hudScale;
         begin(g, s);
         List<String> w = List.of("1.2k -> 1.5k l'unité, 3 000 en stock");
-        int pw = box(at((int) (cfg.hudX * sw), s), at((int) (cfg.hudY * sh), s), "Enchanted Coal en hausse", w, WARN, clampA(cfg.hudAlpha), 1);
+        int pw = box(at((int) (cfg.hudX * sw), s), at((int) (cfg.hudY * sh), s), stacks.apply("ENCHANTED_COAL"), "Enchanted Coal en hausse, +24%", w, WARN, clampA(cfg.hudAlpha), 1);
         c.end();
         return new int[]{(int) Math.round(pw * s / 2), (int) Math.round(height(w.size()) * s / 2)};
     }
@@ -175,8 +186,9 @@ final class Toasts {
             // e : 0..1 (1 = pleinement affiche). Entree ease-out, sortie ease-in-out : pas d'a-coup aux extremites.
             double e = cfg.light ? 1 : age < IN_MS ? easeOut((double) age / IN_MS)
                     : age > life - OUT_MS ? 1 - easeInOut((double) (age - (life - OUT_MS)) / OUT_MS) : 1;
-            List<String> w = wrapAll(t.lines());
-            box(bx + (int) Math.round((1 - e) * 30), Math.round(ly), t.title(), w, t.accent(), clampA(cfg.hudAlpha), e);   // glisse depuis la droite en fondu
+            var st = t.id().isEmpty() ? null : stacks.apply(t.id());
+            List<String> w = wrapAll(t.lines(), st == null ? GAP : PICTURE);
+            box(bx + (int) Math.round((1 - e) * 30), Math.round(ly), st, t.title(), w, t.accent(), clampA(cfg.hudAlpha), e);   // glisse depuis la droite en fondu
             // a la sortie, la place se referme en douceur : les popups suivants remontent sans sauter
             ly += (height(w.size()) + 6) * (float) (age > life - OUT_MS ? e : 1);
         }

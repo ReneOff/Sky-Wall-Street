@@ -210,16 +210,20 @@ public final class Views {
     }
 
     /** Raisons pour lesquelles le prix est peu fiable (vide = RAS). */
-    private static List<String> risk(Ctx c, String id) {
+    private static List<Risk.Reason> risk(Ctx c, String id) {
         return Risk.assess(id, c.pb(), c.hist(), c.cfg(), c.now());
     }
 
-    private static void addRisk(List<Line> tip, List<String> reasons) {
+    private static void addRisk(List<Line> tip, List<Risk.Reason> reasons) {
         if (reasons.isEmpty()) return;
-        tip.add(Line.h("Attention : prix suspect"));
-        tip.add(Line.of("Manipulation possible, à tes risques :", Tone.WARN));
-        for (String r : reasons) tip.add(Line.of("- " + r, Tone.WARN));
+        boolean bad = Risk.suspect(reasons);
+        tip.add(Line.h(bad ? "Prix suspect" : "Prix à surveiller"));
+        for (Risk.Reason r : reasons) tip.add(Line.risk(r.text(), bad ? Tone.WARN : Tone.NORMAL));
+        if (bad) tip.add(Line.of("Vérifie dans le jeu avant de vendre : quelqu'un peut avoir gonflé ce prix.", Tone.DIM));
     }
+
+    /** Debut du nom d'une ligne de prix : marque des prix suspects. */
+    private static String mark(List<Risk.Reason> reasons) { return Risk.suspect(reasons) ? "[!] " : ""; }
 
     // ------------------------------------------------------------------ VENDRE
 
@@ -228,7 +232,7 @@ public final class Views {
     }
 
     /** Conseil de vente au Bazaar pour qty unites. shown = la valeur a annoncer : jamais celle d'un sell order trop lent ou non confirme. */
-    private record SellPlan(PriceBook.Insta is, double offer, double premium, double days, List<String> reasons, boolean trap, boolean insta) {
+    private record SellPlan(PriceBook.Insta is, double offer, double premium, double days, List<Risk.Reason> reasons, boolean trap, boolean insta) {
         double shown() { return insta ? is.net() : offer; }
     }
 
@@ -251,7 +255,7 @@ public final class Views {
         if (is == null || is.covered() <= 0) return null;
         double premium = v.netPerUnit() / (is.net() / is.covered()) - 1;
         double days = v.volumeKnown() && v.demandPerDay() > 0 ? qty / (v.demandPerDay() * cfg.fillShare) : Double.POSITIVE_INFINITY;
-        List<String> reasons = risk(c, id);
+        List<Risk.Reason> reasons = risk(c, id);
         boolean trap = !reasons.isEmpty() && premium > cfg.riskSpread; // sell order mirobolant = suspect : l'insta-sell est le prix reel
         boolean insta = trap || days > cfg.maxDaysToSell || (!is.beyondBook() && premium <= cfg.instantMaxPremium);
         return new SellPlan(is, qty * v.netPerUnit(), premium, days, reasons, trap, insta);
@@ -312,7 +316,7 @@ public final class Views {
             } else if (sp != null) {
                 PriceBook.Insta is = sp.is();
                 double instTot = is.net(), offer = sp.offer(), premium = sp.premium(), days = sp.days();
-                List<String> reasons = sp.reasons();
+                List<Risk.Reason> reasons = sp.reasons();
                 boolean trap = sp.trap(), instRec = sp.insta(), slow = days > cfg.maxDaysToSell;
                 String why;
                 if (is.beyondBook() && instRec) why = "Vends tout de suite au Bazaar : tu peux en vendre " + Fmt.exact((long) is.covered()) + ", personne n'achète le reste pour l'instant. Un ordre pour le tout "
@@ -354,14 +358,14 @@ public final class Views {
                     det.add(Line.h("Mieux : un craft"));
                     det.add(Line.of(l1 + " (onglet Crafts)", Tone.GOOD, use.item()));
                 }
-                if (!reasons.isEmpty()) { tip.add(Line.of("! Prix suspect (clique pour la raison)", Tone.WARN)); addRisk(det, reasons); }
+                addRisk(det, reasons);
                 tip.add(Line.of("Clique pour le détail", Tone.DIM));
                 double shown = sp.shown();
-                Card k = item(c, id, Fmt.coins(shown), shortQ(qty) + (use != null ? " \u2692" : ""), instRec ? Tone.GOOD : Tone.INFO, !reasons.isEmpty(), shown, tip).withDetail(det, List.of(), 0).withSale(qty, instRec ? 0 : days);
+                Card k = item(c, id, Fmt.coins(shown), shortQ(qty) + (use != null ? " \u2692" : ""), instRec ? Tone.GOOD : Tone.INFO, Risk.suspect(reasons), shown, tip).withDetail(det, List.of(), 0).withSale(qty, instRec ? 0 : days);
                 totalInstant += instTot;
                 if (is.beyondBook()) partial++;
                 if (instTot >= cfg.minRowCoins) sell.add(k);
-                else other.add(item(c, id, Fmt.coins(shown), shortQ(qty), Tone.DIM, !reasons.isEmpty(), shown, tip).withDetail(det, List.of(), 0).withSale(qty, instRec ? 0 : days));
+                else other.add(item(c, id, Fmt.coins(shown), shortQ(qty), Tone.DIM, Risk.suspect(reasons), shown, tip).withDetail(det, List.of(), 0).withSale(qty, instRec ? 0 : days));
             } else if (v != null) {
                 double total = qty * v.netPerUnit();
                 double days = !v.volumeKnown() ? Double.NaN : v.demandPerDay() > 0 ? qty / (v.demandPerDay() * (v.bazaar() ? cfg.fillShare : cfg.ahFillShare)) : Double.POSITIVE_INFINITY;
@@ -382,10 +386,10 @@ public final class Views {
                     det.add(Line.h("Mieux : un craft"));
                     det.add(Line.of((use.forge() ? "Forger " : "Crafter ") + nm(c, use.item()) + " rapporte " + Fmt.coinsExact(use.profit()) + " de plus (onglet Crafts)", Tone.GOOD, use.item()));
                 }
-                List<String> reasons = risk(c, id);
-                if (!reasons.isEmpty()) { tip.add(Line.of("! Prix suspect (clique pour la raison)", Tone.WARN)); addRisk(det, reasons); }
+                List<Risk.Reason> reasons = risk(c, id);
+                addRisk(det, reasons);
                 tip.add(Line.of("Clique pour le détail", Tone.DIM));
-                Card k = item(c, id, Fmt.coins(total), shortQ(qty) + (v.bazaar() ? " offer" : " AH"), v.bazaar() ? Tone.INFO : Tone.NORMAL, !reasons.isEmpty(), total, tip).withDetail(det, List.of(), 0).withSale(qty, days);
+                Card k = item(c, id, Fmt.coins(total), shortQ(qty) + (v.bazaar() ? " offer" : " AH"), v.bazaar() ? Tone.INFO : Tone.NORMAL, Risk.suspect(reasons), total, tip).withDetail(det, List.of(), 0).withSale(qty, days);
                 (total < cfg.minRowCoins ? other : v.volumeKnown() ? sell : unsure).add(k);
             } else {
                 tip.add(Line.of("Aucun prix de marché connu (ni Bazaar ni AH).", Tone.DIM));
@@ -411,8 +415,6 @@ public final class Views {
 
     // ------------------------------------------------------------------ CRAFTS
 
-    /** Nombre maximum de slots de forge (affichage de la duree). */
-    static final int FORGE_SLOTS = 7;
 
     private static String pctOf(Advice a) {
         double cost = a.opportunity() + a.purchase();
@@ -420,16 +422,15 @@ public final class Views {
     }
 
     /** L'essentiel d'un craft (survol). */
-    private static List<Line> craftShort(Ctx c, Advice a, boolean risky) {
+    private static List<Line> craftShort(Ctx c, Advice a) {
         List<Line> tip = new ArrayList<>();
         tip.add(Line.kv(a.forge() ? "Forge" : "Craft", Fmt.exact(a.batches()) + " (" + Fmt.exact(a.units()) + " " + nm(c, a.item()) + ")", Tone.NORMAL));
         tip.add(Line.kv("Gain net", Fmt.coinsExact(a.profit()) + " (" + pctOf(a) + ")", Tone.GOOD));
         tip.add(Line.kv("Vente estimée", sellTime(a.daysToSell(), a.volumeKnown()), Tone.NORMAL));
-        if (a.forgeWork() > 0) tip.add(Line.kv("Durée de forge", Fmt.duration(a.forgeElapsed(FORGE_SLOTS)) + " (" + FORGE_SLOTS + " slots libres)", Tone.NORMAL));
+        if (a.forgeWork() > 0) tip.add(Line.kv("Durée de forge", Fmt.duration(a.forgeElapsed(c.cfg().forgeSlots)) + " (" + c.cfg().forgeSlots + " slots libres)", Tone.NORMAL));
         if (a.forgeWork() > 0) tip.add(Line.kv("Gain par heure et par slot", Fmt.coinsExact(a.profit() / (a.forgeWork() / 3600.0)), Tone.GOOD));
         if (a.steps().size() > 1) tip.add(Line.kv("Étapes", String.valueOf(a.steps().size()), Tone.NORMAL));
         tip.add(Line.kv("Gain par craft", Fmt.coinsExact(a.profitPerCraft()), Tone.GOOD));
-        if (risky) tip.add(Line.of("! Prix suspect (clique pour la raison)", Tone.WARN));
         tip.add(Line.of("Clique pour le détail", Tone.DIM));
         return tip;
     }
@@ -449,7 +450,7 @@ public final class Views {
         for (Map.Entry<String, Long> u : a.usedFromSack().entrySet())
             tip.add(Line.kv(nm(c, u.getKey()), Fmt.exact(u.getValue()) + " sur " + Fmt.exact(c.sack().getOrDefault(u.getKey(), 0L)), Tone.NORMAL, u.getKey()));
         tip.add(Line.h(a.steps().size() > 1 ? "Étapes, dans l'ordre" : "À faire"));
-        tip.addAll(stepLines(c, a.steps(), FORGE_SLOTS));
+        tip.addAll(stepLines(c, a.steps(), c.cfg().forgeSlots));
         tip.add(Line.h("Vente"));
         double be = a.breakEvenPrice();
         if (a.listPrice() > 0) tip.add(Line.kv("Prix de vente", Fmt.unit(a.listPrice()) + " l'unité", Tone.NORMAL));
@@ -458,7 +459,7 @@ public final class Views {
         tip.add(Line.kv("Temps pour tout vendre", sellTime(a.daysToSell(), a.volumeKnown()), Tone.NORMAL));
         if (a.forgeWork() > 0) {
             tip.add(Line.h("Forge"));
-            tip.add(Line.kv("Durée avec " + FORGE_SLOTS + " slots libres", Fmt.duration(a.forgeElapsed(FORGE_SLOTS)), Tone.NORMAL));
+            tip.add(Line.kv("Durée avec " + c.cfg().forgeSlots + " slots libres", Fmt.duration(a.forgeElapsed(c.cfg().forgeSlots)), Tone.NORMAL));
             if (allForges > 0) tip.add(Line.kv("Toutes les forges conseillées", "~" + Fmt.duration(allForges), Tone.WARN));
             tip.add(Line.kv("Gain par heure et par slot", Fmt.coinsExact(a.profit() / (a.forgeWork() / 3600.0)), Tone.NORMAL));
         }
@@ -478,11 +479,11 @@ public final class Views {
         return out;
     }
 
-    private static List<String> planRisk(Ctx c, Advice a) {
-        List<String> r = new ArrayList<>(risk(c, a.item()));
+    private static List<Risk.Reason> planRisk(Ctx c, Advice a) {
+        List<Risk.Reason> r = new ArrayList<>(risk(c, a.item()));
         double cost = a.opportunity() + a.purchase();
         if (cost > 0 && a.profit() / cost > c.cfg().riskProfitPct)
-            r.add("Gain de " + Fmt.pct(a.profit() / cost) + " : très inhabituel, vérifie le prix de vente avant de crafter");
+            r.add(new Risk.Reason("Gain de " + Fmt.pct(a.profit() / cost) + " : trop beau pour être sûr", true));
         return r;
     }
 
@@ -492,20 +493,20 @@ public final class Views {
         int forges = 0;
         for (Advice a : an.advice)
             if (a.kind() == Advisor.Kind.CRAFT && a.missing().isEmpty() && a.forgeWork() > 0) { forges++; forgeSecs += a.forgeWork(); }
-        long allForges = forges > 1 ? forgeSecs / FORGE_SLOTS : 0;   // chaque fiche suppose les slots libres : on annonce aussi le total
+        long allForges = forges > 1 ? forgeSecs / c.cfg().forgeSlots : 0;   // chaque fiche suppose les slots libres : on annonce aussi le total
         for (Advice a : an.advice) {
             if (a.kind() != Advisor.Kind.CRAFT || !a.missing().isEmpty()) continue;
             List<Line> det = planTip(c, a, allForges);
-            List<String> reasons = planRisk(c, a);
+            List<Risk.Reason> reasons = planRisk(c, a);
             addRisk(det, reasons);
             double cost = a.opportunity() + a.purchase();
             cards.add(item(c, a.item(), "+" + Fmt.coins(a.profit()), cost > 0 ? Fmt.pct(a.profit() / cost) : (a.forge() ? "forge" : "craft"),
-                    Tone.GOOD, !reasons.isEmpty(), a.profit(), craftShort(c, a, !reasons.isEmpty())).withDetail(det, craftSchema(c, a), 0).withSale(0, a.volumeKnown() ? a.daysToSell() : Double.NaN).withSteps(a.steps()));
+                    Tone.GOOD, Risk.suspect(reasons), a.profit(), craftShort(c, a)).withDetail(det, craftSchema(c, a), 0).withSale(0, a.volumeKnown() ? a.daysToSell() : Double.NaN).withSteps(a.steps()));
         }
         cards.sort(Comparator.comparingDouble(Card::value).reversed());
         String empty = c.advisor() == null ? "Données en chargement (" + c.status() + ")."
                 : "Rien de rentable à crafter avec ce que tu as. Regarde \"À farmer\" ou \"Vendre\".";
-        return new Page("craft", "Crafts", "Faisable avec ce que tu as." + (allForges > 0 ? " Forges : ~" + Fmt.duration(allForges) + " (" + FORGE_SLOTS + " slots)" : ""),
+        return new Page("craft", "Crafts", "Faisable avec ce que tu as." + (allForges > 0 ? " Forges : ~" + Fmt.duration(allForges) + " (" + c.cfg().forgeSlots + " slots)" : ""),
                 new String[]{}, new int[]{},
                 List.of(Section.ofCards("Crafts et forges", "", false, false, cards)),
                 empty, "craft", 0);
@@ -643,7 +644,7 @@ public final class Views {
                 String crafts = Fmt.exact(n) + (n > 1 ? " crafts" : " craft");
                 String pctS = " (" + Fmt.pct(best.base() > 0 ? best.gain() / best.base() : 0) + ")";
                 boolean onBz = c.pb() != null && c.pb().bz(a.item()) != null;
-                List<String> reasons = risk(c, a.item());
+                List<Risk.Reason> reasons = risk(c, a.item());
                 // ---- survol : l'essentiel
                 List<Line> tip = new ArrayList<>();
                 tip.add(Line.kv(a.forge() ? "Forge" : "Craft", crafts, Tone.NORMAL));
@@ -660,7 +661,6 @@ public final class Views {
                 if (plan.craftSteps() > 1) tip.add(Line.kv("Étapes", plan.craftSteps() + " crafts ou forges à la suite", Tone.NORMAL));
                 String req = c.advisor().note(a.item());   // ex. "Requires: Wolf Slayer 5" : sans ca, le craft est impossible
                 if (!req.isEmpty()) tip.add(Line.of(req, Tone.WARN));
-                if (!reasons.isEmpty()) tip.add(Line.of("! Prix suspect (clique pour la raison)", Tone.WARN));
                 tip.add(Line.of("Clique : détail + choisir le nombre de crafts", Tone.DIM));
                 // ---- clic : tout
                 List<Line> det = new ArrayList<>();
@@ -688,14 +688,14 @@ public final class Views {
                 }
                 if (!req.isEmpty()) { det.add(Line.h("Prérequis")); det.add(Line.of(req, Tone.WARN)); }
                 det.add(Line.h("Étapes"));
-                det.addAll(stepLines(c, plan.steps(), FORGE_SLOTS));
+                det.addAll(stepLines(c, plan.steps(), c.cfg().forgeSlots));
                 if (plan.longChain()) {
                     det.add(Line.h("Chaîne longue"));
                     det.add(Line.of(plan.craftSteps() + " crafts/forges d'affilée" + (plan.forgeSeconds() > 0 ? ", forge cumulée : " + Fmt.duration(plan.forgeSeconds()) : "") + ".", Tone.WARN));
                 }
                 addRisk(det, reasons);
                 Card k = new Card("item", a.item(), name, "+" + Fmt.coins(best.gain()), crafts, best.gain() > 0 ? Tone.GOOD : Tone.WARN,
-                        !reasons.isEmpty(), best.gain(), tip, parts).withDetail(det, parts, limit).withSale(0, a.volumeKnown() ? a.daysToSell() : Double.NaN).withSteps(plan.steps());
+                        Risk.suspect(reasons), best.gain(), tip, parts).withDetail(det, parts, limit).withSale(0, a.volumeKnown() ? a.daysToSell() : Double.NaN).withSteps(plan.steps());
                 (k.missing() == 1 ? near : one.plan().longChain() ? longC : simple).add(k);   // juge sur 1 craft : l'item ne change pas de place avec la quantite
             }
         }
@@ -730,21 +730,21 @@ public final class Views {
             double rise = v.netPerUnit() / basis - 1;
             double gain = (v.netPerUnit() - basis) * qty;
             Tone t = rise >= cfg.alertRisePct ? Tone.GOOD : rise <= -cfg.alertRisePct ? Tone.BAD : Tone.NORMAL;
-            List<String> reasons = risk(c, id);
-            String hint = reasons.isEmpty() ? "" : "Prix suspect (manipulation possible) : " + String.join(" ; ", reasons);
-            Row r = Row.of((reasons.isEmpty() ? "" : "[!] ") + nm(c, id), Fmt.exact(qty), Fmt.coins(basis) + " -> " + Fmt.coins(v.netPerUnit()),
+            List<Risk.Reason> reasons = risk(c, id);
+            String hint = Risk.text(reasons);
+            Row r = Row.of(mark(reasons) + nm(c, id), Fmt.exact(qty), Fmt.coins(basis) + " -> " + Fmt.coins(v.netPerUnit()),
                     String.format(Locale.ROOT, "%+.0f%%", rise * 100), t, hint, Ids.norm(id), v.netPerUnit());
-            tmp.add(new Object[]{rise, r, rise >= cfg.alertRisePct && gain >= cfg.alertMinGainCoins, !reasons.isEmpty()});
+            tmp.add(new Object[]{rise, r, rise >= cfg.alertRisePct && gain >= cfg.alertMinGainCoins, Risk.suspect(reasons)});
         }
         tmp.sort((x, y) -> Double.compare((Double) y[0], (Double) x[0]));
         for (Object[] t : tmp) (!(Boolean) t[2] ? other : (Boolean) t[3] ? upRisky : up).add((Row) t[1]);
         List<Row> moves = new ArrayList<>();
         for (PriceWatch.Move m : c.watch().recent()) {
             if (bl.contains(Ids.norm(m.item()))) continue;
-            List<String> reasons = risk(c, m.item());
-            moves.add(Row.of((reasons.isEmpty() ? "" : "[!] ") + nm(c, m.item()), ago(c.now(), m.ts()), Fmt.coins(m.from()) + " -> " + Fmt.coins(m.to()),
+            List<Risk.Reason> reasons = risk(c, m.item());
+            moves.add(Row.of(mark(reasons) + nm(c, m.item()), ago(c.now(), m.ts()), Fmt.coins(m.from()) + " -> " + Fmt.coins(m.to()),
                     String.format(Locale.ROOT, "%+.1f%%", m.pct() * 100), m.pct() > 0 ? Tone.GOOD : Tone.BAD,
-                    reasons.isEmpty() ? "" : "Prix suspect (manipulation possible) : " + String.join(" ; ", reasons), Ids.norm(m.item()), m.to()));
+                    Risk.text(reasons), Ids.norm(m.item()), m.to()));
         }
         List<Row> market = marketRows(c, bl), ah = ahRows(c, bl), asked = new ArrayList<>();
         for (Map.Entry<String, Config.Target> e : new ArrayList<>(cfg.targets.entrySet())) {
@@ -791,12 +791,12 @@ public final class Views {
             if (b == null || b.lowestAsk() <= 0) continue;
             double[] then = c.curves() == null ? null : c.curves().askThen(id, 3600_000L, c.now());
             double chg = then == null ? 0 : b.lowestAsk() / then[0] - 1;
-            List<String> reasons = risk(c, id);
+            List<Risk.Reason> reasons = risk(c, id);
             Tone t = then == null ? Tone.DIM : chg > 0.005 ? Tone.GOOD : chg < -0.005 ? Tone.BAD : Tone.NORMAL;
-            Row r = Row.of((reasons.isEmpty() ? "" : "[!] ") + nm(c, id), then == null ? "" : "depuis " + since(then[1]),
+            Row r = Row.of(mark(reasons) + nm(c, id), then == null ? "" : "depuis " + since(then[1]),
                     then == null ? Fmt.coins(b.lowestAsk()) : Fmt.coins(then[0]) + " -> " + Fmt.coins(b.lowestAsk()),
                     then == null ? "-" : String.format(Locale.ROOT, "%+.1f%%", chg * 100), t,
-                    reasons.isEmpty() ? "" : "Prix suspect (manipulation possible) : " + String.join(" ; ", reasons), id, b.lowestAsk());
+                    Risk.text(reasons), id, b.lowestAsk());
             tmp.add(new Object[]{then == null ? -1.0 : Math.abs(chg), b.instantBuysPerDay(), r});
         }
         tmp.sort((x, y) -> {
@@ -815,9 +815,9 @@ public final class Views {
         for (String id : c.pb().ahIds()) {
             if (bl.contains(id) || !c.pb().market(id).equals("ah")) continue;
             double bin = c.pb().ahBin(id);
-            List<String> reasons = risk(c, id);
-            out.add(Row.of((reasons.isEmpty() ? "" : "[!] ") + nm(c, id), "", Fmt.coins(bin), "-", Tone.DIM,
-                    reasons.isEmpty() ? "" : "Prix suspect (manipulation possible) : " + String.join(" ; ", reasons), id, bin));
+            List<Risk.Reason> reasons = risk(c, id);
+            out.add(Row.of(mark(reasons) + nm(c, id), "", Fmt.coins(bin), "-", Tone.DIM,
+                    Risk.text(reasons), id, bin));
         }
         out.sort(java.util.Comparator.comparingDouble(Row::value).reversed());
         return out;
@@ -877,10 +877,10 @@ public final class Views {
             det.add(Line.kv("Marge par unité", Fmt.unit(margin) + " coins (" + Fmt.pct(buyOrder > 0 ? margin / buyOrder : 0) + ")", margin > 0 ? Tone.GOOD : Tone.BAD));
             det.add(Line.of("Théorique : suppose que tes deux ordres se remplissent à ces prix.", Tone.DIM));
         }
-        List<String> reasons = risk(c, id);
+        List<Risk.Reason> reasons = risk(c, id);
         addRisk(det, reasons);
         String badge = Fmt.coins(b.lowestAsk());
-        return new Card("price", id, name, badge, "", reasons.isEmpty() ? Tone.INFO : Tone.WARN, !reasons.isEmpty(), b.lowestAsk(), List.of(), List.of()).withDetail(det, List.of(), 0);
+        return new Card("price", id, name, badge, "", Risk.suspect(reasons) ? Tone.WARN : Tone.INFO, Risk.suspect(reasons), b.lowestAsk(), List.of(), List.of()).withDetail(det, List.of(), 0);
     }
 
     // ------------------------------------------------------------------ SACKS

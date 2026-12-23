@@ -131,6 +131,8 @@ public final class SkyFlipClient implements ClientModInitializer {
         curves.load(dir.resolve("curves.bin"));
         toasts.screen = () -> currentScreen(Minecraft.getInstance());
         toasts.goals = this::goalsView;
+        toasts.icons = icons;
+        toasts.stacks = id -> SkyFlipScreen.stackFor(this, "item", id);
         toasts.register(cfg);
         // [API Fabric] /sws enregistree comme une vraie commande du jeu (client uniquement, rien n'est envoye
         // au serveur) : reconnue (pas de rouge), proposee dans la liste et autocompletee avec Tab.
@@ -215,7 +217,8 @@ public final class SkyFlipClient implements ClientModInitializer {
         for (String[][] l : new String[][][]{Ui.TABS, Ui.SETTINGS}) for (String[] t : l) if (t[0].equals(id)) title = t[1];
         return new Ui.Page(id, title, switch (id) {
                     case "notifs", "hud" -> "";
-                    case "prefs" -> "Comment le menu s'ouvre, et ce qu'il demande à ton PC.";
+                    case "prefs" -> "La taille et l'allure du menu.";
+                    case "calc" -> "Ce que le mod suppose pour te conseiller.";
                     default -> status;
                 }, new String[]{"", "", "", ""}, new int[]{40, 20, 20, 20}, List.of(),
                 "Données en cours de chargement (" + status + "). Reviens dans quelques secondes.");
@@ -1018,7 +1021,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             for (String k : cfg.pins) pinned.add(k.substring(k.indexOf('|') + 1));
             cfg.targets.entrySet().removeIf(e -> e.getValue().hit(Views.priceNow(p, e.getKey())) && hit.put(e.getKey(), e.getValue()) == null);
         }
-        hit.forEach((id, t) -> notify(cfg.nTarget, "PRIX ATTEINT  " + itemName(id), "Il " + t.text() + " : " + Fmt.unit(Views.priceNow(p, id)) + " coins maintenant.", Toasts.WARN));
+        hit.forEach((id, t) -> notify(cfg.nTarget, id, itemName(id) + " : prix atteint", "Il " + t.text() + " : " + Fmt.unit(Views.priceNow(p, id)) + " coins maintenant.", Toasts.WARN));
         if (!hit.isEmpty()) { saveConfig(); dirty.set(true); }
         for (String id : pinned) {
             double now = Views.priceNow(p, id), usual = hist.baseline(id, System.currentTimeMillis(), cfg.riskMinHistoryHours);
@@ -1026,7 +1029,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             if (now > usual * (1 - cfg.dropPct / 2)) dropped.remove(id);
             else if (now <= usual * (1 - cfg.dropPct) && now <= dropped.getOrDefault(id, Double.MAX_VALUE) * 0.95) {
                 dropped.put(id, now);
-                notify(cfg.nDrop, "BAISSE  " + itemName(id) + "  " + Math.round((now / usual - 1) * 100) + "%", Fmt.unit(now) + " coins, contre " + Fmt.unit(usual) + " en moyenne ces derniers temps.", Toasts.INFO);
+                notify(cfg.nDrop, id, itemName(id) + " en baisse, " + Math.round((now / usual - 1) * 100) + "%", Fmt.unit(now) + " coins, contre " + Fmt.unit(usual) + " en moyenne ces derniers temps.", Toasts.INFO);
             }
         }
     }
@@ -1056,10 +1059,10 @@ public final class SkyFlipClient implements ClientModInitializer {
                         : "§eConseil : vends par tranches d'environ " + Fmt.exact((long) perDay) + "/jour (tout écouler = " + Fmt.days(days) + ").";
             }
             String risk = riskNote(a.item());
-            notify(cfg.nRise, "\u25B2 HAUSSE  " + repo.displayName(a.item()) + "  +" + Math.round(a.risePct() * 100) + "%",
+            notify(cfg.nRise, a.item(), repo.displayName(a.item()) + " en hausse, +" + Math.round(a.risePct() * 100) + "%",
                     Fmt.coins(a.basis()) + " -> " + Fmt.coins(a.current()) + " l'unité, " + Fmt.exact(a.qty()) + " en stock\nGain potentiel : " + Fmt.coinsExact(a.gain())
                     + "\n" + Ids.stripColor(advice), Toasts.WARN);
-            if (risk != null) notify(cfg.nSuspect, "[!] PRIX SUSPECT  " + repo.displayName(a.item()), risk + "\nNe vends pas aveuglément : la hausse peut être une manipulation.", Toasts.BAD);
+            if (risk != null) notify(cfg.nSuspect, a.item(), repo.displayName(a.item()) + " : prix suspect", risk + "\nNe vends pas aveuglément : la hausse peut être une manipulation.", Toasts.BAD);
         }
         if (!alerts.isEmpty()) dirty.set(true);
     }
@@ -1069,19 +1072,21 @@ public final class SkyFlipClient implements ClientModInitializer {
             PriceBook p = prices;
             if (p == null) return null;
             var r = Risk.assess(id, p, hist, cfg, System.currentTimeMillis());
-            if (r == null || r.isEmpty()) return null;
-            return String.join(" ; ", r);
+            return Risk.suspect(r) ? Risk.text(r) : null;
         } catch (Throwable t) { return null; }
     }
 
     // ---------------------------------------------------------------- sortie
 
     /** Notification automatique : popup a l'ecran (position / taille dans l'onglet HUD) ; chat seulement si le HUD n'est pas disponible. */
-    void notify(boolean enabled, String title, String body, int accent) {
+    void notify(boolean enabled, String title, String body, int accent) { notify(enabled, "", title, body, accent); }
+
+    /** id = item montre dans le popup ("" = aucun). */
+    void notify(boolean enabled, String id, String title, String body, int accent) {
         if (!enabled) return;
         remember(title, body);
         if (cfg.nQuiet && fighting) return;                    // a relire dans l'historique
-        if (toasts.hudOk) toasts.push(title, body, accent);
+        if (toasts.hudOk) toasts.push(id, title, body, accent);
         else say("§6" + title + " §f" + body.replace("\n", " §7| §f"));
         if (cfg.nSound) ping();
     }
@@ -1209,10 +1214,22 @@ public final class SkyFlipClient implements ClientModInitializer {
         }
     }
 
-    private void ping() {
+    static final String[] SOUNDS = {"Bip", "Cloche", "Carillon", "Cristal", "Clic"};
+
+    void ping() {
         Minecraft mc = Minecraft.getInstance();
-        mc.execute(() -> mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.0F))); // [API MC]
+        var s = switch (cfg.sound) {
+            case 1 -> SoundEvents.NOTE_BLOCK_BELL.value();
+            case 2 -> SoundEvents.NOTE_BLOCK_CHIME.value();
+            case 3 -> SoundEvents.AMETHYST_BLOCK_CHIME;
+            case 4 -> SoundEvents.UI_BUTTON_CLICK.value();
+            default -> SoundEvents.EXPERIENCE_ORB_PICKUP;
+        };
+        mc.execute(() -> mc.getSoundManager().play(SimpleSoundInstance.forUI(s, 1.0F, (float) (0.25 * cfg.volume)))); // [API MC] 0,25 : volume habituel d'un son d'interface
     }
+
+    /** Un reglage de calcul a change : conseils et pages sont refaits. */
+    void calcChanged() { ex.execute(() -> { rebuildAdvisor(); dirty.set(true); saveConfig(); }); }
 
     // ---------------------------------------------------------------- commandes
 
