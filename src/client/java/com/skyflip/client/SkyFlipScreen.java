@@ -915,7 +915,7 @@ public final class SkyFlipScreen extends Screen {
         c.box(c.w / 2 - 42, cy, 84, 84, 24, PIC);
         c.icon(Icon.PIN, c.w / 2 - 20, cy + 22, 40, TEXT);
         c.textC("Aucun item suivi", c.w / 2.0, cy + 124, 30, true, TEXT);
-        c.textC("Suis un craft et son étape s'affiche pendant que tu joues.", c.w / 2.0, cy + 164, 18, false, SOFT);
+        c.textC("Suis un craft dans Farmer : ce qu'il reste à réunir s'affiche pendant que tu joues.", c.w / 2.0, cy + 164, 18, false, SOFT);
         String a = "Choisir un craft", b = "Choisir quoi farmer";
         int x = (c.w - bw(a) - bw(b) - 14) / 2;
         button("goC", a, x, cy + 196, bw(a), 50, true, () -> switchTo("craft"));
@@ -976,11 +976,9 @@ public final class SkyFlipScreen extends Screen {
         int right = ix + iw;
         right -= hideW(k);
         hideButton(k, right, by);
-        boolean pinned = client.isPinned("craft", k.id());
         String pin = pinLabel("craft", k);
         right -= 12 + bw(pin);
         button("pin", pin, right, by, bw(pin), 50, false, () -> togglePin("craft", k));
-        if (over(right, by, bw(pin), 50)) tip(pin, List.of(Ui.Line.of(pinned ? "Retire ce craft de l'écran et de Suivis." : "L'étape en cours s'affiche pendant que tu joues.", Ui.Tone.DIM)));
         button("open", "Voir le calcul", ix, by, Math.min(300, right - 12 - ix), 50, true, () -> { fiche = true; ficheScroll.reset(); selKey = key("craft", k); transNs = System.nanoTime(); });
         // trois reperes
         boolean forged = k.perHour() >= 0;
@@ -1194,6 +1192,7 @@ public final class SkyFlipScreen extends Screen {
         String id = k.id();
         boolean item = k.kind().equals("item") || k.kind().equals("price");
         if (pinnable(org, k)) l.add(new Act(pinLabel(org, k), Icon.PIN, () -> togglePin(org, k)));
+        if (hudable(org, k)) l.add(new Act(hudLabel(org, k), Icon.HUD, () -> toggleHud(org, k)));
         if (item && org.equals("alerts")) l.add(new Act(client.isPriceBlacklisted(id) ? "Remettre" : "Masquer", Icon.HIDE, () -> client.togglePriceBlacklist(id)));
         else if (item && List.of("sell", "craft", "farm").contains(org)) {
             boolean farm = org.equals("farm"), off = farm ? client.isBlacklisted(id) : client.isHidden(org, id);
@@ -1309,14 +1308,18 @@ public final class SkyFlipScreen extends Screen {
 
     private boolean hiddenNow(Ui.Card k) { return curOrg.equals("farm") ? client.isBlacklisted(k.id()) : client.isHidden(curOrg, k.id()); }
 
-    private int hideW(Ui.Card k) { return bw(hideLabel(k)) + 32; }
+    /** Panneau de Farmer : l'icone seule, la place va aux autres boutons. */
+    private boolean hideIcon() { return pageId.equals("farm") && !fiche; }
+
+    private int hideW(Ui.Card k) { return hideIcon() ? 50 : bw(hideLabel(k)) + 32; }
     private void hideButton(Ui.Card k, int x, int y) {
         boolean bl = hiddenNow(k);
         String org = curOrg;
         int w = hideW(k);
         button("hide", x, y, w, 50, false, () -> { if (org.equals("farm")) client.toggleBlacklist(k.id()); else client.toggleHidden(org, k.id()); fiche = false; selKey = ""; });
-        c.icon(bl ? Icon.BACK : Icon.HIDE, x + 24, y + 14, 22, TEXT);
-        c.text(hideLabel(k), x + 58, y + 25, 18, false, TEXT);
+        c.icon(bl ? Icon.BACK : Icon.HIDE, x + (hideIcon() ? 14 : 24), y + 14, 22, TEXT);
+        if (!hideIcon()) c.text(hideLabel(k), x + 58, y + 25, 18, false, TEXT);
+        if (over(x, y, w, 50) && bl && hideIcon()) tip(hideLabel(k), List.of());
         if (over(x, y, w, 50) && !bl) tip("Masquer", List.of(Ui.Line.of(org.equals("sell") ? "Tu le retrouves en haut, dans Masqués." : "Tu le retrouves en bas de la liste, dans Masqués.", Ui.Tone.DIM)));
     }
     /** L'item choisi : quoi en faire, combien il rapporte, et les actions. */
@@ -1900,12 +1903,14 @@ public final class SkyFlipScreen extends Screen {
         boolean pinnable = pinnable(org, k), farm = pageId.equals("farm"), todo = org.equals("sacks") && k.kind().equals("plain"), buy = org.equals("pins");
         Track track = pageId.equals("pins") ? client.track(org, k.id()) : null;
         String pin = pinLabel(org, k);
-        int pw = pinnable ? bw(pin) : 0, hw = farm ? hideW(k) + 12 : 0;
+        int pw = pinnable ? bw(pin) : 0;
+        if (pinnable) pw += hudButton(org, k, ix + iw - pw, by);
+        int hw = farm ? hideW(k) + 12 : 0;
         boolean plain = k.kind().equals("plain");
         if (!plain || todo) button("open", todo ? "Ouvrir dans le jeu" : buy ? client.onBazaar(k.id()) ? "Ouvrir au Bazaar" : "Chercher à l'Auction House" : k.kind().equals("sack") ? "Voir tout le contenu" : farm ? "Voir le détail" : "Voir tout le détail", ix, by, iw - (pinnable ? pw + 14 : 0) - hw, 50, true,
                 todo ? () -> client.run(openCommand(k.id())) : buy ? () -> client.openMarket(k.id()) : () -> { fiche = true; ficheScroll.reset(); selKey = key(org, k); transNs = System.nanoTime(); });
         if (farm) hideButton(k, ix + iw - pw - 14 - hw + 12, by);
-        if (pinnable) button("pin", pin, ix + iw - pw, by, pw, 50, false, () -> togglePin(org, k));
+        if (pinnable) button("pin", pin, ix + iw - bw(pin), by, bw(pin), 50, false, () -> togglePin(org, k));
         py = y + 130;
         pEnd = by - 16;
         if (track != null && !track.steps.isEmpty()) {
@@ -1947,16 +1952,40 @@ public final class SkyFlipScreen extends Screen {
         return !org.isEmpty() && !org.equals("sacks") && !org.equals("pins") && (k.kind().equals("item") || k.kind().equals("price") || k.kind().equals("plain"));
     }
 
-    /** Un craft epingle est suivi etape par etape a l'ecran ; le reste est seulement garde dans Epingles. */
+    /** Un craft epingle dans Farmer est suivi a l'ecran ; le reste est seulement garde dans Suivis. */
     private String pinLabel(String org, Ui.Card k) {
         boolean on = client.isPinned(org, k.id());
-        return org.equals("craft") || org.equals("farm") ? on ? "Ne plus suivre" : "Suivre à l'écran" : on ? "Ne plus suivre" : "Suivre";
+        return on ? "Ne plus suivre" : org.equals("farm") ? "Suivre à l'écran" : "Suivre";
+    }
+
+    /** Farmer : un craft peut etre suivi sans fenetre a l'ecran. */
+    private boolean hudable(String org, Ui.Card k) {
+        return org.equals("farm") && (client.isPinned(org, k.id()) ? client.track(org, k.id()) != null : pinnable(org, k) && !k.steps().isEmpty());
+    }
+
+    private String hudLabel(String org, Ui.Card k) {
+        return !client.isPinned(org, k.id()) ? "Suivre sans afficher à l'écran" : client.onHud(org, k.id()) ? "Cacher de l'écran" : "Afficher à l'écran";
+    }
+
+    private void toggleHud(String org, Ui.Card k) {
+        if (!client.isPinned(org, k.id())) togglePin(org, k);
+        client.toggleHud(org, k.id());
+        notice(client.onHud(org, k.id()) ? "Affiché à l'écran pendant que tu joues" : "Suivi, sans affichage à l'écran");
+    }
+
+    /** Bouton rond a gauche de right : allume = affiche a l'ecran. Retourne la place prise. */
+    private int hudButton(String org, Ui.Card k, int right, int y) {
+        if (!hudable(org, k)) return 0;
+        choice("hud", right - 62, y, 50, 50, client.onHud(org, k.id()), () -> toggleHud(org, k));
+        c.icon(Icon.HUD, right - 48, y + 14, 22, TEXT);
+        if (over(right - 62, y, 50, 50)) tip(hudLabel(org, k), List.of());
+        return 62;
     }
 
     private void togglePin(String org, Ui.Card k) {
         if (org.equals("farm") && !k.steps().isEmpty() && !client.isPinned(org, k.id())) client.setFarmCrafts(k.id(), Math.max(1, digits(k.sub())));   // la quantite suivie ne bouge plus avec les prix
         client.togglePin(org, k);
-        notice(!client.isPinned(org, k.id()) ? "Retiré de Suivis" : org.equals("craft") || org.equals("farm") ? "Suivi à l'écran pendant que tu joues" : "Ajouté à Suivis");
+        notice(!client.isPinned(org, k.id()) ? "Retiré de Suivis" : client.onHud(org, k.id()) && client.track(org, k.id()).gather ? "Suivi à l'écran pendant que tu joues" : "Ajouté à Suivis");
     }
 
     /** Case chiffre : libelle, valeur, precision. */
@@ -2291,7 +2320,7 @@ public final class SkyFlipScreen extends Screen {
             String lab = pinLabel(org, k);
             right -= bw(lab);
             button("pin", lab, right, y + 36, bw(lab), 50, false, () -> togglePin(org, k));
-            right -= 24;
+            right -= 24 + hudButton(org, k, right, y + 36);
         }
         if (org.equals("sell") && pageId.equals("sell") || org.equals("craft") && pageId.equals("craft")) {
             right -= hideW(k) - 12;

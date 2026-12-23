@@ -27,6 +27,8 @@ public final class Track {
     public boolean gather;
     /** Item que le joueur voulait utiliser (« Crafts avec Mithril »), "" sinon : ses pieces se fabriquent avec lui. */
     public String via = "";
+    /** Suivi sans fenetre a l'ecran. */
+    public boolean hidden;
     /** Quand tout a ete fini (ms), 0 sinon. */
     public long finishedAt;
 

@@ -84,7 +84,9 @@ sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, g
 - Un écran de bienvenue explique comment faire lire tes sacks.
 
 **Pendant que tu joues**
-- Le suivi à l'écran avance tout seul : À farmer, À fabriquer, À forger.
+- Les suivis avancent tout seuls : À farmer, À fabriquer, À forger.
+- Seul ce que tu suis dans Farmer s'affiche à l'écran. Un bouton permet de suivre un craft sans l'afficher.
+- Suivis : chaque catégorie se replie et se déplie.
 - Compteur de farm : tes coins par heure (à activer dans Affichage).
 - HUD : l'éditeur montre tes vraies fenêtres. Chaque craft suivi a sa place, sa taille et son opacité (un point à glisser).
 - `/sws hud` ouvre l'éditeur directement.

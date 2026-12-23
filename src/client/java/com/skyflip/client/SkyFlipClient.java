@@ -382,7 +382,20 @@ public final class SkyFlipClient implements ClientModInitializer {
     private static String pinKey(String page, String id) { return page + "|" + Ids.norm(id); }
     boolean isPinned(String page, String id) { return cfg.pins.contains(pinKey(page, id)); }
 
-    /** Epingler = suivre. Crafts et A farmer : les etapes s'affichent aussi a l'ecran, et avancent seules (Track). */
+    /** Le suivi a-t-il sa fenetre a l'ecran ? Seulement ce qui reste a farmer, sauf si le joueur l'a cache. */
+    private static boolean onHud(String key, Track t) { return key.startsWith("farm|") && !t.hidden; }
+
+    boolean onHud(String page, String id) { Track t = track(page, id); return t != null && onHud(pinKey(page, id), t); }
+
+    /** Affiche ou cache la fenetre d'un suivi, sans l'arreter. */
+    void toggleHud(String page, String id) {
+        Track t = track(page, id);
+        if (t == null) return;
+        t.hidden = !t.hidden;
+        dirty.set(true);
+    }
+
+    /** Epingler = suivre : les etapes d'un craft avancent seules (Track). */
     void togglePin(String page, Ui.Card card) {
         String k = pinKey(page, card.id());
         synchronized (lock) {   // le HUD et la sauvegarde parcourent ces listes
@@ -439,7 +452,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         configChanged();
     }
 
-    /** Suivis a l'ecran : l'etape en cours de chaque craft epingle. Un suivi fini s'efface au bout d'une minute. */
+    /** Suivis a l'ecran : ce qu'il reste a farmer pour chaque craft epingle dans Farmer. Un suivi fini s'efface au bout d'une minute. */
     List<Toasts.Goal> goalsView() {
         List<Toasts.Goal> out = new ArrayList<>();
         long now = System.currentTimeMillis();
@@ -452,7 +465,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         synchronized (lock) {
             for (Map.Entry<String, Track> e : cfg.tracks.entrySet()) {
                 Track t = e.getValue();
-                if (t.finishedAt > 0 && now - t.finishedAt > 60_000) continue;
+                if (!onHud(e.getKey(), t) || t.finishedAt > 0 && now - t.finishedAt > 60_000) continue;
                 List<Toasts.GoalRow> rows = new ArrayList<>();
                 for (Track.Step s : t.current()) {
                     long have = t.have(s, this::owned), need = t.need(s);
@@ -492,7 +505,7 @@ public final class SkyFlipClient implements ClientModInitializer {
                 if (c.steps().isEmpty() || !pinKey(page, c.id()).equals(key)) continue;
                 synchronized (lock) { if (cfg.pins.contains(key) && (trackRefresh.remove(key) || !cfg.tracks.containsKey(key))) {
                     Track t = Track.of(c.steps(), this::owned);
-                    if (via) t.via = old.via;
+                    if (via) { t.via = old.via; t.hidden = old.hidden; }
                     cfg.tracks.put(key, t);
                 } }
             }

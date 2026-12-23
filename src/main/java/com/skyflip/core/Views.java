@@ -125,7 +125,7 @@ public final class Views {
                 }
                 cards.add(found);
             }
-            if (!cards.isEmpty()) secs.add(Section.ofCards(pp[1], "", false, false, cards));
+            if (!cards.isEmpty()) secs.add(Section.ofCards(pp[1], "", true, false, cards));
         }
         return new Page("pins", "Suivis", pinned.isEmpty() ? "" : pinned.size() + (pinned.size() > 1 ? " items suivis" : " item suivi"), new String[]{}, new int[]{}, secs,
                 "Aucun item suivi.", "", 0);
