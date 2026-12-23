@@ -21,7 +21,7 @@ Le jar est dans `build\libs\skyflip-2.3.0.jar` (PAS le `-sources`). Mets-le dans
 - Farmer : nombre de crafts, tableau Il faut / Tu as / Reste (ce qui manque en premier), puis ce qu'il faudra fabriquer.
 - Prix : hausses, baisses et courbes. Suivis : tes items suivis et leur etape en cours.
 - Reglages : une colonne a gauche mene a Sacks (contenu lu, rangements, ce qu'il reste a ouvrir), Notifications, Historique,
-  HUD (position, taille et opacite des fenetres), Affichage (langue, taille du menu, mode leger), Conseils (taxe, forge, limites), Guide et Credits (auteur, sources des donnees, licences).
+  HUD (position, taille et opacite des fenetres), Affichage (taille du menu, opacite, mode leger), Conseils (taxe, forge, limites), Guide et Credits (auteur, sources des donnees, licences).
 Clic droit sur un item : suivre, masquer, copier le prix, ouvrir au Bazaar, alerte de prix.
 Touche Y (reglable dans les controles de Minecraft) : ouvre le mod, comme `/sws`.
 Bouton "Trier", "Cacher les suspects", recherche et "Masquer" dans les onglets qui en ont besoin. Losange orange = prix suspect.
@@ -53,36 +53,35 @@ Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour obser
 sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, gardees sur disque ; un trait pale = jeu ferme. Prix "normal" = moyenne glissante 24 h gardee sur disque.
 
 ## Nouveautes 2.3.0
-**Pour bien démarrer**
-- Le mod parle maintenant français et anglais (Réglages, Affichage).
-- Un écran de bienvenue t'explique comment faire lire tes sacks.
-- Un Guide explique les mots du marché, les signes du mod et les raccourcis.
+**Farmer te dit quoi faire en premier**
+- Pour chaque ressource de tes sacks, le craft le plus rentable passe devant.
+- Une section « Facile pour débuter » : un seul craft, sans forge, avec une collection de bas niveau.
+- La fiche dit pourquoi : « Le plus rentable avec tes Griffin Feather ».
+- Quand tu as tout farmé, le craft passe tout seul dans Fabriquer.
+- Un joueur avec peu d'items voit aussi des crafts : le profit minimum s'adapte à ses sacks.
 
-**Plus simple à comprendre**
-- « Crafts » devient « Fabriquer », « À farmer » devient « Farmer ».
-- Chaque page dit sous son titre ce qu'elle montre. Survole un onglet pour voir à quoi il sert.
-- « Épingles » devient « Suivis », « Blacklister » devient « Masquer ».
-- Tous les conseils ont été réécrits en phrases courtes.
-- Deux niveaux de doute sur un prix : suspect ou à surveiller. Le bandeau te dit pourquoi.
-
-**De nouveaux réglages**
-- Affichage : langue, taille du menu, opacité du fond, lumière qui suit la souris, son de clic.
-- Conseils : taxe, slots de forge, durée de forge, temps de vente, gain minimum.
-- Notifications : 5 sons, volume, seuils de hausse et de baisse.
+**L'essentiel sur les pages, le détail au clic**
+- « Crafts » devient « Fabriquer », « À farmer » devient « Farmer », « Épingles » devient « Suivis ».
+- Moins de texte partout, avec les mots du jeu : Sell order, Insta-sell, Buy order, Insta-buy.
+- Vendre : ce que tu reçois, le conseil et le craft qui rapporte plus sont sur une seule ligne.
+- Réglages : seules les options pas évidentes ont une explication.
+- Un écran de bienvenue explique comment faire lire tes sacks.
 
 **Pendant que tu joues**
-- Compteur de farm : ce que tu gagnes par heure (à activer dans Affichage).
-- Les notifications et le suivi à l'écran montrent l'image de l'item.
-- Les fenêtres s'alignent toutes seules quand tu les déplaces. Un bouton les remet au départ.
+- Le suivi à l'écran avance tout seul : À farmer, À fabriquer, À forger.
+- Compteur de farm : tes coins par heure (à activer dans Affichage).
+- HUD : la molette agrandit une fenêtre, elles s'alignent quand tu les déplaces.
 
-**Plus agréable**
-- La pastille des onglets et des choix glisse d'un bouton à l'autre.
-- Les courbes de prix ont du relief et un point sur la valeur survolée.
-- Tab change d'onglet. Le clic droit copie un prix.
+**Réglages**
+- Le mod suit la langue de Minecraft (français ou anglais).
+- Affichage : taille du menu, opacité du fond, son des clics, mode léger.
+- Conseils : taxe, slots de forge, temps de forge, temps de vente, profit minimum.
+- Notifications : 5 sons, volume, seuils de hausse et de baisse.
 
 **Corrigé**
 - La durée de forge comptait toujours 7 slots, même si tu en avais moins.
 - Trop d'items étaient marqués suspects. Seuls les vrais doutes le sont encore.
+- Farmer pouvait afficher une quantité choisie à perte.
 
 ## Nouveautes 2.2.0
 **Plus rapide à utiliser**

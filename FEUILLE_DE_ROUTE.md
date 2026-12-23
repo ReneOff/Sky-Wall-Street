@@ -1,91 +1,62 @@
-# Feuille de route : version 2.3.0 (branche `labo`)
+# Récap de la nuit : version 2.3.0 (branche `labo`)
 
-Rien n'est publié : `main` et `dev` n'ont pas bougé. Pour chaque point, tu as l'endroit où le voir en jeu.
+`main` et `dev` n'ont pas bougé. Rien n'est publié.
 
-## 1. Pour les débutants
+## 1. Tes demandes, à vérifier en jeu
 
-| Nouveau | Où le voir |
-|---|---|
-| Écran de bienvenue tant qu'aucun sack n'est lu, avec les étapes à suivre | Vendre, Fabriquer, Farmer |
-| Guide : mots du marché (BZ, AH, BIN, taxe), signes du mod, raccourcis | Réglages > Guide |
-| Mod en anglais. La langue suit celle de Minecraft pour un nouveau joueur, tu restes en français | Réglages > Affichage |
-| Chargement : des cases grises à la place d'une page vide | À l'ouverture, avant l'arrivée des prix |
+| Ta demande | Ce qui a changé | Où regarder |
+|---|---|---|
+| Langue de Minecraft | Le mod la suit. Le réglage a disparu | Options de Minecraft |
+| Lumière de la souris | Réglage retiré, l'effet reste. Mode léger le coupe | Affichage |
+| Trop de descriptions | Il en reste 4 : alerte de prix, mode léger, compteur de farm, crafts AH risqués. Plus une pour ta touche | Réglages |
+| « Crafts AH pas encore mesurés » | « Montrer les crafts AH risqués. On ne sait pas s'ils se vendent vite. » | Conseils |
+| Guide | Sell order, Insta-sell, Buy order, Insta-buy, puis les signes et les raccourcis | Guide |
+| Crédits | ReneOff et Nixtyyy, liens cliquables | Crédits |
+| Le HUD avance tout seul ? | Oui : À farmer, À fabriquer, À forger. Un craft tout farmé passe de Farmer à Fabriquer | Suivre un craft à l'écran |
+| Panneau d'opacité trop gros | Petite barre « Fond 90 % ». La molette agrandit la fenêtre | HUD |
+| Prix et Fabriquer | Phrases sous les titres retirées ou raccourcies, plus de total « si tu fais tout » | Prix, Fabriquer |
+| Farmer | Refait, voir plus bas | Farmer |
+| Prix suspect | Une raison courte : « Prix habituel : 306,2 k » | Survole un losange orange |
+| Vendre | « Tu reçois » sans parler de taxe, « Conseil » au-dessus du craft, « de profit » | Bande du bas |
 
-## 2. Noms et phrases
+## 2. Farmer
 
-| Avant | Maintenant |
-|---|---|
-| Crafts | Fabriquer |
-| À farmer | Farmer |
-| Épingles, Épingler | Suivis, Suivre |
-| Blacklister, Blacklist | Masquer, Masqués |
-| Commandes | Guide |
-| Ouverture | Affichage |
-| Achat instantané, vente instantanée | Achat direct, vente directe |
-| Marge ordre à ordre | Acheter puis revendre |
+- **Le plus rentable avec chaque ressource** : un craft par ressource, le meilleur d'abord.
+- **Facile pour débuter** : un seul craft, sans forge, collection de niveau V au plus. Avec tes sacks, cette section est vide : le meilleur craft est déjà simple, ou aucun craft simple n'existe.
+- **Autres crafts possibles** : repliés.
+- Un prix suspect n'est jamais proposé en premier.
+- La quantité conseillée s'arrête quand ce qui manque vaudrait plus que ce que tu as déjà.
+- Fabriquer et Farmer comptent chacun tout ton stock. Si les deux utilisent la même ressource, il faut choisir : compare leurs profits.
+- Le profit minimum s'adapte à la valeur des sacks (100 à 5 000 coins). Avant, un débutant ne voyait aucun craft.
 
-Chaque page explique ce qu'elle montre, juste sous son titre : « 27 items à faire avec ce que tu as dans tes sacks, +46 M si tu fais tout ». Survole un onglet pour voir à quoi il sert.
+## 3. Ce que j'ai corrigé en plus
 
-Environ 90 phrases raccourcies. Règle suivie : une idée par phrase, le verbe d'abord, pas de jargon.
+- Une quantité choisie dans Farmer pouvait afficher un craft à perte. Le mod reprend maintenant la quantité conseillée.
+- « Rentable à partir de » donnait un chiffre faux. Ligne retirée.
+- « Profit par craft » ne correspondait pas toujours au total. Corrigé.
+- Affichage et Conseils prennent toute la largeur, sans panneau vide à droite.
+- « Prix en direct » remplace le compteur de secondes. L'âge des prix s'affiche s'ils ont plus de 90 s.
+- Textes secondaires un peu plus sombres. Un seul bouton clair par page, celui de l'action principale.
 
-Exemple :
-- Avant : « Crée un ordre de vente au Bazaar : tu gagnes 7,2% de plus qu'en vendant tout de suite, mais compte 9 h. »
-- Maintenant : « Mets un ordre de vente au Bazaar. Tu gagnes 7,2% de plus, compte 9 h. »
+## 4. À vérifier par toi
 
-## 3. Réglages
+1. Le vrai Hypixel avec ton modpack. J'ai testé en monde solo, avec tes vrais sacks et les vrais prix.
+2. Le passage de Farmer à Fabriquer pendant un vrai farm.
+3. Les 5 sons, à l'oreille.
+4. Les liens des Crédits. Je n'ai pas ouvert le navigateur.
+5. L'anglais, relu par un joueur anglophone.
 
-- **Affichage** : langue, taille du menu (compact, normal, grand), opacité du fond, lumière qui suit la souris, son de clic, passer l'accueil, mode léger, compteur de farm.
-- **Conseils** : taxe, slots de forge, durée de forge, temps de vente, gain minimum, petits montants, crafts AH pas encore mesurés.
-- **Notifications** : 5 sons, volume, seuil de hausse, seuil de baisse.
-- **HUD** : les fenêtres s'alignent quand tu les déplaces, un bouton les remet au départ.
+## 5. Plugins et agents
 
-## 4. Pendant que tu joues
+Aucun plugin ajouté.
 
-- **Compteur de farm** : gain total et gain par heure. Les pauses ne comptent pas. Éteint au départ, à activer dans Affichage.
-- **Notifications** : image de l'item et titre plus clair (« Enchanted Coal en hausse, +24% »).
-- **Suivi à l'écran** : image de chaque ressource, quantité en vert quand tu as tout.
+## 6. Études suivies
 
-## 5. Prix suspects
+- [Hiérarchie visuelle](https://www.nngroup.com/articles/visual-hierarchy-ux-definition/) : 3 niveaux de contraste au plus, 2 éléments forts au plus.
+- [Détail à la demande](https://www.nngroup.com/articles/progressive-disclosure/) : l'essentiel d'abord, 2 niveaux au plus.
+- [Ce que les gens lisent](https://www.nngroup.com/articles/how-little-do-users-read/) : environ 20 % du texte.
+- [Écrire pour une interface, Apple](https://developer.apple.com/design/human-interface-guidelines/writing) : expliquer seulement si le nom ne suffit pas.
 
-- Deux niveaux : **suspect** (losange orange) et **à surveiller**.
-- Un bandeau dans la fiche explique pourquoi.
-- Sur tes sacks : 5 ou 6 crafts marqués suspects, au lieu de 18 sur 21 avant.
+## 7. Revenir en arrière
 
-## 6. Design et animations
-
-- La pastille glisse d'un onglet à l'autre, et aussi dans les réglages, les sacks et les filtres.
-- Les pages et les infobulles arrivent en fondu.
-- Les courbes de prix ont un dégradé et un point sur la valeur survolée.
-- Les infobulles des réglages ne s'affichent plus si le texte est déjà visible en entier.
-
-## 7. Raccourcis
-
-- **Tab** et **Maj + Tab** : onglet suivant ou précédent.
-- **Clic droit > Copier le prix** : colle-le dans le jeu quand tu mets en vente.
-
-## 8. Bugs corrigés
-
-- La durée de forge comptait toujours 7 slots, même si tu en avais réglé moins.
-- Beaucoup trop d'items étaient marqués suspects.
-
-## 9. Ce que je n'ai pas touché
-
-Le calcul des crafts (jamais à perte), la lecture des sacks, la grille de Vendre, le tableau de Prix, le logo et l'écran d'accueil.
-
-## 10. À vérifier par toi
-
-1. Le mod sur le vrai Hypixel avec ton modpack. Je n'ai testé que dans un monde solo, avec tes vrais sacks et les vrais prix.
-2. Les 5 sons, à l'oreille.
-3. Le compteur de farm pendant une vraie session.
-4. Le silence en donjon.
-5. L'anglais, relu par un joueur anglophone avant la sortie.
-
-## 11. Idées pour la suite
-
-- Récapitulatif de fin de session : ce que tu as gagné, farmé et vendu.
-- Page Modrinth : textes et captures dans les deux langues.
-- Confirmer les règles d'Hypixel sur les mods avant la sortie publique.
-
-## Revenir en arrière
-
-Chaque lot est un commit séparé sur `labo`. Dis-moi ce que tu n'aimes pas, je retire seulement ça.
+Chaque lot est un commit séparé sur `labo` : je peux en retirer un seul. La version de `main` (2.2.0) est intacte.
