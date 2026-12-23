@@ -42,7 +42,7 @@ public final class SkyFlipScreen extends Screen {
             DARK = new Fill(150, 0xF52E394B, 0xF5161B24, 0.5, 0xF50E1218, 0x40D6DEEA),
             TOOL = new Fill(120, 0xE0263042, 0xD8202836, 0.5, 0xD1181E29, 0x2ED6DEEA),
             HOVER = Fill.flat(0x14FFFFFF, 0), SHINE = Fill.flat(0x40FFFFFF, 0), KNOB = Fill.flat(0xFF12161D, 0), KNOB_OFF = Fill.flat(0xFFC2CAD6, 0);
-    private static final int M = 24, TOP = 122;           // marge dans la fenetre, haut du contenu
+    private static final int M = 24, TOP = 122, TOOLS = 115;           // marge dans la fenetre, haut du contenu
     private static final Icon[] TAB_ICONS = {Icon.SELL, Icon.CRAFT, Icon.FARM, Icon.PRICE, Icon.PIN, Icon.GEAR},
             SET_ICONS = {Icon.SACK, Icon.BELL, Icon.LIST, Icon.HUD, Icon.GEAR, Icon.PRICE, Icon.CMDS, Icon.INFO};
 
@@ -720,7 +720,7 @@ public final class SkyFlipScreen extends Screen {
             int col = Canvas.mix(hov ? TEXT : SOFT, INK, a);
             c.icon(TAB_ICONS[i], x + 18, M + 25, 24, col);
             if (txt) c.text(lab, x + 52, M + 37, 18, on, col);
-            else if (hov) tip(lab, List.of());
+            if (hov && !on) tip(lab, List.of(Ui.Line.of(Ui.TABS[i][2], Ui.Tone.DIM)));
             x -= 4;
         }
     }
@@ -840,7 +840,7 @@ public final class SkyFlipScreen extends Screen {
     private void drawCraft() {
         int right = c.w - M, y = 208, h = c.h - M - y, n = 0;
         for (Ui.Section s : pg.sections()) if (!s.title().startsWith("Masqués")) n += s.size();
-        filters(titleBar(n), right - 6, 135, 340);
+        filters(titleBar(n), right - 6, TOOLS, 340);
         boolean open = cur != null;
         if (open) benchCard = cur;
         if (open != benchOpen) { benchOpen = open; reveal = true; }
@@ -990,25 +990,25 @@ public final class SkyFlipScreen extends Screen {
         return x - 14;
     }
 
-    /** Titre, nombre d'items, fraicheur des prix, filtres actifs ; retourne la place libre a droite. */
     private int titleBar(int n) {
         Config cfg = client.config();
-        c.text(pg.title(), M + 6, 159, 60, true, TEXT);
-        int tx = M + 28 + c.tw(pg.title(), 60, true);
-        String count = n + (n > 1 ? " items" : " item") + (total > 0 && pageId.equals("sell") ? ", " + Fmt.coins(total) + " en tout" : total > 0 && pageId.equals("craft") ? ", +" + Fmt.coins(total) + " si tu fais tout" : "");
-        c.text(count, tx, 148, 18, false, TEXT);
-        long age = client.pricesAgeSec();
-        String upd = age < 0 ? "Chargement des prix..." : "Prix mis à jour il y a " + age + " s";
-        int end = tx + Math.max(c.tw(count, 18, false), 18 + c.tw(upd, 16, false));
+        c.text(pg.title(), M + 6, 140, 56, true, TEXT);
+        String s = n > 1 ? "s" : "", say = pageId.equals("sell") ? n + " item" + s + " de tes sacks et coffres, " + Fmt.coins(total) + " en tout"
+                : pageId.equals("craft") ? n + " item" + s + " à faire avec ce que tu as dans tes sacks" + (total > 0 ? ", +" + Fmt.coins(total) + " si tu fais tout" : "")
+                : "Ce qui monte et ce qui baisse au marché, " + n + " item" + s;
+        c.text(say, M + 8, 184, 18, false, 0xFFD5DAE2);
         if (pg.hidden() > 0) {                                // un filtre actif se voit et s'enleve d'un clic
             String hid = pg.hidden() + (pg.hidden() > 1 ? " cachés, tout afficher" : " caché, tout afficher");
-            boolean hov = zone(tx - 8, 160, c.tw(hid, 16, false) + 16, 26, () -> { cfg.search = ""; cfg.hideRisky = false; changed(); });
-            c.text(hid, tx, 172, 16, false, hov ? TEXT : WARN);
-            return Math.max(end, tx + c.tw(hid, 16, false)) + 30;
+            int hx = M + 32 + c.tw(say, 18, false);
+            boolean hov = zone(hx - 8, 170, c.tw(hid, 18, false) + 16, 28, () -> { cfg.search = ""; cfg.hideRisky = false; changed(); });
+            c.text(hid, hx, 184, 18, false, hov ? TEXT : WARN);
         }
-        c.box(tx, 168, 9, 9, 5, Fill.flat(age >= 0 && age < 90 ? GOOD : WARN, 0));
-        c.text(upd, tx + 18, 172, 16, false, TEXT);
-        return end + 30;
+        long age = client.pricesAgeSec();
+        String upd = age < 0 ? "Chargement des prix..." : "Prix mis à jour il y a " + age + " s";
+        int ux = c.w - M - 8 - c.tw(upd, 16, false);
+        c.box(ux - 18, 180, 9, 9, 5, Fill.flat(age >= 0 && age < 90 ? GOOD : WARN, 0));
+        c.text(upd, ux, 184, 16, false, TEXT);
+        return M + 36 + c.tw(pg.title(), 56, true);
     }
 
     private void drawSell() {
@@ -1018,8 +1018,8 @@ public final class SkyFlipScreen extends Screen {
         int left = titleBar(sellCount);
         // outils, de droite a gauche
         boolean bl = sellSack.equals(BL);
-        int x = tool("bl", blCount > 0 ? "Masqués " + blCount : "Masqués", Icon.HIDE, null, right - 6, 135, bl, () -> showSack(bl ? "" : BL));
-        filters(left, x, 135, 340);
+        int x = tool("bl", blCount > 0 ? "Masqués " + blCount : "Masqués", Icon.HIDE, null, right - 6, TOOLS, bl, () -> showSack(bl ? "" : BL));
+        filters(left, x, TOOLS, 340);
         // sacks
         c.box(M, y, SACKS_W, h, 26, GLASS);
         market(M + 14, y + 14, SACKS_W - 28);
@@ -1673,7 +1673,7 @@ public final class SkyFlipScreen extends Screen {
         int right = c.w - M, y = 208, h = c.h - M - 62 - y, x = M + 12, w = right - 12 - x, n = 0;
         for (Ui.Section s : pg.sections()) if (s.title().startsWith("Tout")) n += s.size();
         int left = titleBar(n);
-        filters(left, right - 6, 135, 340);
+        filters(left, right - 6, TOOLS, 340);
         c.box(M, y, right - M, h, 26, GLASS);
         List<It> its = items(w);
         if (its.isEmpty()) { drawList(x, y, w, h); return; }
@@ -2057,8 +2057,8 @@ public final class SkyFlipScreen extends Screen {
         py += 56;
         String[] s = {"1. Tape /sacks et ouvre chaque sack une fois.",
                 "2. Vendre : ce que valent tes items et comment les vendre.",
-                "3. Crafts : quoi fabriquer, étape par étape.",
-                "4. À farmer : ce qu'il te manque pour un craft rentable.",
+                "3. Fabriquer : quoi fabriquer, étape par étape.",
+                "4. Farmer : ce qu'il te manque pour un craft rentable.",
                 "5. Suivre à l'écran : l'étape en cours s'affiche en jeu."};
         for (String l : s) say(l, x + 36, w - 72, 0xFFD5DAE2);
     }

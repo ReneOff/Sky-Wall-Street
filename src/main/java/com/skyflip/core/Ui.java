@@ -109,7 +109,9 @@ public final class Ui {
 
     /** Onglets (id, libelle) dans l'ordre d'affichage. */
     public static final String[][] TABS = {
-            {"sell", "Vendre"}, {"craft", "Crafts"}, {"farm", "À farmer"}, {"alerts", "Prix"}, {"pins", "Suivis"}, {"settings", "Réglages"}
+            {"sell", "Vendre", "Ce que valent tes items et comment les vendre."}, {"craft", "Fabriquer", "Ce que tu peux faire avec ce que tu as déjà."},
+            {"farm", "Farmer", "Ce qu'il te manque pour un craft rentable."}, {"alerts", "Prix", "Ce qui monte et ce qui baisse au marché."},
+            {"pins", "Suivis", "Les items et les crafts que tu gardes à l'oeil."}, {"settings", "Réglages", "Sacks, notifications, affichage et guide."}
     };
     /** Pages rangees dans l'onglet Reglages. */
     public static final String[][] SETTINGS = {

@@ -16,9 +16,9 @@ Le jar est dans `build\libs\skyflip-2.3.0.jar` (PAS le `-sources`). Mets-le dans
 `/sws` ouvre l'ecran d'accueil : clique sur le logo pour entrer (Echap pour fermer). Les onglets sont en haut.
 - Vendre : tes items ranges par sack ("Hors des sacks" = inventaire, ender chest, backpacks), le total, et en bas quoi faire de l'item choisi.
   Le detail dit quoi faire, combien tu recois et montre la courbe de prix ; l'endroit ou l'item est range est ecrit sous son nom.
-- Crafts : ce que tu peux fabriquer tout de suite. Grille pleine page (tous, a la main, forge). Un clic deplie
+- Fabriquer : ce que tu peux fabriquer tout de suite. Grille pleine page (tous, a la main, forge). Un clic deplie
   les etapes a droite : ce que tu mets, une fleche, ce que tu obtiens. Croix ou nouveau clic : le volet se referme. Clic sur un resultat : sa recette dans le jeu.
-- A farmer : nombre de crafts, tableau Il faut / Tu as / Reste (ce qui manque en premier), puis ce qu'il faudra fabriquer.
+- Farmer : nombre de crafts, tableau Il faut / Tu as / Reste (ce qui manque en premier), puis ce qu'il faudra fabriquer.
 - Prix : hausses, baisses et courbes. Suivis : tes items suivis et leur etape en cours.
 - Reglages : une colonne a gauche mene a Sacks (contenu lu, rangements, ce qu'il reste a ouvrir), Notifications, Historique,
   HUD (position, taille et opacite des fenetres), Affichage (langue, taille du menu, mode leger), Conseils (taxe, forge, limites), Guide et Credits (auteur, sources des donnees, licences).
@@ -33,7 +33,7 @@ Echap ferme le mod. Il rouvre exactement ou tu l'as laisse (onglet, item, detail
 La recherche, elle, se vide quand tu changes d'onglet ou fermes le mod.
 
 ### Suivre un craft
-"Suivre a l'ecran" (Crafts ou A farmer) affiche l'etape en cours pendant que tu joues. Elle avance toute seule des que tu possedes
+"Suivre a l'ecran" (Fabriquer ou Farmer) affiche l'etape en cours pendant que tu joues. Elle avance toute seule des que tu possedes
 ce qu'elle demande : ressources reunies, puis chaque craft ou forge, jusqu'au resultat.
 
 ### Ender chest et backpacks
@@ -59,6 +59,8 @@ sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, g
 - Un Guide explique les mots du marché, les signes du mod et les raccourcis.
 
 **Plus simple à comprendre**
+- « Crafts » devient « Fabriquer », « À farmer » devient « Farmer ».
+- Chaque page dit sous son titre ce qu'elle montre. Survole un onglet pour voir à quoi il sert.
 - « Épingles » devient « Suivis », « Blacklister » devient « Masquer ».
 - Tous les conseils ont été réécrits en phrases courtes.
 - Deux niveaux de doute sur un prix : suspect ou à surveiller. Le bandeau te dit pourquoi.

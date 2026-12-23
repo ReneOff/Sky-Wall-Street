@@ -69,7 +69,7 @@ public final class Views {
 
     // ------------------------------------------------------------------ EPINGLES
 
-    public static final String[][] PIN_PAGES = {{"sell", "Vendre"}, {"craft", "Crafts"}, {"farm", "À farmer"}, {"alerts", "Prix"}};
+    public static final String[][] PIN_PAGES = {{"sell", "Vendre"}, {"craft", "Fabriquer"}, {"farm", "Farmer"}, {"alerts", "Prix"}};
 
     /** Page des items epingles, regroupes par onglet d'origine. Un item qui n'est plus propose reste visible (grise) pour pouvoir le desepingler. */
     private static Page pins(Ctx c, Map<String, Page> m) {
@@ -102,7 +102,7 @@ public final class Views {
                                 if (found == null && k.kind().equals("item") && Ids.norm(k.id()).equals(id)) {
                                     List<Line> tip = new ArrayList<>();
                                     tip.add(Line.of(pp[0].equals("farm") && other[0].equals("craft")
-                                            ? "Tu as tout. Va dans Crafts pour le fabriquer."
+                                            ? "Tu as tout. Va dans Fabriquer pour le fabriquer."
                                             : "Il est maintenant dans l'onglet " + other[1] + ".", Tone.GOOD));
                                     tip.addAll(k.tip());
                                     found = new Card(k.kind(), k.id(), k.title(), k.badge(), "prêt : " + other[1], Tone.GOOD, k.warn(), k.value(), tip, k.parts())
@@ -112,7 +112,7 @@ public final class Views {
                 if (found == null) {
                     List<Line> why = new ArrayList<>();
                     if (why.isEmpty() && pp[0].equals("farm") && c.cfg().farmBlacklist != null && c.cfg().farmBlacklist.contains(id))
-                        why.add(Line.of("Tu l'as masqué dans À farmer.", Tone.WARN));
+                        why.add(Line.of("Tu l'as masqué dans Farmer.", Tone.WARN));
                     if (why.isEmpty() && c.advisor() != null && (pp[0].equals("farm") || pp[0].equals("craft")))
                         for (String w : c.advisor().whyNot(id, c.sack(), x -> nm(c, x))) why.add(Line.of(w, Tone.WARN));
                     if (why.isEmpty()) why.add(Line.of("Ses ingrédients servent à un craft plus rentable.", Tone.WARN));
@@ -309,7 +309,7 @@ public final class Views {
                 if (use != null) {
                     tip.add(Line.of("Mieux : " + (use.forge() ? "forger " : "crafter ") + nm(c, use.item()), Tone.GOOD, use.item()));
                     det.add(Line.h("Mieux : un craft"));
-                    det.add(Line.of((use.forge() ? "Forger " : "Crafter ") + nm(c, use.item()) + " rapporte " + Fmt.coinsExact(use.profit()) + " de plus (onglet Crafts)", Tone.GOOD, use.item()));
+                    det.add(Line.of((use.forge() ? "Forger " : "Crafter ") + nm(c, use.item()) + " rapporte " + Fmt.coinsExact(use.profit()) + " de plus (onglet Fabriquer)", Tone.GOOD, use.item()));
                 }
                 tip.add(Line.of("Clique pour le détail", Tone.DIM));
                 (npc < cfg.minRowCoins ? other : sell).add(item(c, id, Fmt.coins(npc), shortQ(qty) + " PNJ", Tone.NORMAL, false, npc, tip).withDetail(det, List.of(), 0).withSale(qty, 0));
@@ -355,7 +355,7 @@ public final class Views {
                     String l1 = (use.forge() ? "Forger " : "Crafter ") + nm(c, use.item()) + " rapporte " + Fmt.coinsExact(use.profit()) + " de plus";
                     tip.add(Line.of("Mieux : " + (use.forge() ? "forger " : "crafter ") + nm(c, use.item()), Tone.GOOD, use.item()));
                     det.add(Line.h("Mieux : un craft"));
-                    det.add(Line.of(l1 + " (onglet Crafts)", Tone.GOOD, use.item()));
+                    det.add(Line.of(l1 + " (onglet Fabriquer)", Tone.GOOD, use.item()));
                 }
                 addRisk(det, reasons);
                 tip.add(Line.of("Clique pour le détail", Tone.DIM));
@@ -383,7 +383,7 @@ public final class Views {
                 if (use != null) {
                     tip.add(Line.of("Mieux : " + (use.forge() ? "forger " : "crafter ") + nm(c, use.item()), Tone.GOOD, use.item()));
                     det.add(Line.h("Mieux : un craft"));
-                    det.add(Line.of((use.forge() ? "Forger " : "Crafter ") + nm(c, use.item()) + " rapporte " + Fmt.coinsExact(use.profit()) + " de plus (onglet Crafts)", Tone.GOOD, use.item()));
+                    det.add(Line.of((use.forge() ? "Forger " : "Crafter ") + nm(c, use.item()) + " rapporte " + Fmt.coinsExact(use.profit()) + " de plus (onglet Fabriquer)", Tone.GOOD, use.item()));
                 }
                 List<Risk.Reason> reasons = risk(c, id);
                 addRisk(det, reasons);
@@ -504,8 +504,8 @@ public final class Views {
         }
         cards.sort(Comparator.comparingDouble(Card::value).reversed());
         String empty = c.advisor() == null ? "Données en chargement (" + c.status() + ")."
-                : "Aucun craft rentable avec ce que tu as. Regarde À farmer ou Vendre.";
-        return new Page("craft", "Crafts", "Faisable avec ce que tu as." + (allForges > 0 ? " Forges : ~" + Fmt.duration(allForges) + " (" + c.cfg().forgeSlots + " slots)" : ""),
+                : "Aucun craft rentable avec ce que tu as. Regarde Farmer ou Vendre.";
+        return new Page("craft", "Fabriquer", "Faisable avec ce que tu as." + (allForges > 0 ? " Forges : ~" + Fmt.duration(allForges) + " (" + c.cfg().forgeSlots + " slots)" : ""),
                 new String[]{}, new int[]{},
                 List.of(Section.ofCards("Crafts et forges", "", false, false, cards)),
                 empty, "craft", 0);
@@ -703,8 +703,8 @@ public final class Views {
         List<Card> blCards = new ArrayList<>();
         for (String id : bl)
             blCards.add(new Card("item", id, nm(c, id), "", "retirer", Tone.DIM, false, 0,
-                    List.of(Line.of("Masqué : cet item n'est plus proposé dans À farmer.", Tone.WARN)), List.of()));
-        return new Page("farm", "À farmer", "Rentable, mais il te manque des ingrédients.",
+                    List.of(Line.of("Masqué : cet item n'est plus proposé dans Farmer.", Tone.WARN)), List.of()));
+        return new Page("farm", "Farmer", "Des crafts rentables. Il manque des ressources dans tes sacks.",
                 new String[]{}, new int[]{},
                 List.of(Section.ofCards(NEAR, "Il ne te manque qu'un seul ingrédient.", true, false, near),
                         Section.ofCards("Items à atteindre", "", false, false, simple),
@@ -990,7 +990,7 @@ public final class Views {
             {"Plus vite"},
             {"Une lettre", "Cherche tout de suite, sans cliquer."},
             {"Tab", "Onglet suivant. Maj et Tab : onglet précédent."},
-            {"Flèches", "Item précédent ou suivant dans Crafts et dans un détail."},
+            {"Flèches", "Item précédent ou suivant dans Fabriquer et dans un détail."},
             {"Clic droit", "Suivre, masquer, copier le prix, ouvrir au Bazaar, créer une alerte."},
             {"Échap", "Ferme le menu. Il rouvre au même endroit."},
             {"Commandes"},

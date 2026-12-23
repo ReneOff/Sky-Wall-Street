@@ -220,7 +220,8 @@ public final class SkyFlipClient implements ClientModInitializer {
         String title = id;
         for (String[][] l : new String[][][]{Ui.TABS, Ui.SETTINGS}) for (String[] t : l) if (t[0].equals(id)) title = t[1];
         return new Ui.Page(id, title, switch (id) {
-                    case "notifs", "hud" -> "";
+                    case "hud" -> "";
+                    case "notifs" -> "Ce qui te prévient pendant que tu joues.";
                     case "prefs" -> "La taille et l'allure du menu.";
                     case "calc" -> "Ce que le mod suppose pour te conseiller.";
                     default -> status;

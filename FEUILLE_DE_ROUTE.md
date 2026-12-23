@@ -6,7 +6,7 @@ Rien n'est publié : `main` et `dev` n'ont pas bougé. Pour chaque point, tu as 
 
 | Nouveau | Où le voir |
 |---|---|
-| Écran de bienvenue tant qu'aucun sack n'est lu, avec les étapes à suivre | Vendre, Crafts, À farmer |
+| Écran de bienvenue tant qu'aucun sack n'est lu, avec les étapes à suivre | Vendre, Fabriquer, Farmer |
 | Guide : mots du marché (BZ, AH, BIN, taxe), signes du mod, raccourcis | Réglages > Guide |
 | Mod en anglais. La langue suit celle de Minecraft pour un nouveau joueur, tu restes en français | Réglages > Affichage |
 | Chargement : des cases grises à la place d'une page vide | À l'ouverture, avant l'arrivée des prix |
@@ -15,12 +15,16 @@ Rien n'est publié : `main` et `dev` n'ont pas bougé. Pour chaque point, tu as 
 
 | Avant | Maintenant |
 |---|---|
+| Crafts | Fabriquer |
+| À farmer | Farmer |
 | Épingles, Épingler | Suivis, Suivre |
 | Blacklister, Blacklist | Masquer, Masqués |
 | Commandes | Guide |
 | Ouverture | Affichage |
 | Achat instantané, vente instantanée | Achat direct, vente directe |
 | Marge ordre à ordre | Acheter puis revendre |
+
+Chaque page explique ce qu'elle montre, juste sous son titre : « 27 items à faire avec ce que tu as dans tes sacks, +46 M si tu fais tout ». Survole un onglet pour voir à quoi il sert.
 
 Environ 90 phrases raccourcies. Règle suivie : une idée par phrase, le verbe d'abord, pas de jargon.
 
