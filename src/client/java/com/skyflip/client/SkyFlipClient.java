@@ -111,6 +111,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     volatile Visits.Change visit;
     /** Ticks avant d'ouvrir l'accueil : laisse le chat se fermer. */
     private volatile int openIn = 0;
+    private volatile boolean openHud;   // /sws hud : l'editeur au lieu du mod
 
     @Override
     public void onInitializeClient() {
@@ -150,8 +151,8 @@ public final class SkyFlipClient implements ClientModInitializer {
         });
         // [API MC] scan du GUI des sacks + ouverture differee de l'interface
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            while (openKey.consumeClick()) openIn = 1;   // [API MC] ne compte pas pendant qu'un menu ou le chat est ouvert
-            if (openIn > 0 && --openIn == 0) mc.gui.setScreen(cfg.skipSplash ? new SkyFlipScreen(this, cfg.place.page) : new SplashScreen(this)); // [API MC] documente pour 26.2
+            while (openKey.consumeClick()) { openIn = 1; openHud = false; }   // [API MC] ne compte pas pendant qu'un menu ou le chat est ouvert
+            if (openIn > 0 && --openIn == 0) mc.gui.setScreen(openHud ? SkyFlipScreen.hud(this) : cfg.skipSplash ? new SkyFlipScreen(this, cfg.place.page) : new SplashScreen(this)); // [API MC] documente pour 26.2
             if (++tick % 10 != 0) return;
             Canvas.language(!mc.options.languageCode.startsWith("fr")); // [API MC] la langue du jeu
             if (tick % 20 == 0) try { fighting = inFight(mc); } catch (Throwable t) { fighting = false; }
@@ -446,7 +447,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             double h = meter.perHour();
             List<Toasts.GoalRow> rows = new ArrayList<>();
             for (var e : meter.top(3)) rows.add(new Toasts.GoalRow(e.getKey(), itemName(e.getKey()), "+" + Toasts.num(e.getValue()), false));
-            out.add(new Toasts.Goal("Farm", (meter.coins() < 0 ? "" : "+") + Fmt.coins(meter.coins()), Double.isNaN(h) ? "Calcul du gain par heure..." : Fmt.coins(h) + " par heure, depuis " + Fmt.duration(meter.activeMs() / 1000), rows, "", false));
+            out.add(new Toasts.Goal("farm", "Farm", (meter.coins() < 0 ? "" : "+") + Fmt.coins(meter.coins()), Double.isNaN(h) ? "Calcul du gain par heure..." : Fmt.coins(h) + " par heure, depuis " + Fmt.duration(meter.activeMs() / 1000), rows, "", false));
         }
         synchronized (lock) {
             for (Map.Entry<String, Track> e : cfg.tracks.entrySet()) {
@@ -458,7 +459,8 @@ public final class SkyFlipClient implements ClientModInitializer {
                     rows.add(new Toasts.GoalRow(s.item, itemName(s.item), Toasts.num(have) + " / " + Toasts.num(need), have >= need));
                 }
                 Track.Step next = t.next();
-                out.add(new Toasts.Goal(itemName(e.getKey().substring(e.getKey().indexOf('|') + 1)), t.stage() + " / " + t.stages(), stageName(t), rows,
+                String id = e.getKey().substring(e.getKey().indexOf('|') + 1);
+                out.add(new Toasts.Goal(id, itemName(id), t.stage() + " / " + t.stages(), stageName(t), rows,
                         next == null ? "" : "Ensuite : " + (next.kind.equals("FORGE") ? "forger " : "fabriquer ") + itemName(next.item), t.finishedAt > 0));
             }
         }
@@ -1363,7 +1365,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     // ---------------------------------------------------------------- commandes
 
     /** Sous-commandes proposees avec Tab apres "/sws " : seulement ce que le menu ne sait pas faire. */
-    static final String[] SUBS = {"tax", "icons", "config", "dump"};
+    static final String[] SUBS = {"hud", "tax", "icons", "config", "dump"};
 
     /** Autocompletion : 1er mot = sous-commande ; puis cles de reglage (config). */
     private java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggest(com.mojang.brigadier.suggestion.SuggestionsBuilder b) {
@@ -1405,7 +1407,7 @@ public final class SkyFlipClient implements ClientModInitializer {
                 }
                 case "config" -> configCmd(p);
                 case "dump" -> dump();
-                default -> openIn = 2;
+                default -> { openHud = sub.equals("hud"); openIn = 2; }
             }
         } catch (Exception e) {
             say("§cErreur : " + e);

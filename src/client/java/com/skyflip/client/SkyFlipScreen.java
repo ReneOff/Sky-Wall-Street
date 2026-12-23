@@ -128,6 +128,14 @@ public final class SkyFlipScreen extends Screen {
         client.menuOpened();
     }
 
+    /** /sws hud : l'editeur tout de suite ; « Terminé » revient au jeu et le mod rouvrira la ou il etait. */
+    static SkyFlipScreen hud(SkyFlipClient client) {
+        SkyFlipScreen s = new SkyFlipScreen(client, "hud");
+        s.backPage = "";
+        s.todo = null;
+        return s;
+    }
+
     // ---------------------------------------------------------------- cycle de vie
 
     /** Valeur du flou du joueur avant ouverture du mod (null = rien a restaurer). */
@@ -162,7 +170,7 @@ public final class SkyFlipScreen extends Screen {
 
     private void savePlace() {
         Config k = client.config();
-        if (todo == null) {
+        if (todo == null && !backPage.isEmpty()) {
             Config.Place p = new Config.Place();
             p.page = pageId;
             p.item = cur == null || pageId.equals("alerts") ? selKey : key(curOrg, cur);
@@ -362,7 +370,7 @@ public final class SkyFlipScreen extends Screen {
         if (id.equals("settings")) id = settings() ? pageId : "sacks";
         if (using()) client.use("");
         if (id.equals(pageId)) return;
-        if (id.equals("hud")) backPage = pageId;
+        if (id.equals("hud")) { backPage = pageId; wasDown = true; hudSel = -1; }
         pageId = id;
         todo = null;
         client.config().search = "";
@@ -614,7 +622,7 @@ public final class SkyFlipScreen extends Screen {
         c.begin(g);
         mx = c.fromGui(mouseX);
         my = c.fromGui(mouseY);
-        if (pageId.equals("hud")) drawHudEditor(g, mouseX, mouseY);
+        if (pageId.equals("hud")) { drawHudEditor(g, mouseX, mouseY); drawTooltip(); }
         else {
             c.window();
             mx -= c.ox;
@@ -2676,48 +2684,84 @@ public final class SkyFlipScreen extends Screen {
     // ---------------------------------------------------------------- editeur HUD (le jeu reste visible derriere)
 
     private String backPage = "sell";
-    private boolean dragging, dragGoal;
+    private boolean dragging, sliding, wasDown = true;   // le clic qui ouvre l'editeur n'attrape rien
     private int dragDx, dragDy, dragCX, dragCY;  // coin tire : -1 gauche/haut, +1 droite/bas ; 0 = on deplace la fenetre
     private int hudZoom;                         // crans de molette pas encore appliques
-    private int hudSel;                          // 0 rien, 1 notifications, 2 suivi A farmer
+    private int hudSel = -1;                     // fenetre choisie : 0 = notifications, puis les crafts suivis ; -1 = aucune
     private double fixX, fixY, dragWL, dragHL;   // coin oppose (fixe pendant l'etirement), largeur et hauteur a l'echelle 1
 
-    private static double stepD(double v, double d) { return Math.max(0, Math.min(1, Math.round((v + d) * 10) / 10.0)); }
-
-    /** gx, gy : souris en pixels GUI, comme les popups ; les reglages sont dessines sur la toile. */
-    /** Aimante une fenetre aux bords (8 pixels) et au centre de l'ecran. */
-    static int snap(int at, int size, int screen) {
+    /** Aimante une fenetre aux bords (8 pixels), au centre de l'ecran et aux autres fenetres (box = {debut, taille} de chacune). */
+    static int snap(int at, int size, int screen, List<int[]> others) {
         for (int to : new int[]{8, (screen - size) / 2, screen - size - 8}) if (Math.abs(at - to) <= 5) return to;
+        for (int[] o : others) for (int to : new int[]{o[0], o[0] + o[1] + 3, o[0] - size - 3}) if (Math.abs(at - to) <= 3 && to >= 0 && to + size <= screen) return to;
         return Math.max(0, Math.min(screen - size, at));
     }
 
+    /** Reglages d'une fenetre. */
+    private Config.Hud hudOf(int i, List<Toasts.Win> wins) {
+        Config k = client.config();
+        Config.Hud h = new Config.Hud();
+        if (i == 0) { h.x = k.hudX; h.y = k.hudY; h.scale = k.hudScale; h.alpha = k.hudAlpha; return h; }
+        Toasts.Win w = wins.get(i - 1);
+        h.x = (w.x() + 0.01) / this.width; h.y = (w.y() + 0.01) / this.height; h.scale = w.scale(); h.alpha = w.alpha();
+        return h;
+    }
+
+    /** Enregistre ; le prochain craft suivi prendra la place, la taille et l'opacite de la derniere fenetre reglee. */
+    private void setHud(int i, List<Toasts.Win> wins, Config.Hud h) {
+        Config k = client.config();
+        if (i == 0) { k.hudX = h.x; k.hudY = h.y; k.hudScale = h.scale; k.hudAlpha = h.alpha; return; }
+        for (int j = 1; j <= wins.size(); j++) {   // tous gardent leur place : bouger l'un ne deplace pas les autres
+            String key = wins.get(j - 1).goal().key();
+            if (key.isEmpty()) continue;
+            if (j == i) k.goalHud.put(key, h); else k.goalHud.putIfAbsent(key, hudOf(j, wins));
+        }
+        k.goalX = h.x; k.goalY = h.y; k.goalScale = h.scale; k.goalAlpha = h.alpha;
+    }
+
+    /** gx, gy : souris en pixels GUI, comme les fenetres ; les reglages sont dessines sur la toile. */
     private void drawHudEditor(GuiGraphicsExtractor g, int gx, int gy) {
         Config k = client.config();
         c.end();
         int[] b1 = client.toasts.drawSample(g, k, this.width, this.height);
-        int[] b2 = client.toasts.drawGoalSample(g, k, this.width, this.height);
+        List<Toasts.Win> wins = client.toasts.layout(g, k, client.toasts.shown(true), this.width, this.height);
+        for (Toasts.Win w : wins) client.toasts.drawGoal(g, w);
         c.begin(g);
-        int[][] r = {null, {(int) (k.hudX * this.width), (int) (k.hudY * this.height), b1[0], b1[1]},
-                {(int) (k.goalX * this.width), (int) (k.goalY * this.height), b2[0], b2[1]}};
-        int over = inBox(r[1], gx, gy, 3) ? 1 : inBox(r[2], gx, gy, 3) ? 2 : 0;
+        List<int[]> r = new ArrayList<>();
+        r.add(new int[]{(int) (k.hudX * this.width), (int) (k.hudY * this.height), b1[0], b1[1]});
+        for (Toasts.Win w : wins) r.add(w.box());
+        if (hudSel >= r.size()) { hudSel = -1; dragging = sliding = false; }   // un craft vient de se finir
+        int over = hudSel >= 0 && inBox(r.get(hudSel), gx, gy, 3) ? hudSel : -1;
+        for (int i = r.size() - 1; i >= 0 && over < 0; i--) if (inBox(r.get(i), gx, gy, 1)) over = i;
+        for (int i = 0; i < r.size(); i++) if (i != hudSel) {
+            frame(r.get(i), over == i ? 0xB0F0E6E1 : 0x60C2CAD6);
+            String name = i == 0 ? "Notifications" : wins.get(i - 1).goal().key().isEmpty() ? "Crafts suivis" : "";
+            c.text(name, c.fromGui(r.get(i)[0]) - 6, c.fromGui(r.get(i)[1] + r.get(i)[3]) + 24, 18, true, TEXT);
+        }
+        boolean down = keys.leftDown(), press = down && !wasDown;
+        wasDown = down;
         int[] pr = null;
-        for (int i = 1; i <= 2; i++) {
-            int x = c.fromGui(r[i][0]) - 6, y = c.fromGui(r[i][1]) - 6, w = c.fromGui(r[i][2]) + 12, h = c.fromGui(r[i][3]) + 12;
-            int col = hudSel == i ? 0xFFF0E6E1 : over == i ? 0xB0F0E6E1 : 0x60C2CAD6;
-            c.rect(x, y, w, 2, col); c.rect(x, y + h - 2, w, 2, col); c.rect(x, y, 2, h, col); c.rect(x + w - 2, y, 2, h, col);
-            if (hudSel != i) { c.text(i == 1 ? "Notifications" : "Crafts suivis", x, y + h + 18, 18, true, TEXT); continue; }
+        if (hudSel >= 0) {
+            int[] b = r.get(hudSel);
+            int x = c.fromGui(b[0]) - 6, y = c.fromGui(b[1]) - 6, w = c.fromGui(b[2]) + 12, h = c.fromGui(b[3]) + 12;
+            frame(b, 0xFFF0E6E1);
             for (int j = 0; j < 4; j++) c.box(x + (j % 2 == 0 ? -7 : w - 9), y + (j < 2 ? -7 : h - 9), 16, 16, 8, MAIN);   // poignees : tirer un coin agrandit
-            boolean goal = i == 2;
-            int pw = 176, px = Math.max(8, Math.min(c.w - pw - 8, x)), py = y + h + 12;
-            if (py + 40 > c.h - 8) py = Math.max(8, y - 52);
-            pr = new int[]{px, py, pw, 40};
-            c.box(px, py, pw, 40, 20, DARK);
-            double bg = Toasts.clampA(goal ? k.goalAlpha : k.hudAlpha);
-            for (int d = -1; d <= 1; d += 2) {
-                final double dd = d * 0.1;
-                button("op" + d, d < 0 ? "-" : "+", px + (d < 0 ? 4 : pw - 36), py + 4, 32, 32, false, () -> { if (goal) k.goalAlpha = stepD(k.goalAlpha, dd); else k.hudAlpha = stepD(k.hudAlpha, dd); changed(); });
-            }
-            c.textC("Fond " + Math.round(bg * 100) + " %", px + pw / 2.0, py + 20, 16, false, TEXT);
+            // opacite : un point a glisser, sur toute la largeur de la fenetre
+            int py = y + h + 12;
+            if (py + 40 > c.h - 8) py = y - 52 >= 8 ? y - 52 : c.h - 48;
+            pr = new int[]{x, py, w, 40};
+            Config.Hud v = hudOf(hudSel, wins);
+            String pct = Math.round(Toasts.clampA(v.alpha) * 100) + " %";
+            int tx = x + 22, tw = w - 44 - (w > 190 ? c.tw("100 %", 16, false) + 14 : 0);
+            if (press && inBox(pr, mx, my, 0)) sliding = true;
+            if (sliding && down) { v.alpha = Math.max(0, Math.min(100, Math.round((mx - tx) * 100.0 / tw))) / 100.0; setHud(hudSel, wins, v); }
+            c.box(x, py, w, 40, 20, DARK);
+            int kx = tx + (int) Math.round(tw * Toasts.clampA(v.alpha));
+            c.box(tx, py + 18, tw, 4, 2, Fill.flat(0x50C2CAD6, 0));
+            if (kx - tx >= 4) c.box(tx, py + 18, kx - tx, 4, 2, Fill.flat(0xFFF0E6E1, 0));
+            c.box(kx - 9, py + 11, 18, 18, 9, MAIN);
+            if (w > 190) c.textR(pct, x + w - 18, py + 20, 16, false, TEXT);
+            if (inBox(pr, mx, my, 0) && !sliding) tip("Opacité du fond", List.of());
         }
         String help = "Glisse pour déplacer, molette pour agrandir.", back = "Remettre au départ";
         int hw = c.tw(help, 18, false) + 160 + bw(back), hx = (c.w - hw) / 2;
@@ -2729,15 +2773,18 @@ public final class SkyFlipScreen extends Screen {
             Config d = new Config();
             k.hudX = d.hudX; k.hudY = d.hudY; k.hudScale = d.hudScale; k.hudAlpha = d.hudAlpha;
             k.goalX = d.goalX; k.goalY = d.goalY; k.goalScale = d.goalScale; k.goalAlpha = d.goalAlpha;
+            k.goalHud.clear();
             changed();
         });
-        button("hudok", "Terminé", hx + hw - 116, hy + 6, 110, 50, true, () -> switchTo(backPage));
+        button("hudok", "Terminé", hx + hw - 116, hy + 6, 110, 50, true, () -> { if (backPage.isEmpty()) onClose(); else switchTo(backPage); });
 
-        boolean down = keys.leftDown(), onPanel = pr != null && inBox(pr, mx, my, 0) || inBox(top, mx, my, 0);
-        if (down && !dragging && !onPanel) {
-            if (over != 0) {
-                int[] q = r[over];
-                hudSel = over; dragGoal = over == 2; dragging = true;
+        boolean onPanel = pr != null && inBox(pr, mx, my, 0) || inBox(top, mx, my, 0);
+        if (press && !sliding && !onPanel) {
+            hudSel = over;   // clic dans le vide : on deselectionne
+            if (over >= 0) {
+                int[] q = r.get(over);
+                double s = hudOf(over, wins).scale;
+                dragging = true;
                 // a 5 px d'un coin = etirer depuis ce coin (le coin oppose reste fixe), sinon deplacer
                 int cxk = Math.abs(gx - q[0]) <= 5 ? -1 : Math.abs(gx - (q[0] + q[2])) <= 5 ? 1 : 0;
                 int cyk = Math.abs(gy - q[1]) <= 5 ? -1 : Math.abs(gy - (q[1] + q[3])) <= 5 ? 1 : 0;
@@ -2745,43 +2792,50 @@ public final class SkyFlipScreen extends Screen {
                 dragCX = cxk; dragCY = cyk;
                 fixX = cxk > 0 ? q[0] : q[0] + q[2];
                 fixY = cyk > 0 ? q[1] : q[1] + q[3];
-                dragWL = q[2] / (dragGoal ? k.goalScale : k.hudScale);
-                dragHL = q[3] / (dragGoal ? k.goalScale : k.hudScale);
+                dragWL = q[2] / s;
+                dragHL = q[3] / s;
                 // ecart entre la souris et le coin attrape (evite un saut au premier mouvement)
                 dragDx = cxk == 0 ? gx - q[0] : gx - (cxk > 0 ? q[0] + q[2] : q[0]);
                 dragDy = cyk == 0 ? gy - q[1] : gy - (cyk > 0 ? q[1] + q[3] : q[1]);
-            } else hudSel = 0;   // clic dans le vide : on deselectionne
-        }
-        if (dragging && down) {
-            int[] q = r[dragGoal ? 2 : 1];
-            double nx, ny;
+            }
+        } else if (dragging && down) {
+            int[] q = r.get(hudSel);
+            Config.Hud v = hudOf(hudSel, wins);
             if (dragCX == 0) {
-                int sx = snap((int) (gx - dragDx), q[2], this.width), sy = snap((int) (gy - dragDy), q[3], this.height);
+                List<int[]> ox = new ArrayList<>(), oy = new ArrayList<>();
+                for (int[] o : r) if (o != q) { ox.add(new int[]{o[0], o[2]}); oy.add(new int[]{o[1], o[3]}); }
+                int sx = snap(gx - dragDx, q[2], this.width, ox), sy = snap(gy - dragDy, q[3], this.height, oy);
                 if (sx * 2 + q[2] == this.width || sx * 2 + q[2] + 1 == this.width) c.rect(c.w / 2.0 - 1, 0, 2, c.h, 0x60F0E6E1);   // repere : centre
                 if (sy * 2 + q[3] == this.height || sy * 2 + q[3] + 1 == this.height) c.rect(0, c.h / 2.0 - 1, c.w, 2, 0x60F0E6E1);
-                nx = (sx + 0.01) / this.width;   // 0,01 : l'arrondi ne perd pas un pixel
-                ny = (sy + 0.01) / this.height;
+                v.x = (sx + 0.01) / this.width;   // 0,01 : l'arrondi ne perd pas un pixel
+                v.y = (sy + 0.01) / this.height;
             } else {
-                double ns = cornerScale(gx - dragDx - fixX, gy - dragDy - fixY, dragCX, dragCY, dragWL, dragHL);
-                nx = Math.max(0, dragCX > 0 ? fixX : fixX - dragWL * ns) / this.width;
-                ny = Math.max(0, dragCY > 0 ? fixY : fixY - dragHL * ns) / this.height;
-                if (dragGoal) k.goalScale = ns; else k.hudScale = ns;
+                v.scale = cornerScale(gx - dragDx - fixX, gy - dragDy - fixY, dragCX, dragCY, dragWL, dragHL);
+                v.x = Math.max(0, dragCX > 0 ? fixX : fixX - dragWL * v.scale) / this.width;
+                v.y = Math.max(0, dragCY > 0 ? fixY : fixY - dragHL * v.scale) / this.height;
             }
-            if (dragGoal) { k.goalX = nx; k.goalY = ny; } else { k.hudX = nx; k.hudY = ny; }
+            if (dragCX != 0 || gx - dragDx != q[0] || gy - dragDy != q[1]) setHud(hudSel, wins, v);   // un simple clic ne change rien
         }
-        if (dragging && !down) { dragging = false; changed(); }   // enregistre automatiquement
-        int on = over != 0 ? over : hudSel;
-        if (hudZoom != 0 && on != 0 && !dragging) {               // molette : sur la fenetre survolee, sinon la choisie
-            double s = Math.max(0.5, Math.min(2.5, Math.round(((on == 2 ? k.goalScale : k.hudScale) + hudZoom * 0.05) * 100) / 100.0));
-            if (on == 2) k.goalScale = s; else k.hudScale = s;
+        if ((dragging || sliding) && !down) { dragging = sliding = false; changed(); }   // enregistre automatiquement
+        int on = over >= 0 ? over : hudSel;
+        if (hudZoom != 0 && on >= 0 && !dragging) {               // molette : sur la fenetre survolee, sinon la choisie
+            Config.Hud v = hudOf(on, wins);
+            v.scale = Math.max(0.5, Math.min(2.5, Math.round((v.scale + hudZoom * 0.05) * 100) / 100.0));
+            setHud(on, wins, v);
             hudSel = on;
             changed();
         }
         hudZoom = 0;
-        for (int i = 1; i <= 2 && !dragging && !down; i++) {      // agrandie pres d'un bord, elle reste a l'ecran
-            double fx = Math.max(0, this.width - r[i][2]) / (double) this.width, fy = Math.max(0, this.height - r[i][3]) / (double) this.height;
-            if (i == 2) { k.goalX = Math.min(k.goalX, fx); k.goalY = Math.min(k.goalY, fy); } else { k.hudX = Math.min(k.hudX, fx); k.hudY = Math.min(k.hudY, fy); }
+        if (!down) {      // agrandie pres d'un bord, elle reste a l'ecran (les crafts suivis : voir Toasts.layout)
+            k.hudX = Math.min(k.hudX, Math.max(0, this.width - b1[0]) / (double) this.width);
+            k.hudY = Math.min(k.hudY, Math.max(0, this.height - b1[1]) / (double) this.height);
         }
+    }
+
+    /** Contour d'une fenetre du HUD. */
+    private void frame(int[] b, int col) {
+        int x = c.fromGui(b[0]) - 6, y = c.fromGui(b[1]) - 6, w = c.fromGui(b[2]) + 12, h = c.fromGui(b[3]) + 12;
+        c.rect(x, y, w, 2, col); c.rect(x, y + h - 2, w, 2, col); c.rect(x, y, 2, h, col); c.rect(x + w - 2, y, 2, h, col);
     }
 
     /**

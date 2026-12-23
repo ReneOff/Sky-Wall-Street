@@ -1150,6 +1150,7 @@ public final class Views {
             {"Lettres", "Rechercher"},
             {"Commandes"},
             {"/sws", "Ouvrir le mod"},
+            {"/sws hud", "Régler l'affichage à l'écran"},
             {"/sws icons", "Images Hypixel ou Minecraft"},
             {"/sws dump", "Enregistre les 3 prochains sacks ouverts, pour signaler un bug"}
     };

@@ -198,6 +198,22 @@ public final class Ui {
 
     private static String norm(String s) { return s == null ? "" : s.toLowerCase(java.util.Locale.ROOT).replace('_', ' ').trim(); }
 
+    /**
+     * Place une fenetre de suivi : sous celles deja posees, puis dans une nouvelle colonne a droite quand l'ecran est plein.
+     * Boites {x, y, largeur, hauteur} ; gap = espace entre deux fenetres.
+     */
+    public static int[] place(List<int[]> taken, int x0, int y0, int w, int h, int gap, int sw, int sh) {
+        for (int x = x0; x == x0 || x + w <= sw; x += w + gap) {
+            int y = Math.max(0, Math.min(y0, sh - h));
+            for (boolean moved = true; moved; ) {
+                moved = false;
+                for (int[] b : taken) if (x < b[0] + b[2] && b[0] < x + w && y < b[1] + b[3] && b[1] < y + h) { y = b[1] + b[3] + gap; moved = true; }
+            }
+            if (y + h <= sh) return new int[]{x, y, w, h};
+        }
+        return new int[]{x0, Math.max(0, Math.min(y0, sh - h)), w, h};   // plus de place nulle part
+    }
+
     /** Tous les mots de la recherche doivent apparaitre dans le nom ou l'id. */
     static boolean matches(String query, String... fields) {
         String q = norm(query);

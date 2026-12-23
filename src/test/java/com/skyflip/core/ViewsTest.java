@@ -332,4 +332,26 @@ class ViewsTest {
         assertTrue(ids(ench, Views.GOOD_USES).contains("SWORD"));
         assertTrue(Views.uses(c, "ORE").sections().stream().noneMatch(s -> s.title().equals(Views.SELF)), "une matiere premiere se farme");
     }
+
+    @Test void fenetresDuHudSansChevauchement() {
+        List<int[]> put = new java.util.ArrayList<>();
+        for (int i = 0; i < 6; i++) put.add(Ui.place(put, 10, 100, 130, 120, 3, 960, 540));
+        for (int i = 0; i < 6; i++) for (int j = 0; j < i; j++) {
+            int[] a = put.get(i), b = put.get(j);
+            assertTrue(a[0] >= b[0] + b[2] || b[0] >= a[0] + a[2] || a[1] >= b[1] + b[3] || b[1] >= a[1] + a[3], i + " sur " + j);
+            assertTrue(a[1] + a[3] <= 540, "reste a l'ecran");
+        }
+        assertEquals(223, put.get(1)[1], "a la suite");
+        assertEquals(143, put.get(3)[0], "ecran plein : nouvelle colonne");
+    }
+
+    @Test void placesDuHudSauvegardees() {
+        Config a = new Config();
+        Config.Hud h = new Config.Hud();
+        h.x = 0.5; h.alpha = 0.3;
+        a.goalHud.put("PERFECT_PLATE", h);
+        Config b = new com.google.gson.Gson().fromJson(new com.google.gson.Gson().toJson(a), Config.class);
+        assertEquals(0.3, b.goalHud.get("PERFECT_PLATE").alpha);
+        assertTrue(new com.google.gson.Gson().fromJson("{}", Config.class).goalHud.isEmpty(), "ancienne config");
+    }
 }

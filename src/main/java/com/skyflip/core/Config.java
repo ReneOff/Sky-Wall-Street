@@ -112,6 +112,10 @@ public final class Config {
     public boolean nGoal = true;
     /** Position du suivi d'objectifs A farmer sur le HUD (part de l'ecran). */
     public double goalX = 0.02, goalY = 0.30;
+    /** Une fenetre de suivi placee par le joueur : position (part de l'ecran), taille, opacite du fond. */
+    public static final class Hud { public double x, y, scale = 1, alpha = 1; }
+    /** Fenetres placees une par une : item suivi -> reglages. Les autres se rangent a partir de goalX, goalY. */
+    public java.util.concurrent.ConcurrentMap<String, Hud> goalHud = new java.util.concurrent.ConcurrentHashMap<>();
     /** Epingles : "page|ID" (page = sell, craft, farm, alerts). */
     public java.util.List<String> pins = new java.util.ArrayList<>();
     /** Suivi HUD des crafts epingles : "page|ID" (craft ou farm) -> etapes. */

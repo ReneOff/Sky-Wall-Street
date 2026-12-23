@@ -43,6 +43,7 @@ et relit a chaque ouverture. L'inventaire est suivi en direct. L'equipement amel
 
 ## Commandes
 - `/sws` : ouvre le mod. Tout le reste se fait dans les onglets.
+- `/sws hud` : regle les fenetres affichees a l'ecran.
 - `/sws tax [pct]` : voir ou fixer ta taxe Bazaar · `/sws config [cle valeur]` : reglages avances
 - `/sws icons` : essaie les icones du resource pack Hypixel (si tout devient violet/noir, retape la commande)
 - `/sws dump` puis ouvre 3 menus de sack : ecrit `config/skyflip/dump.txt` (pour calibrer la lecture des sacks)
@@ -85,7 +86,9 @@ sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, g
 **Pendant que tu joues**
 - Le suivi à l'écran avance tout seul : À farmer, À fabriquer, À forger.
 - Compteur de farm : tes coins par heure (à activer dans Affichage).
-- HUD : la molette agrandit une fenêtre, elles s'alignent quand tu les déplaces.
+- HUD : l'éditeur montre tes vraies fenêtres. Chaque craft suivi a sa place, sa taille et son opacité (un point à glisser).
+- `/sws hud` ouvre l'éditeur directement.
+- La molette agrandit une fenêtre, elles s'alignent quand tu les déplaces.
 
 **Réglages**
 - Le mod suit la langue de Minecraft (français ou anglais).
