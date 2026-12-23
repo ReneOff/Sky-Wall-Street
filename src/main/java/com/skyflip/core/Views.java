@@ -849,12 +849,12 @@ public final class Views {
             return new Card("price", id, name, bin == null ? "" : Fmt.coins(bin), "", Tone.DIM, false, 0, List.of(), List.of()).withDetail(det, List.of(), 0);
         }
         det.add(Line.h("Prix maintenant"));
-        det.add(Line.kv("Achat instantané", Fmt.unit(b.lowestAsk()) + " coins", Tone.NORMAL));
-        det.add(Line.kv("Vente instantanée", Fmt.unit(b.highestBid()) + " coins", Tone.NORMAL));
+        det.add(Line.kv("Achat direct", Fmt.unit(b.lowestAsk()) + " coins", Tone.NORMAL));
+        det.add(Line.kv("Vente directe", Fmt.unit(b.highestBid()) + " coins", Tone.NORMAL));
         if (b.highestBid() > 0 && b.lowestAsk() > 0) det.add(Line.kv("Écart entre les deux", Fmt.pct(b.lowestAsk() / b.highestBid() - 1), Tone.NORMAL));
-        det.add(Line.kv("Achats instantanés par jour", Fmt.exact(Math.round(b.instantBuysPerDay())), Tone.NORMAL));
-        det.add(Line.kv("Ventes instantanées par jour", Fmt.exact(Math.round(b.instantSellsPerDay())), Tone.NORMAL));
-        det.add(Line.h("Variation de l'achat instantané"));
+        det.add(Line.kv("Achats directs par jour", Fmt.exact(Math.round(b.instantBuysPerDay())), Tone.NORMAL));
+        det.add(Line.kv("Ventes directes par jour", Fmt.exact(Math.round(b.instantSellsPerDay())), Tone.NORMAL));
+        det.add(Line.h("Variation de l'achat direct"));
         String[] labs = {"1 h", "24 h", "7 jours", "30 jours"};
         long[] wins = {3600_000L, 86_400_000L, 7 * 86_400_000L, 30 * 86_400_000L};
         for (int i = 0; i < 4; i++) {
@@ -870,7 +870,7 @@ public final class Views {
         if (v != null && v.bazaar() && b.highestBid() > 0) {
             double buyOrder = b.highestBid() + cfg.undercut;
             double margin = v.netPerUnit() - buyOrder;
-            det.add(Line.h("Marge ordre à ordre (après taxe " + String.format(Locale.ROOT, "%.3f", cfg.bzTaxNow() * 100) + " %)"));
+            det.add(Line.h("Acheter puis revendre (taxe " + String.format(Locale.ROOT, "%.3f", cfg.bzTaxNow() * 100) + " %)"));
             det.add(Line.kv("Tu achètes en ordre à", Fmt.unit(buyOrder) + " coins", Tone.NORMAL));
             det.add(Line.kv("Tu vends en ordre à", Fmt.unit(v.listPrice()) + " (net " + Fmt.unit(v.netPerUnit()) + ")", Tone.NORMAL));
             det.add(Line.kv("Marge par unité", Fmt.unit(margin) + " coins (" + Fmt.pct(buyOrder > 0 ? margin / buyOrder : 0) + ")", margin > 0 ? Tone.GOOD : Tone.BAD));
@@ -977,7 +977,7 @@ public final class Views {
     public static final String[][] COMMANDS = {
             {"Les mots du marché"},
             {"BZ, le Bazaar", "Le marché des ressources. On y achète et vend en quantité."},
-            {"AH, l'Auction House", "La salle des ventes. Chaque joueur fixe son prix."},
+            {"AH, les enchères", "La salle des ventes. Chaque joueur fixe son prix."},
             {"BIN", "Prix fixe à l'AH. Tu paies et l'objet est à toi."},
             {"Vente directe", "Insta-sell. Tu vends tout de suite, un peu moins cher."},
             {"Ordre de vente", "Sell order. Tu fixes ton prix et tu attends un acheteur."},

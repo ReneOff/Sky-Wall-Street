@@ -1,4 +1,4 @@
-# Sky Wall Street (SWS) 2.2.0 (Fabric 26.2, Java 25)
+# Sky Wall Street (SWS) 2.3.0 (Fabric 26.2, Java 25)
 
 Mod client Hypixel SkyBlock : lit tes sacks, dit quoi vendre / crafter / forger / farmer (jamais a perte), previent quand un prix monte,
 et signale les prix suspects (manipulation possible).
@@ -10,7 +10,7 @@ Hypixel ne garantit aucun mod : comme pour tous les autres, tu l'utilises a tes 
     set JAVA_HOME=C:\java\jdk-25.0.5.1+2
     set PATH=%JAVA_HOME%\bin;%PATH%
     gradlew build
-Le jar est dans `build\libs\skyflip-2.2.0.jar` (PAS le `-sources`). Mets-le dans `.minecraft\mods` (ou le dossier mods de ton modpack).
+Le jar est dans `build\libs\skyflip-2.3.0.jar` (PAS le `-sources`). Mets-le dans `.minecraft\mods` (ou le dossier mods de ton modpack).
 
 ## Interface (`/sws`)
 `/sws` ouvre l'ecran d'accueil : clique sur le logo pour entrer (Echap pour fermer). Les onglets sont en haut.
@@ -19,16 +19,16 @@ Le jar est dans `build\libs\skyflip-2.2.0.jar` (PAS le `-sources`). Mets-le dans
 - Crafts : ce que tu peux fabriquer tout de suite. Grille pleine page (tous, a la main, forge). Un clic deplie
   les etapes a droite : ce que tu mets, une fleche, ce que tu obtiens. Croix ou nouveau clic : le volet se referme. Clic sur un resultat : sa recette dans le jeu.
 - A farmer : nombre de crafts, tableau Il faut / Tu as / Reste (ce qui manque en premier), puis ce qu'il faudra fabriquer.
-- Prix : hausses, baisses et courbes. Epingles : tes items suivis et leur etape en cours.
+- Prix : hausses, baisses et courbes. Suivis : tes items suivis et leur etape en cours.
 - Reglages : une colonne a gauche mene a Sacks (contenu lu, rangements, ce qu'il reste a ouvrir), Notifications, Historique,
-  HUD (position, taille et opacite des fenetres), Ouverture (passer l'accueil, mode leger), Commandes et Credits (auteur, sources des donnees, licences).
-Clic droit sur un item : epingler, blacklister, ouvrir au Bazaar, alerte de prix.
+  HUD (position, taille et opacite des fenetres), Affichage (langue, taille du menu, mode leger), Conseils (taxe, forge, limites), Guide et Credits (auteur, sources des donnees, licences).
+Clic droit sur un item : suivre, masquer, copier le prix, ouvrir au Bazaar, alerte de prix.
 Touche Y (reglable dans les controles de Minecraft) : ouvre le mod, comme `/sws`.
-Bouton "Trier", "Cacher les suspects", recherche et "Blacklister" dans les onglets qui en ont besoin. Triangle orange = prix suspect.
+Bouton "Trier", "Cacher les suspects", recherche et "Masquer" dans les onglets qui en ont besoin. Losange orange = prix suspect.
 Le fond du menu est un peu transparent et glisse avec la souris ; textes, items et boutons ne bougent pas.
 Texte et images d'items ont la meme taille et la meme nettete quel que soit le "GUI Scale" de Minecraft.
 
-Clavier : tape une lettre pour chercher, fleches = item suivant ou precedent dans un volet ou un detail.
+Clavier : tape une lettre pour chercher, fleches = item suivant ou precedent dans un volet ou un detail, Tab = onglet suivant.
 Echap ferme le mod. Il rouvre exactement ou tu l'as laisse (onglet, item, detail, defilement), meme apres un redemarrage du jeu.
 La recherche, elle, se vide quand tu changes d'onglet ou fermes le mod.
 
@@ -51,6 +51,36 @@ Recettes (craft + forge) : NotEnoughUpdates-REPO, verifie via son dernier commit
 `/v2/resources/skyblock/items`. Decrafts et recettes circulaires filtres.
 Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour observees pendant que tu joues,
 sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, gardees sur disque ; un trait pale = jeu ferme. Prix "normal" = moyenne glissante 24 h gardee sur disque.
+
+## Nouveautes 2.3.0
+**Pour bien démarrer**
+- Le mod parle maintenant français et anglais (Réglages, Affichage).
+- Un écran de bienvenue t'explique comment faire lire tes sacks.
+- Un Guide explique les mots du marché, les signes du mod et les raccourcis.
+
+**Plus simple à comprendre**
+- « Épingles » devient « Suivis », « Blacklister » devient « Masquer ».
+- Tous les conseils ont été réécrits en phrases courtes.
+- Deux niveaux de doute sur un prix : suspect ou à surveiller. Le bandeau te dit pourquoi.
+
+**De nouveaux réglages**
+- Affichage : langue, taille du menu, opacité du fond, lumière qui suit la souris, son de clic.
+- Conseils : taxe, slots de forge, durée de forge, temps de vente, gain minimum.
+- Notifications : 5 sons, volume, seuils de hausse et de baisse.
+
+**Pendant que tu joues**
+- Compteur de farm : ce que tu gagnes par heure (à activer dans Affichage).
+- Les notifications et le suivi à l'écran montrent l'image de l'item.
+- Les fenêtres s'alignent toutes seules quand tu les déplaces. Un bouton les remet au départ.
+
+**Plus agréable**
+- La pastille des onglets et des choix glisse d'un bouton à l'autre.
+- Les courbes de prix ont du relief et un point sur la valeur survolée.
+- Tab change d'onglet. Le clic droit copie un prix.
+
+**Corrigé**
+- La durée de forge comptait toujours 7 slots, même si tu en avais moins.
+- Trop d'items étaient marqués suspects. Seuls les vrais doutes le sont encore.
 
 ## Nouveautes 2.2.0
 **Plus rapide à utiliser**

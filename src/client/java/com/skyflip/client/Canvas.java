@@ -291,6 +291,9 @@ final class Canvas {
         g.fill(x0, y0, Math.max(x0 + 1, p(x + w)), Math.max(y0 + 1, p(y + h)), faded(color));
     }
 
+    /** Voile vertical : la couleur en haut, rien en bas. */
+    void veil(int x, int y, int h, int color) { if (h > 0) g.fillGradient(p(x), p(y), Math.max(p(x) + 1, p(x + 1)), p(y + h), faded(color), color & 0xFFFFFF); }
+
     /** Rectangle a coins arrondis lisses, en degrade. alpha 0..1 (apparitions). Au-dela de 4096 px de haut : simple aplat. */
     void box(int x, int y, int w, int h, int r, Fill s, double alpha) {
         int pw = p(x + w) - p(x), ph = p(y + h) - p(y), a = (int) Math.round(255 * alpha * fade);

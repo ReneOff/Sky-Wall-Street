@@ -68,9 +68,9 @@ public final class Lang {
             if (!m.matches()) continue;
             StringBuilder b = new StringBuilder(r.to[0]);
             for (int i = 1; i < r.to.length; i++) b.append(find(m.group(i), depth + 1)).append(r.to[i]);
-            return b.toString();
+            if (!b.toString().equals(s)) return b.toString();
         }
-        return time(s);
+        return s.endsWith(".") && depth < 4 ? find(s.substring(0, s.length() - 1), depth + 1) + "." : time(s);
     }
 
     /** Durees seules : "2 j 4 h" devient "2d 4h", "12 min" devient "12m". */

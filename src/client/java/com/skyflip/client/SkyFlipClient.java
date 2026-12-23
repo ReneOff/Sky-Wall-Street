@@ -1102,7 +1102,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             notify(cfg.nRise, a.item(), repo.displayName(a.item()) + " en hausse, +" + Math.round(a.risePct() * 100) + "%",
                     Fmt.coins(a.basis()) + " -> " + Fmt.coins(a.current()) + " l'unité, " + Fmt.exact(a.qty()) + " en stock\nGain potentiel : " + Fmt.coinsExact(a.gain())
                     + "\n" + Ids.stripColor(advice), Toasts.WARN);
-            if (risk != null) notify(cfg.nSuspect, a.item(), repo.displayName(a.item()) + " : prix suspect", risk + "\nNe vends pas aveuglément : la hausse peut être une manipulation.", Toasts.BAD);
+            if (risk != null) notify(cfg.nSuspect, a.item(), repo.displayName(a.item()) + " : prix suspect", risk + "\nMéfie-toi, quelqu'un a pu gonfler ce prix.", Toasts.BAD);
         }
         if (!alerts.isEmpty()) dirty.set(true);
     }

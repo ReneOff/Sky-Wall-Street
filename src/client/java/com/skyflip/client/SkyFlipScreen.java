@@ -317,7 +317,7 @@ public final class SkyFlipScreen extends Screen {
                     c.box(tx, cy - 12, 24, 24, 12, SAND);
                     c.textC(Integer.toString(from), tx + 12, cy, 15, true, WARN);
                 }
-                if (over(x + 62, cy - 19, iw, 38) && (from > 0 || !shown.equals(nm))) tip(nm, from > 0 ? List.of(Ui.Line.of("Fabriqué à l'étape " + from + ".", Ui.Tone.WARN)) : List.of());
+                if (over(x + 62, cy - 19, iw, 38) && (from > 0 || shown.endsWith("..."))) tip(nm, from > 0 ? List.of(Ui.Line.of("Fabriqué à l'étape " + from + ".", Ui.Tone.WARN)) : List.of());
                 cy += 38;
             }
             c.icon(Icon.ARROW, rx - 39, y + h / 2 - 13, 26, SOFT);
@@ -404,6 +404,19 @@ public final class SkyFlipScreen extends Screen {
         if (v == 0) anims.remove(key); else anims.put(key, v);
         return v * v * (3 - 2 * v);
     }
+
+    private final Map<String, double[]> pills = new HashMap<>();
+
+    /** Pastille active : glisse de l'ancien choix au nouveau. Rend {position, taille} le long de l'axe. */
+    private double[] glide(String key, double at, double size) {
+        double[] p = pills.computeIfAbsent(key, z -> new double[]{at, size});
+        p[0] = Math.abs(p[0] - at) < 0.5 ? at : Canvas.ease(p[0], at, frameDt, 55);
+        p[1] = Math.abs(p[1] - size) < 0.5 ? size : Canvas.ease(p[1], size, frameDt, 55);
+        return p;
+    }
+
+    /** Part d'un choix recouverte par la pastille : son texte fonce quand elle passe dessus. */
+    private static double under(double[] p, double at, double size) { return Math.max(0, 1 - Math.abs(p[0] + p[1] / 2 - at - size / 2) / size); }
 
     /** Le seul bouton du mod : pilule de verre, ou degrade ivoire vers ardoise s'il est principal ou actif. */
     private void button(String key, int x, int y, int w, int h, boolean on, Runnable act) {
@@ -686,15 +699,23 @@ public final class SkyFlipScreen extends Screen {
         for (String[] t : Ui.TABS) need += c.tw(t[1], 18, false) + 74;
         boolean names = need < w - 90;                       // fenetre etroite : le nom du mod part d'abord, puis ceux des onglets
         if (need < w - 260 || !names && w > 900) c.text("Sky Wall Street", M + 84, M + 37, 20, true, TEXT);
-        int x = M + w - 10;
+        int x = M + w - 10, px = x;
+        double[] pill = {0, 1};
+        for (int i = Ui.TABS.length - 1; i >= 0; i--) {
+            boolean on = Ui.TABS[i][0].equals(pageId) || Ui.TABS[i][0].equals("settings") && settings();
+            int tw = (names || on ? c.tw(Ui.TABS[i][1], 18, on) + 10 : 0) + 24 + 36;
+            px -= tw;
+            if (on) pill = glide("tab", px, tw);
+            px -= 4;
+        }
+        c.box((int) pill[0], M + 10, (int) pill[1], 54, 27, MAIN);
         for (int i = Ui.TABS.length - 1; i >= 0; i--) {
             String id = Ui.TABS[i][0], lab = Ui.TABS[i][1];
             boolean on = id.equals(pageId) || id.equals("settings") && settings(), txt = names || on;
             int tw = (txt ? c.tw(lab, 18, on) + 10 : 0) + 24 + 36;
             x -= tw;
             boolean hov = zone(x, M + 10, tw, 54, () -> switchTo(id));
-            double a = anim("tab" + id, on);
-            c.box(x, M + 10, tw, 54, 27, MAIN, a);
+            double a = under(pill, x, tw);
             c.box(x, M + 10, tw, 54, 27, HOVER, anim("tabh" + id, hov && !on));
             int col = Canvas.mix(hov ? TEXT : SOFT, INK, a);
             c.icon(TAB_ICONS[i], x + 18, M + 25, 24, col);
@@ -714,13 +735,16 @@ public final class SkyFlipScreen extends Screen {
     private void settingsMenu() {
         c.box(M, TOP, SET_W, c.h - M - TOP, 26, GLASS);
         c.text("Réglages", M + 26, TOP + 42, 26, true, TEXT);
+        int sel = 0;
+        for (int i = 0; i < Ui.SETTINGS.length; i++) if (Ui.SETTINGS[i][0].equals(pageId)) sel = i;
+        double[] pill = glide("set", TOP + 78 + sel * 56, 52);
+        c.box(M + 14, (int) pill[0], SET_W - 28, 52, 18, MAIN);
         for (int i = 0; i < Ui.SETTINGS.length; i++) {
             String id = Ui.SETTINGS[i][0];
             int y = TOP + 78 + i * 56;
             boolean on = id.equals(pageId), hov = zone(M + 14, y, SET_W - 28, 52, () -> switchTo(id));
-            double a = anim("set" + id, on);
+            double a = under(pill, y, 52);
             c.box(M + 14, y, SET_W - 28, 52, 18, HOVER, anim("seth" + id, hov && !on));
-            c.box(M + 14, y, SET_W - 28, 52, 18, MAIN, a);
             int col = Canvas.mix(hov ? TEXT : SOFT, INK, a);
             c.icon(SET_ICONS[i], M + 30, y + 14, 24, col);
             c.text(Ui.SETTINGS[i][1], M + 66, y + 26, 18, on, col);
@@ -1003,14 +1027,18 @@ public final class SkyFlipScreen extends Screen {
         if (sackScroll.max > 0) { bar(M + SACKS_W - 11, sy, sh, off, sackScroll.max); }
         c.clip(M, sy, SACKS_W, sh);
         clip0 = sy; clip1 = sy + sh;
+        int at = -1;
+        for (int i = 0; i < sackRows.size(); i++) if (sackRows.get(i).id().equals(sellSack)) at = i;
+        double[] pill = glide("sack", (at + 1) * 52, 50);
+        boolean any = at >= 0 || sellSack.isEmpty();
+        if (any) c.box(M + 14, sy + (int) pill[0] - off, iw, 50, 18, MAIN);
         for (int i = -1; i < sackRows.size(); i++) {
             SackRow s = i < 0 ? new SackRow("", "Tout", 0) : sackRows.get(i);
             int iy = sy + (i + 1) * 52 - off;
             if (iy + 50 < sy || iy > sy + sh) continue;
             boolean on = s.id().equals(sellSack), hov = zone(M + 14, iy, iw, 50, () -> showSack(s.id()));
-            double a = anim("sk" + s.id(), on);
+            double a = any ? under(pill, (i + 1) * 52, 50) : 0;
             c.box(M + 14, iy, iw, 50, 18, HOVER, anim("skh" + s.id(), hov && !on));
-            c.box(M + 14, iy, iw, 50, 18, MAIN, a);
             String v = i < 0 ? "" : Fmt.coins(s.value());
             c.textR(v, M + iw - 4, iy + 25, 18, true, Canvas.mix(TEXT, INK, a));
             c.text(c.fit(s.name(), iw - 50 - c.tw(v, 18, true), 18, on), M + 32, iy + 25, 18, on, Canvas.mix(hov ? TEXT : SOFT, INK, a));
@@ -1136,7 +1164,7 @@ public final class SkyFlipScreen extends Screen {
         hits.add(new Hit(x, y, w, h, () -> { }));
         icon("item", id, x + 50, y + 48, 40);
         c.text(c.fit(client.itemName(id), w - 110, 20, true), x + 84, y + 36, 20, true, TEXT);
-        c.text(now > 0 ? "Prix actuel : " + Fmt.unit(now) + (client.onBazaar(id) ? " (achat instantané)" : " (BIN le plus bas)") : "Prix actuel inconnu", x + 84, y + 62, 16, false, SOFT);
+        c.text(now > 0 ? "Prix actuel : " + Fmt.unit(now) + (client.onBazaar(id) ? " (achat direct)" : " (BIN le plus bas)") : "Prix actuel inconnu", x + 84, y + 62, 16, false, SOFT);
         c.box(x + 28, y + 92, w - 56, 50, 25, BTN);
         c.box(x + 28, y + 92, w - 56, 50, 25, Fill.flat(0, 0xB0F0E6E1));
         c.text(askBuf + cursor(), x + 52, y + 117, 18, true, TEXT);
@@ -1272,11 +1300,19 @@ public final class SkyFlipScreen extends Screen {
         c.box(x, y, width, 50, 25, TOOL);
         c.box(x, y, width, 50, 25, BTN);
         x += 4;
+        int px = x;
+        double[] pill = {0, 1};
+        for (String[] m : MARKETS) {
+            int w = c.tw(m[1], 18, true) + 30 + more;
+            if (m[0].equals(cfg.market)) pill = glide("mk" + pageId, px - x, w);     // relatif : la barre peut bouger
+            px += w;
+        }
+        c.box(x + (int) pill[0], y + 4, (int) pill[1], 42, 21, MAIN);
+        int x0 = x;
         for (String[] m : MARKETS) {
             int w = c.tw(m[1], 18, true) + 30 + more;
             boolean on = m[0].equals(cfg.market), hov = zone(x, y + 4, w, 42, () -> { cfg.market = m[0]; listScroll.reset(); pricePage = 0; changed(); });
-            double a = anim("mk" + m[0], on);
-            c.box(x, y + 4, w, 42, 21, MAIN, a);
+            double a = under(pill, x - x0, w);
             c.textC(m[1], x + w / 2.0, y + 25, 18, on, Canvas.mix(hov ? TEXT : SOFT, INK, a));
             if (hov) tip(m[2], List.of());
             x += w;
@@ -1581,7 +1617,7 @@ public final class SkyFlipScreen extends Screen {
                 for (long[] v : res.values()) if (v[1] > 0) miss++;
                 return new String[]{k.sub() + ", " + (res.size() - miss) + " / " + res.size() + (res.size() > 1 ? " ressources" : " ressource"), miss == 0 ? "Prêt" : "Manque " + miss};
             }
-            case "alerts" -> { return new String[]{val(k.detail(), "BIN le plus bas").isEmpty() ? "Achat instantané" : "Vendu à l'Auction House", ""}; }
+            case "alerts" -> { return new String[]{val(k.detail(), "BIN le plus bas").isEmpty() ? "Achat direct" : "Vendu à l'Auction House", ""}; }
             default -> { return new String[]{k.sub(), ""}; }
         }
     }
@@ -1978,14 +2014,14 @@ public final class SkyFlipScreen extends Screen {
     }
 
     private void pricePanel(Ui.Card k, int x, int w) {
-        String ask = number(val(k.detail(), "Achat instantané"));
+        String ask = number(val(k.detail(), "Achat direct"));
         if (ask.isEmpty()) {
             for (String[] e : kvs(k.detail())) { c.text(e[0], x, py + 14, 18, false, SOFT); c.textR(e[1], x + w, py + 14, 18, true, tone(Ui.Tone.valueOf(e[2]))); py += 40; }
             py += 10;
             for (Ui.Line l : k.detail()) if (l.style().isEmpty()) say(l.text(), x, w, tone(l.tone()));
             return;
         }
-        c.text("Prix d'achat instantané", x, py + 10, 16, false, SOFT);
+        c.text("Prix d'achat direct", x, py + 10, 16, false, SOFT);
         c.textGrad(ask, x - 2, py + 66, c.tw(ask, 72, false) > w - 70 ? 30 : 72, false, IVORY, SLATE);
         py += 124;
         py += ranges(x, py) + 14;
@@ -2132,7 +2168,7 @@ public final class SkyFlipScreen extends Screen {
         head(k, sub(org, k), ix + bk + 28, y + 19, right - ix - bk - 28);
         int top = y + 126;
         if (org.equals("farm") && k.kind().equals("item")) { farmTools(k, ix, top, iw); top += 70; }
-        if (k.kind().equals("price") && !val(k.detail(), "Achat instantané").isEmpty()) {
+        if (k.kind().equals("price") && !val(k.detail(), "Achat direct").isEmpty()) {
             ranges(ix, top);
             c.textR("Bleu : achat direct.  Vert : vente directe.  Trait pâle : jeu fermé.", ix + iw, top + 20, 16, false, SOFT);
             int ch = Math.min(320, h / 3);
@@ -2281,6 +2317,7 @@ public final class SkyFlipScreen extends Screen {
                     int ly = prevY, col = tm - prevT <= maxGap ? color : color & 0x50FFFFFF;
                     for (int cx = prevX + 1; cx <= xx; cx++) {
                         int cy = prevY + (yy - prevY) * (cx - prevX) / (xx - prevX);
+                        if (s == 0) c.veil(cx, cy, py0 + ph - cy, 0x30BFD0E8);
                         c.rect(cx, Math.min(ly, cy) - 1, 1, Math.abs(cy - ly) + 2, col);
                         ly = cy;
                     }
@@ -2293,7 +2330,12 @@ public final class SkyFlipScreen extends Screen {
         int best = -1;
         for (int i = 0; i < p.size(); i++) { long d = Math.abs(p.timeMs(i) - tm); if (p.timeMs(i) >= t0 && d < bd) { bd = d; best = i; } }
         if (best < 0) return;
-        c.rect(px0 + (int) ((p.timeMs(best) - t0) * (pw - 1) / win), py0, 1, ph, 0x90F0E6E1);
+        int bx = px0 + (int) ((p.timeMs(best) - t0) * (pw - 1) / win);
+        c.rect(bx, py0, 1, ph, 0x90F0E6E1);
+        for (int s = 0; s < 2; s++) {
+            float v = s == 0 ? p.ask()[best] : p.bid()[best];
+            if (v > 0) c.box(bx - 5, py0 + (int) ((hi - v) / (hi - lo) * (ph - 1)) - 5, 10, 10, 5, Fill.flat(s == 0 ? 0xFFBFD0E8 : 0xFF93CBAA, 0));
+        }
         long age = Math.max(0, (now - p.timeMs(best)) / 60000);
         tip(age < 90 ? "Il y a " + age + " min" : age < 2880 ? "Il y a " + age / 60 + " h" : "Il y a " + age / 1440 + " jours",
                 List.of(Ui.Line.kv("Achat", Fmt.unit(p.ask()[best]), Ui.Tone.NORMAL), Ui.Line.kv("Vente", Fmt.unit(p.bid()[best]), Ui.Tone.GOOD)));
@@ -2384,7 +2426,7 @@ public final class SkyFlipScreen extends Screen {
         c.text(label, x + 24, y + 21, 20, true, TEXT);
         String shown = c.fit(desc, w - 48 - right, 16, false);
         c.text(shown, x + 24, y + 45, 16, false, SOFT);
-        if (!shown.equals(desc) && over(x, y, w - right, 64)) tip(label, List.of(Ui.Line.of(desc, Ui.Tone.DIM)));
+        if (shown.endsWith("...") && over(x, y, w - right, 64)) tip(label, List.of(Ui.Line.of(desc, Ui.Tone.DIM)));
     }
 
     /** Reglage a valeur : moins, valeur, plus. */
@@ -2411,12 +2453,15 @@ public final class SkyFlipScreen extends Screen {
         int px = x + w - 24 - tw;
         c.box(px, y + 9, tw, 46, 23, BTN);
         px += 4;
+        int to = px;
+        for (int j = 0; j < on; j++) to += c.tw(all[j], 18, true) + 30;
+        double[] pill = glide("pk" + label, to, c.tw(all[on], 18, true) + 30);
+        c.box((int) pill[0], y + 13, (int) pill[1], 38, 19, MAIN);
         for (int j = 0; j < all.length; j++) {
             final int at = j;
             int bw = c.tw(all[j], 18, true) + 30;
             boolean hov = zone(px, y + 13, bw, 38, () -> { set.accept(at); changed(); });
-            double a = anim("pk" + label + j, j == on);
-            c.box(px, y + 13, bw, 38, 19, MAIN, a);
+            double a = under(pill, px, bw);
             c.textC(all[j], px + bw / 2.0, y + 32, 18, j == on, Canvas.mix(hov ? TEXT : SOFT, INK, a));
             px += bw;
         }
@@ -2437,7 +2482,7 @@ public final class SkyFlipScreen extends Screen {
         c.text(label, x + 24, y + 21, 20, true, TEXT);
         String shown = c.fit(desc, w - 140, 16, false);
         c.text(shown, x + 24, y + 45, 16, false, SOFT);
-        if (hov && !shown.equals(desc)) tip(label, List.of(Ui.Line.of(desc, Ui.Tone.DIM)));
+        if (hov && shown.endsWith("...")) tip(label, List.of(Ui.Line.of(desc, Ui.Tone.DIM)));
         double a = anim("t" + pageId + i, on);
         int sx = x + w - 84;
         c.box(sx, y + 16, 60, 32, 16, BTN);
