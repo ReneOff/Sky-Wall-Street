@@ -222,7 +222,10 @@ public final class SkyFlipClient implements ClientModInitializer {
     }
 
     /** Page avec les filtres de tranche de prix / prix suspects appliques (c'est ce que voit le joueur). */
-    public Ui.Page filteredPage(String id) { return Ui.sorted(Ui.filter(page(id), cfg), cfg); }
+    public Ui.Page filteredPage(String id) { return Ui.sorted(Ui.filter(Ui.market(page(id), cfg, prices), cfg), cfg); }
+
+    /** L'item est visible avec le filtre Bazaar / AH choisi. */
+    boolean inMarket(String id) { PriceBook p = prices; return cfg.market.isEmpty() || p == null || cfg.market.equals(p.market(id)); }
 
     public Config config() { return cfg; }
 

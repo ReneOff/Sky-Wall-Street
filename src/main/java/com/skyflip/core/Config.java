@@ -58,6 +58,8 @@ public final class Config {
     public double riskMinHistoryHours = 3;
     /** true = les items suspects sont caches (sinon : affiches avec un badge attention). */
     public boolean hideRisky = false;
+    /** Marche affiche dans Vendre, Crafts, A farmer et Prix : "" = tous, "bz" ou "ah". */
+    public String market = "";
     /** Menu : items en liste (true) ou en grille de tuiles (false). */
     public boolean listView = false;
     /** Ordre choisi dans chaque onglet : page -> cle de Ui.sorts. */

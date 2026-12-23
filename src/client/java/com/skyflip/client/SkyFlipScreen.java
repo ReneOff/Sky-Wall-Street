@@ -237,7 +237,7 @@ public final class SkyFlipScreen extends Screen {
 
     private String filterSig() {
         Config k = client.config();
-        return pageId + "|" + k.hideRisky + "|" + k.search
+        return pageId + "|" + k.hideRisky + "|" + k.market + "|" + k.search
                 + "|" + k.sorts + "|" + sellSack + "|" + craftKind + "|" + k.blacklist;
     }
 
@@ -530,6 +530,7 @@ public final class SkyFlipScreen extends Screen {
 
     /** Ouvre l'onglet Crafts sur cet item. */
     private void goCraft(Ui.Card k) {
+        if (!client.inMarket(k.id())) { client.config().market = ""; changed(); }
         switchTo("craft");
         selKey = key("craft", k);
     }
@@ -723,7 +724,7 @@ public final class SkyFlipScreen extends Screen {
         c.text(c.fit(pg.summary(), subR - l - 6 - c.tw(hid, 18, false) - 20, 18, false), l + 6, 227, 18, false, SOFT);
         c.textR(hid, subR, 227, 18, false, WARN);
         int y = 254;
-        if (!pg.filterKey().isEmpty()) { filters(l + 6, l + lw - 6, y, 9999); y += 82; } else y += 4;
+        if (!pg.filterKey().isEmpty()) { market(right - marketW(), 145, marketW()); filters(l + 6, l + lw - 6, y, 9999); y += 82; } else y += 4;
         int h = c.h - M - y;
         c.box(l, y, lw, h, 26, GLASS);
         if (pageId.equals("notifs")) drawNotifs(l + 10, y + 10, lw - 20, h - 20);
@@ -868,7 +869,7 @@ public final class SkyFlipScreen extends Screen {
         if (pageId.equals("craft") && craftKind > 0) {
             List<Ui.Section> only = new ArrayList<>();
             for (Ui.Section s : p.sections()) only.add(Ui.Section.ofCards(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), s.cards().stream().filter(k -> forged(k) == (craftKind == 2)).toList()));
-            pg = new Ui.Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), only, craftKind == 2 ? "Aucune forge rentable avec ce que tu as." : "Aucun craft à la main rentable avec ce que tu as.", p.filterKey(), p.hidden());
+            pg = new Ui.Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), only, !client.config().market.isEmpty() ? p.empty() : craftKind == 2 ? "Aucune forge rentable avec ce que tu as." : "Aucun craft à la main rentable avec ce que tu as.", p.filterKey(), p.hidden());
         }
         total = 0;
         for (Ui.Section s : pg.sections()) if (!s.title().startsWith("Black list") && !s.title().startsWith("Vente incertaine")) for (Ui.Card k : s.cards()) total += k.value();
@@ -956,7 +957,8 @@ public final class SkyFlipScreen extends Screen {
         filters(left, x, 135, 340);
         // sacks
         c.box(M, y, SACKS_W, h, 26, GLASS);
-        int sy = y + 14, sh = h - 28, off = sackScroll.step(frameDt, (sackRows.size() + 1) * 52, sh), iw = SACKS_W - 28;
+        market(M + 14, y + 14, SACKS_W - 28);
+        int sy = y + 76, sh = h - 90, off = sackScroll.step(frameDt, (sackRows.size() + 1) * 52, sh), iw = SACKS_W - 28;
         if (sackScroll.max > 0) { bar(M + SACKS_W - 11, sy, sh, off, sackScroll.max); }
         c.clip(M, sy, SACKS_W, sh);
         clip0 = sy; clip1 = sy + sh;
@@ -1197,14 +1199,44 @@ public final class SkyFlipScreen extends Screen {
 
     /** Trier, Cacher les suspects, Rechercher : poses de droite a gauche ; la recherche prend la place libre, jusqu'a max. */
     private void filters(int left, int right, int y, int max) {
-        int rw = bw("Cacher les suspects"), sw = Math.max(130, Math.min(max, right - left - rw - sortW() - 28)), x = right - sw;
+        boolean mk = pageId.equals("craft") || pageId.equals("alerts");   // Vendre : au-dessus des sacks ; A farmer : a cote du titre
+        int rw = bw("Cacher les suspects"), sw = Math.max(150, Math.min(max, right - left - rw - sortW() - 28 - (mk ? marketW() + 14 : 0))), x = right - sw;
         c.box(x, y, sw, 50, 25, TOOL);
         drawSearch(x, y, sw);
         x -= 14 + rw;
         c.box(x, y, rw, 50, 25, TOOL);
         drawRisky(x, y);
-        sortButton(x - 14, y);
+        x -= 14;
+        if (mk) { x -= marketW(); market(x, y, marketW()); x -= 14; }
+        sortButton(x, y);
     }
+
+    private static final String[][] MARKETS = {{"", "Tous", "Bazaar et Auction House"}, {"bz", "BZ", "Seulement ce qui se vend au Bazaar"}, {"ah", "AH", "Seulement ce qui se vend à l'Auction House"}};
+
+    private int marketW() {
+        int w = 8;
+        for (String[] m : MARKETS) w += c.tw(m[1], 18, true) + 30;
+        return w;
+    }
+
+    /** Tous, Bazaar ou Auction House. */
+    private void market(int x, int y, int width) {
+        Config cfg = client.config();
+        int more = (width - marketW()) / MARKETS.length;
+        c.box(x, y, width, 50, 25, TOOL);
+        c.box(x, y, width, 50, 25, BTN);
+        x += 4;
+        for (String[] m : MARKETS) {
+            int w = c.tw(m[1], 18, true) + 30 + more;
+            boolean on = m[0].equals(cfg.market), hov = zone(x, y + 4, w, 42, () -> { cfg.market = m[0]; listScroll.reset(); pricePage = 0; changed(); });
+            double a = anim("mk" + m[0], on);
+            c.box(x, y + 4, w, 42, 21, MAIN, a);
+            c.textC(m[1], x + w / 2.0, y + 25, 18, on, Canvas.mix(hov ? TEXT : SOFT, INK, a));
+            if (hov) tip(m[2], List.of());
+            x += w;
+        }
+    }
+
 
     private String sortLabel() {
         String by = Ui.sort(client.config(), pageId)[1];
@@ -1505,7 +1537,7 @@ public final class SkyFlipScreen extends Screen {
 
     private void drawPrices() {
         int right = c.w - M, y = 208, h = c.h - M - 62 - y, x = M + 12, w = right - 12 - x, n = 0;
-        for (Ui.Section s : pg.sections()) n = Math.max(n, s.size());
+        for (Ui.Section s : pg.sections()) if (s.title().startsWith("Tout")) n += s.size();
         int left = titleBar(n);
         filters(left, right - 6, 135, 340);
         c.box(M, y, right - M, h, 26, GLASS);

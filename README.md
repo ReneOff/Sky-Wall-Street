@@ -67,8 +67,10 @@ sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, g
 - Vendre : conseille un marchand (PNJ) quand il paie plus que le marché, pour une quantité transportable. Ce prix compte aussi dans les crafts, qui restent jamais à perte.
 - Tous les items du Bazaar et de l'AH ont un nom lisible : shards, livres (« Last Stand IV »), skins de pets.
 - Auction House : un item avec un ajout de valeur (attributs, pièces de foreuse...) ne sert plus de prix de référence.
+- Vendre, Crafts, À farmer et Prix : filtre Tous / BZ / AH. L'onglet Prix liste aussi toute l'Auction House (prix BIN le plus bas).
 
-**Logo**
+**Logo et icônes**
+- Prix suspect : un losange orange remplace le triangle.
 - Dessin plus sobre : aplats mats et traits un peu irréguliers.
 
 **Notifications**

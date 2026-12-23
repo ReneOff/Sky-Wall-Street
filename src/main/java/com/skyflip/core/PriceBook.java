@@ -47,6 +47,11 @@ public final class PriceBook {
     public Double ahBin(String id) { return ahLowestBin.get(Ids.norm(id)); }
     public Set<String> bzIds() { return new HashSet<>(bz.keySet()); }
     public Set<String> ahIds() { return new HashSet<>(ahLowestBin.keySet()); }
+    /** Ou l'item se vend, comme dans sell() : "bz", "ah", ou "" si aucun prix. */
+    public String market(String id) {
+        Bz b = bz(id);
+        return b != null && (b.lowestAsk() > 0 || b.highestBid() > 0) ? "bz" : ahBin(id) != null ? "ah" : "";
+    }
     public int bzSize() { return bz.size(); }
     public int ahSize() { return ahLowestBin.size(); }
 

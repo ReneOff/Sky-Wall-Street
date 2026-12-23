@@ -138,6 +138,20 @@ class ViewsTest {
         assertEquals(0, p.hidden());
     }
 
+    @Test void filtreBazaarOuAh() {
+        pb.putBz("A", new PriceBook.Bz(1100, 1090, 1e6, 1e6));
+        pb.putBz("VIDE", new PriceBook.Bz(0, 0, 0, 0));
+        pb.putAhLowestBin("VIDE", 7_000_000);
+        pb.putAhLowestBin("H", 5_000_000);
+        sack.put("A", 100L); sack.put("H", 1L); sack.put("VIDE", 1L);
+        for (String[] w : new String[][]{{"", "A,H,VIDE"}, {"bz", "A"}, {"ah", "H,VIDE"}}) {
+            cfg.market = w[0];
+            Ui.Page v = Ui.market(pages().get("sell"), cfg, pb), p = Ui.market(pages().get("alerts"), cfg, pb);
+            assertEquals(w[1], String.join(",", v.sections().stream().flatMap(s -> s.cards().stream()).map(Ui.Card::id).sorted().toList()));
+            assertEquals(w[1], String.join(",", p.sections().stream().filter(s -> s.title().startsWith("Tout")).flatMap(s -> s.rows().stream()).map(Ui.Row::id).sorted().toList()));
+        }
+    }
+
     private static List<String> ids(List<Ui.Card> k) { return k.stream().map(Ui.Card::id).toList(); }
 
     @Test void stockReelDansAFarmer() {

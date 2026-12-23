@@ -746,7 +746,7 @@ public final class Views {
                     String.format(Locale.ROOT, "%+.1f%%", m.pct() * 100), m.pct() > 0 ? Tone.GOOD : Tone.BAD,
                     reasons.isEmpty() ? "" : "Prix suspect (manipulation possible) : " + String.join(" ; ", reasons), Ids.norm(m.item()), m.to()));
         }
-        List<Row> market = marketRows(c, bl), asked = new ArrayList<>();
+        List<Row> market = marketRows(c, bl), ah = ahRows(c, bl), asked = new ArrayList<>();
         for (Map.Entry<String, Config.Target> e : new ArrayList<>(cfg.targets.entrySet())) {
             double now = priceNow(c.pb(), e.getKey());
             asked.add(Row.of(nm(c, e.getKey()), "", "Si le prix " + e.getValue().text(), now > 0 ? Fmt.coins(now) : "-", Tone.NORMAL, "", e.getKey(), now));
@@ -762,6 +762,7 @@ public final class Views {
                         new Section("Mouvements récents du marché", "Variations entre deux mises à jour (items de tes sacks).", true, false, moves),
                         new Section("Autres items suivis", "", true, true, other),
                         new Section("Tout le Bazaar (" + market.size() + " items)", "Prix d'achat instantané il y a ~1 h -> maintenant, triés par variation. Clique un item : détails et courbes.", true, false, market),
+                        new Section("Toute l'Auction House (" + ah.size() + " items)", "Prix BIN le plus bas en ce moment. Pas de variation : elle n'est suivie que pour le Bazaar.", true, false, ah),
                         new Section("Black list (items masqués)", "Clique sur + pour les remettre.", true, false, hidden)),
                 "Rien de suivi pour l'instant : ouvre /sacks ou farme quelques items.", "alerts", 0);
     }
@@ -804,6 +805,21 @@ public final class Views {
         });
         List<Row> out = new ArrayList<>();
         for (Object[] t : tmp) out.add((Row) t[2]);
+        return out;
+    }
+
+    /** Toute l'AH : BIN le plus bas de chaque item, du plus cher au moins cher. */
+    private static List<Row> ahRows(Ctx c, Set<String> bl) {
+        if (c.pb() == null) return List.of();
+        List<Row> out = new ArrayList<>();
+        for (String id : c.pb().ahIds()) {
+            if (bl.contains(id) || !c.pb().market(id).equals("ah")) continue;
+            double bin = c.pb().ahBin(id);
+            List<String> reasons = risk(c, id);
+            out.add(Row.of((reasons.isEmpty() ? "" : "[!] ") + nm(c, id), "", Fmt.coins(bin), "-", Tone.DIM,
+                    reasons.isEmpty() ? "" : "Prix suspect (manipulation possible) : " + String.join(" ; ", reasons), id, bin));
+        }
+        out.sort(java.util.Comparator.comparingDouble(Row::value).reversed());
         return out;
     }
 
