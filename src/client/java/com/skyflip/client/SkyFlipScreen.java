@@ -28,7 +28,7 @@ import java.util.Map;
  */
 public final class SkyFlipScreen extends Screen {
     // ---- couleurs : noir profond, ardoise, ivoire ; menthe = gain ou possede, sable = manque ou attention, rouge = perte
-    private static final int TEXT = 0xFFEFE8E4, SOFT = 0xFFC2CAD6, INK = 0xFF12161D, GOOD = 0xFFB7D8C4, WARN = 0xFFE6C79C, BAD = 0xFFE79C97,
+    private static final int TEXT = 0xFFEFE8E4, SOFT = 0xFFABB5C4, INK = 0xFF12161D, GOOD = 0xFFB7D8C4, WARN = 0xFFE6C79C, BAD = 0xFFE79C97,
             IVORY = 0xFFFFFAF7, SLATE = 0xFFA6B7CE, LINE = 0x1AD6DEEA;
     static final Fill GLASS = new Fill(150, 0x5C4A5A74, 0xA30E1219, 0.45, 0x3A56637A, 0x29D6DEEA),
             BTN = new Fill(120, 0x33A0B4D2, 0x23909FBE, 0.5, 0x12788CAA, 0x2ED6DEEA),
@@ -770,13 +770,13 @@ public final class SkyFlipScreen extends Screen {
 
     private void drawPage() {
         if (pageId.equals("pins") && pg.rowCount() == 0) { noPins(); return; }
-        boolean set = settings(), wide = pageId.equals("credits") || pageId.equals("hist");
+        boolean set = settings(), wide = pageId.equals("credits") || pageId.equals("hist") || pageId.equals("prefs") || pageId.equals("calc");
         if (set) settingsMenu();
         int l = set ? M + SET_W + 24 : M, lw = c.w - M - l - (wide ? 0 : 24 + panelW()), right = l + lw - 6;
         c.text(pg.title(), l + 6, 169, 72, true, TEXT);
         // fraicheur des prix
         long age = client.pricesAgeSec();
-        String upd = age < 0 ? "Chargement des prix..." : "Prix mis à jour il y a " + age + " s";
+        String upd = age < 0 ? "Chargement des prix..." : age < 90 ? "Prix en direct" : "Prix d'il y a " + Fmt.duration(age);
         int ux = right - c.tw(upd, 16, false);
         if (ownPage() || textPage()) ux = right + 40;
         else {
@@ -805,9 +805,9 @@ public final class SkyFlipScreen extends Screen {
         c.text(c.fit(pg.summary(), subR - l - 6 - c.tw(hid, 18, false) - 20, 18, false), l + 6, 227, 18, false, SOFT);
         c.textR(hid, subR, 227, 18, false, WARN);
         int y = 254;
-        if (!pg.filterKey().isEmpty()) { market(right - marketW(), 145, marketW()); filters(l + 6, l + lw - 6, y, 9999); y += 82; } else y += 4;
+        if (!pg.filterKey().isEmpty()) { market(right - marketW(), 145, marketW()); filters(l + 6, l + lw - 6, y, 9999); y += 82; } else y += pg.summary().isEmpty() && (ownPage() || textPage()) ? -26 : 4;
         int h = c.h - M - y;
-        c.box(l, y, lw, h, 26, GLASS);
+        c.box(l, y, lw, pageId.equals("prefs") || pageId.equals("calc") ? 7 * 64 + 20 : h, 26, GLASS);
         if (pageId.equals("notifs")) drawNotifs(l + 10, y + 10, lw - 20, h - 20);
         else if (pageId.equals("prefs")) drawPrefs(l + 10, y + 10, lw - 20);
         else if (pageId.equals("calc")) drawCalc(l + 10, y + 10, lw - 20);
@@ -817,11 +817,6 @@ public final class SkyFlipScreen extends Screen {
         c.box(px, TOP, pw, c.h - M - TOP, 26, GLASS);
         if (pageId.equals("notifs")) notifPanel(px, TOP, pw, c.h - M - TOP);
         else if (pageId.equals("cmds")) helpPanel(px, TOP, pw);
-        else if (pageId.equals("calc")) sayPanel(px, pw, "Tu débutes ?", "Garde ces valeurs. Elles marchent pour tout le monde.");
-        else if (pageId.equals("prefs")) {
-            String k = client.openKeyName();
-            sayPanel(px, pw, "Ouvrir le mod", k.isEmpty() ? "Tape /sws." : "Touche " + k + ", ou /sws.", "Elle se change dans les contrôles de Minecraft.");
-        }
         else drawPanel(px, TOP, pw, c.h - M - TOP);
     }
 
@@ -1004,7 +999,7 @@ public final class SkyFlipScreen extends Screen {
     private int titleBar(int n) {
         Config cfg = client.config();
         c.text(pg.title(), M + 6, 140, 56, true, TEXT);
-        String s = n > 1 ? "s" : "", say = pageId.equals("sell") ? n + " item" + s + ", " + Fmt.coins(total) + " en tout"
+        String s = n > 1 ? "s" : "", say = n == 0 ? "" : pageId.equals("sell") ? n + " item" + s + ", " + Fmt.coins(total) + " en tout"
                 : pageId.equals("craft") ? n + " item" + s + " à faire avec ce que tu as dans tes sacks" : "";
         c.text(say, M + 8, 184, 18, false, 0xFFD5DAE2);
         if (pg.hidden() > 0) {                                // un filtre actif se voit et s'enleve d'un clic
@@ -1014,7 +1009,7 @@ public final class SkyFlipScreen extends Screen {
             c.text(hid, hx, 184, 18, false, hov ? TEXT : WARN);
         }
         long age = client.pricesAgeSec();
-        String upd = age < 0 ? "Chargement des prix..." : "Prix mis à jour il y a " + age + " s";
+        String upd = age < 0 ? "Chargement des prix..." : age < 90 ? "Prix en direct" : "Prix d'il y a " + Fmt.duration(age);
         int ux = c.w - M - 8 - c.tw(upd, 16, false);
         c.box(ux - 18, 180, 9, 9, 5, Fill.flat(age >= 0 && age < 90 ? GOOD : WARN, 0));
         c.text(upd, ux, 184, 16, false, TEXT);
@@ -1211,9 +1206,9 @@ public final class SkyFlipScreen extends Screen {
     }
     /** L'item choisi : quoi en faire, combien il rapporte, et les actions. */
     private void sellBar(int x, int y, int w, int h) {
-        c.box(x, y, w, h, 30, GLASS);
         Ui.Card k = cur;
-        if (k == null) { c.textC("Choisis un item : tu verras ici comment le vendre.", x + w / 2.0, y + h / 2.0, 18, false, SOFT); return; }
+        if (k == null) return;
+        c.box(x, y, w, h, 30, GLASS);
         String org = curOrg, pin = client.isPinned(org, k.id()) ? "Ne plus suivre" : "Suivre";
         int by = y + 23, right = x + w - 24 - hideW(k);
         hideButton(k, right, by);
@@ -1238,7 +1233,7 @@ public final class SkyFlipScreen extends Screen {
             c.textR("Tu reçois", right, y + 32, 16, false, SOFT);
             c.textR(sale[0], right, y + 60, 26, true, TEXT);
             trend(k.id(), right - c.tw(sale[0], 26, true) - 16, y + 60);
-            right -= Math.max(c.tw(sale[0], 26, true), c.tw("Tu reçois", 16, false)) + 30;
+            right -= Math.max(c.tw(sale[0], 26, true) + 24, c.tw("Tu reçois", 16, false)) + 30;
         }
         Ui.Line better = betterLine(k);
         Ui.Card craft = better == null ? null : craftOf(better);
@@ -1257,12 +1252,12 @@ public final class SkyFlipScreen extends Screen {
         }
         icon(k.kind(), k.id(), x + 54, y + h / 2.0, 48);
         int tx = x + 98, max = right - tx;
-        name(k.title(), k.warn(), tx, y + 24, max, 20);
         String todo = sale[3];
         List<String> l = c.wrap(todo, max, 16, false);
         if (l.size() > 2 && over(tx, y, max, h)) tip(k.title(), List.of(Ui.Line.of(todo, Ui.Tone.DIM)));
         if (l.size() > 2) l = List.of(l.get(0), c.fit(String.join(" ", l.subList(1, l.size())), max, 16, false));
-        for (int i = 0; i < l.size(); i++) c.text(l.get(i), tx, y + (l.size() == 1 ? 56 : 50 + i * 22), 16, false, SOFT);
+        name(k.title(), k.warn(), tx, y + (l.size() == 1 ? 36 : 24), max, 20);
+        for (int i = 0; i < l.size(); i++) c.text(l.get(i), tx, y + (l.size() == 1 ? 62 : 50 + i * 22), 16, false, SOFT);
     }
 
     /** Commandes et Credits : des lignes de texte, pas d'items. */
@@ -2405,12 +2400,15 @@ public final class SkyFlipScreen extends Screen {
 
     private void drawPrefs(int x, int y, int w) {
         Config k = client.config();
-        pick("Taille du menu", "", new String[]{"Compact", "Normal", "Grand"}, k.menuSize + 1, i -> k.menuSize = i - 1, x, y, w, 0, 6);
-        steps("Opacité du fond", "", Math.round(k.menuAlpha * 100) + " %", d -> k.menuAlpha = Config.next(ALPHAS, k.menuAlpha, d), x, y, w, 1, 6);
-        toggle("Son des clics", "", k.clicks, () -> k.clicks = !k.clicks, x, y, w, 2, 6);
-        toggle("Passer l'écran d'accueil", "", k.skipSplash, () -> k.skipSplash = !k.skipSplash, x, y, w, 3, 6);
-        toggle("Mode léger", "Sans animations ni flou.", k.light, () -> { k.light = !k.light; softBlur(false, false); softBlur(true, k.light); }, x, y, w, 4, 6);
-        toggle("Compteur de farm", "Tes coins par heure, à l'écran.", k.meter, () -> { k.meter = !k.meter; client.meter.reset(); }, x, y, w, 5, 6);
+        pick("Taille du menu", "", new String[]{"Compact", "Normal", "Grand"}, k.menuSize + 1, i -> k.menuSize = i - 1, x, y, w, 0, 7);
+        steps("Opacité du fond", "", Math.round(k.menuAlpha * 100) + " %", d -> k.menuAlpha = Config.next(ALPHAS, k.menuAlpha, d), x, y, w, 1, 7);
+        toggle("Son des clics", "", k.clicks, () -> k.clicks = !k.clicks, x, y, w, 2, 7);
+        toggle("Passer l'écran d'accueil", "", k.skipSplash, () -> k.skipSplash = !k.skipSplash, x, y, w, 3, 7);
+        toggle("Mode léger", "Sans animations ni flou.", k.light, () -> { k.light = !k.light; softBlur(false, false); softBlur(true, k.light); }, x, y, w, 4, 7);
+        toggle("Compteur de farm", "Tes coins par heure, à l'écran.", k.meter, () -> { k.meter = !k.meter; client.meter.reset(); }, x, y, w, 5, 7);
+        String key = client.openKeyName();
+        rowText("Touche pour ouvrir le mod", "Se change dans les contrôles de Minecraft.", x, y + 6 * 64, w, 230, 6, 7);
+        c.textR(key.isEmpty() ? "/sws" : key, x + w - 30, y + 6 * 64 + 32, 18, true, TEXT);
     }
 
     private static final double[] ALPHAS = {0.6, 0.7, 0.82, 0.9, 1}, TAXES = {0.01, 0.01125, 0.0125}, SLOTS = {1, 2, 3, 4, 5, 6, 7}, DAYS = {0.5, 1, 2, 3, 5, 7},
@@ -2479,14 +2477,6 @@ public final class SkyFlipScreen extends Screen {
         }
     }
 
-    private void sayPanel(int x, int w, String title, String... lines) {
-        py = TOP + 40;
-        pEnd = c.h - M - 30;
-        c.text(title, x + 36, py + 10, 30, true, TEXT);
-        py += 56;
-        for (String l : lines) say(l, x + 36, w - 72, 0xFFD5DAE2);
-    }
-
     private void toggle(String label, String desc, boolean on, Runnable flip, int x, int y, int w, int i, int n) {
         y += i * 64;
         boolean hov = zone(x, y, w, 64, () -> { flip.run(); changed(); });
@@ -2506,7 +2496,7 @@ public final class SkyFlipScreen extends Screen {
         int ix = x + 36, iw = w - 72;
         py = y + 40;
         pEnd = y + h - 30;
-        c.text("Affichage", ix, py + 10, 30, true, TEXT);
+        c.text("Options", ix, py + 10, 30, true, TEXT);
         py += 56;
         if (!client.toasts.hudOk) {
             say("Affichage impossible. Les notifications restent dans le chat.", ix, iw, WARN);

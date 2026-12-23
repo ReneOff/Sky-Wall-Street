@@ -1174,7 +1174,7 @@ public final class SkyFlipClient implements ClientModInitializer {
                 days.get(days.size() - 1).rows().add(Ui.Row.of(t.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + "   " + n.title.replace("\u25B2 ", "").replace("\u2713 ", ""), n.body.replace("\n", ", "), "", "", Ui.Tone.NORMAL, ""));
             }
         }
-        return new Ui.Page("hist", "Historique", "Tes 100 dernières notifications.", new String[]{"", ""}, new int[]{38, 62}, days, "Aucune notification pour l'instant.");
+        return new Ui.Page("hist", "Historique", "", new String[]{"", ""}, new int[]{38, 62}, days, "Aucune notification pour l'instant.");
     }
 
     /** Touche qui ouvre le mod, "" si aucune. */

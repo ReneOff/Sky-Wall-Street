@@ -644,10 +644,11 @@ public final class Views {
                 if (one.have().isEmpty() || one.gain() <= 0) continue;
                 FarmEval auto = autoFarm(c, a0, one, limit);
                 long chosen = cfg.farmCrafts == null ? 0 : cfg.farmCrafts.getOrDefault(Ids.norm(a0.item()), 0L);
-                FarmEval best = chosen > 0 ? evalFarm(c, a0, Math.max(1, Math.min(chosen, limit))) : auto;
                 if (auto.buy().isEmpty()) continue;            // plus rien a farmer : sa place est dans Fabriquer
+                FarmEval best = chosen > 0 ? evalFarm(c, a0, Math.max(1, Math.min(chosen, limit))) : auto;
+                if (best.buy().isEmpty() || best.gain() <= 0) best = auto;   // quantite choisie sans rien a farmer, ou a perte
                 String res = Collections.max(auto.have().entrySet(), Comparator.comparingDouble(e -> e.getValue() * sellUnit(c, e.getKey()))).getKey();
-                byRes.computeIfAbsent(res, k -> new ArrayList<>()).add(new Farm(one, auto, best, limit, chosen > 0, res, risk(c, a0.item()), easy(one.plan(), c.advisor().note(a0.item()))));
+                byRes.computeIfAbsent(res, k -> new ArrayList<>()).add(new Farm(one, auto, best, limit, best != auto, res, risk(c, a0.item()), easy(one.plan(), c.advisor().note(a0.item()))));
             }
         }
         List<Card> top = new ArrayList<>(), easy = new ArrayList<>(), more = new ArrayList<>();
@@ -794,7 +795,7 @@ public final class Views {
                 "Vert : ça monte. Rouge : ça baisse. Clique un item pour sa courbe.",
                 new String[]{"Item", "Quantité", "Avant -> après", "Évol."}, new int[]{33, 20, 32, 15},
                 List.of(new Section(ASKED, "", true, false, asked),
-                        new Section("En hausse : bon moment pour vendre", "Prix quand tu l'as eu -> prix maintenant.", false, false, up),
+                        new Section("En hausse : bon moment pour vendre", "", false, false, up),
                         new Section("Hausses suspectes : ne vends pas à l'aveugle", "L'insta-sell peut rapporter bien moins.", true, false, upRisky),
                         new Section("Mouvements récents du marché", "", true, false, moves),
                         new Section("Autres items suivis", "", true, true, other),
@@ -997,14 +998,13 @@ public final class Views {
             apx.add(item(c, id, "\u2248" + shortQ(st.get(id)), "approx", Tone.WARN, false, 0,
                     List.of(Line.of("Quantité abrégée par Hypixel (" + Fmt.exact(st.get(id)) + ").", Tone.NORMAL),
                             Line.of("Elle s'affine quand tu ajoutes/retires des items.", Tone.DIM))));
-        String sync = st.lastGuiSync == 0 ? ": aucune, ouvre /sacks" : ago(c.now(), st.lastGuiSync);
         List<Section> secs = new ArrayList<>();
         secs.add(Section.ofCards("Sacks lus", "", false, false, guis));
         if (!todo.isEmpty()) secs.add(Section.ofCards("À ouvrir", "", false, false, todo));
-        if (!boxes.isEmpty()) secs.add(Section.ofCards(STORAGE, "Relus quand tu les ouvres.", false, false, boxes));
+        if (!boxes.isEmpty()) secs.add(Section.ofCards(STORAGE, "", false, false, boxes));
         if (!unk.isEmpty()) secs.add(Section.ofCards("Items non reconnus", "", false, false, unk));
         if (!apx.isEmpty()) secs.add(Section.ofCards("Quantités approximatives", "", true, true, apx));
-        return new Page("sacks", "Sacks", guis.size() + (guis.size() > 1 ? " sacks" : " sack") + (boxes.isEmpty() ? "" : ", " + boxes.size() + (boxes.size() > 1 ? " rangements" : " rangement")) + (todo.isEmpty() ? ", tout est lu" : ", " + todo.size() + " à ouvrir") + ". Dernière lecture " + sync,
+        return new Page("sacks", "Sacks", guis.size() + (guis.size() > 1 ? " sacks" : " sack") + (boxes.isEmpty() ? "" : ", " + boxes.size() + (boxes.size() > 1 ? " rangements" : " rangement")) + (todo.isEmpty() ? ", tout est lu" : ", " + todo.size() + " à ouvrir"),
                 new String[]{}, new int[]{}, secs,
                 "Aucun sack lu. Tape /sacks, puis ouvre chaque sack une fois.", "", 0);
     }
