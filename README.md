@@ -1,4 +1,4 @@
-# Sky Wall Street (SWS) 2.3.0 (Fabric 26.2, Java 25)
+# Sky Wall Street (SWS) 1.0.0 (Fabric 26.2, Java 25)
 
 Mod client Hypixel SkyBlock : lit tes sacks, dit quoi vendre / crafter / forger / farmer (jamais a perte), previent quand un prix monte,
 et signale les prix suspects (manipulation possible).
@@ -10,7 +10,7 @@ Hypixel ne garantit aucun mod : comme pour tous les autres, tu l'utilises a tes 
     set JAVA_HOME=C:\java\jdk-25.0.5.1+2
     set PATH=%JAVA_HOME%\bin;%PATH%
     gradlew build
-Le jar est dans `build\libs\skyflip-2.3.0.jar` (PAS le `-sources`). Mets-le dans `.minecraft\mods` (ou le dossier mods de ton modpack).
+Le jar est dans `build\libs\SkyWallStreet.jar`. Mets-le dans `.minecraft\mods` (ou le dossier mods de ton modpack).
 
 ## Interface (`/sws`)
 `/sws` ouvre l'ecran d'accueil : clique sur le logo pour entrer (Echap pour fermer). Les onglets sont en haut.
@@ -55,6 +55,13 @@ Recettes (craft + forge) : NotEnoughUpdates-REPO, verifie via son dernier commit
 `/v2/resources/skyblock/items`. Un decraft (1 bloc = 9 lingots) compte comme un vrai craft. Recettes impossibles ecartees.
 Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour observees pendant que tu joues,
 sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, gardees sur disque ; un trait pale = jeu ferme. Prix "normal" = moyenne glissante 24 h gardee sur disque.
+
+## Nouveautes 1.0.0
+**Première version officielle de Sky Wall Street**
+- Même contenu que la 2.3.0. Le numéro repart à 1.0.0 : les versions 2.x étaient les versions d'essai.
+- Le fichier s'appelle maintenant `SkyWallStreet.jar`.
+- **Important : supprime l'ancien fichier `skyflip-….jar` de ton dossier mods.** S'il reste, Minecraft peut lancer l'ancienne version.
+- Tes réglages, tes sacks et tes suivis sont gardés.
 
 ## Nouveautes 2.3.0
 **Tous les crafts d'un item**

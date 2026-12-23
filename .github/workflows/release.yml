@@ -50,7 +50,7 @@ jobs:
         if: steps.v.outputs.state == 'none'
         env:
           V: ${{ steps.v.outputs.version }}
-        run: gh release create "v$V" "build/libs/skyflip-$V.jar" --draft --title "Sky Wall Street $V" --notes-file notes.md --target "$GITHUB_SHA"
+        run: gh release create "v$V" "build/libs/SkyWallStreet.jar" --draft --title "Sky Wall Street $V" --notes-file notes.md --target "$GITHUB_SHA"
 
       - name: Message Discord
         if: steps.v.outputs.state != 'false'
@@ -61,10 +61,10 @@ jobs:
           [ -n "$WEBHOOK" ] || { echo "::error::Secret DISCORD_WEBHOOK manquant"; exit 1; }
           jq -n --arg t "Sky Wall Street $V" --rawfile d notes.md \
             '{embeds: [{title: $t, description: $d[0:4000], color: 11554024}], allowed_mentions: {parse: []}}' > payload.json
-          curl -sS --fail-with-body -F "payload_json=<payload.json" -F "files[0]=@build/libs/skyflip-$V.jar" "$WEBHOOK?wait=true" -o /dev/null
+          curl -sS --fail-with-body -F "payload_json=<payload.json" -F "files[0]=@build/libs/SkyWallStreet.jar" "$WEBHOOK?wait=true" -o /dev/null
 
       - name: Publier la release
         if: steps.v.outputs.state != 'false'
         env:
           V: ${{ steps.v.outputs.version }}
-        run: gh release edit "v$V" --draft=false
+        run: gh release edit "v$V" --draft=false --latest
