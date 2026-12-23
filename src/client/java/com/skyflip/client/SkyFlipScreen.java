@@ -249,7 +249,7 @@ public final class SkyFlipScreen extends Screen {
     private String filterSig() {
         Config k = client.config();
         return pageId + "|" + client.using() + "|" + k.hideRisky + "|" + k.market + "|" + client.priceMarket + "|" + k.search
-                + "|" + k.sorts + "|" + sellSack + "|" + craftKind + "|" + k.blacklist;
+                + "|" + k.sorts + "|" + sellSack + "|" + craftKind + "|" + onlyHidden + "|" + k.blacklist;
     }
 
     private void refresh() {
@@ -370,6 +370,7 @@ public final class SkyFlipScreen extends Screen {
         if (id.equals("hud")) { backPage = pageId; wasDown = true; hudSel = -1; }
         if (id.equals("alerts")) client.priceMarket = "bz";
         pageId = id;
+        onlyHidden = false;
         todo = null;
         client.config().search = "";
         ver = -1;
@@ -792,6 +793,7 @@ public final class SkyFlipScreen extends Screen {
     private void use(String id) {
         if (!pageId.equals("farm")) switchTo("farm");
         client.use(id);
+        onlyHidden = false;
         client.config().search = "";
         searchFocus = fiche = false;
         selKey = "";
@@ -885,7 +887,7 @@ public final class SkyFlipScreen extends Screen {
         c.text(c.fit(pg.summary(), subR - l - 6 - c.tw(hid, 18, false) - 20, 18, false), l + 6, 227, 18, false, SOFT);
         c.textR(hid, subR, 227, 18, false, WARN);
         int y = 254;
-        if (!pg.filterKey().isEmpty()) { market(right - marketW(), 145, marketW()); filters(l + 6, l + lw - 6, y, 9999); y += 82; } else y += pg.summary().isEmpty() && (ownPage() || textPage()) ? -26 : 4;
+        if (!pg.filterKey().isEmpty()) { market(right - marketW(), 145, marketW()); if (!using()) hiddenTool(right - marketW() - 14, 145); filters(l + 6, l + lw - 6, y, 9999); y += 82; } else y += pg.summary().isEmpty() && (ownPage() || textPage()) ? -26 : 4;
         int h = c.h - M - y;
         c.box(l, y, lw, pageId.equals("prefs") ? 6 * 64 + 20 : pageId.equals("calc") ? 7 * 64 + 20 : h, 26, GLASS);
         if (pageId.equals("notifs")) drawNotifs(l + 10, y + 10, lw - 20, h - 20);
@@ -929,9 +931,8 @@ public final class SkyFlipScreen extends Screen {
     private int craftW;
 
     private void drawCraft() {
-        int right = c.w - M, y = 208, h = c.h - M - y, n = 0;
-        for (Ui.Section s : pg.sections()) if (!s.title().startsWith("Masqués")) n += s.size();
-        filters(titleBar(n), right - 6, TOOLS, 340);
+        int right = c.w - M, y = 208, h = c.h - M - y;
+        filters(titleBar(onlyHidden ? 0 : pg.rowCount()), hiddenTool(right - 6, TOOLS), TOOLS, 340);
         boolean open = cur != null;
         if (open) benchCard = cur;
         if (open != benchOpen) { benchOpen = open; reveal = true; }
@@ -1032,9 +1033,10 @@ public final class SkyFlipScreen extends Screen {
         plans.clear();
         if (pageId.equals("craft") && craftKind > 0) {
             List<Ui.Section> only = new ArrayList<>();
-            for (Ui.Section s : p.sections()) only.add(Ui.Section.ofCards(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), s.cards().stream().filter(k -> forged(k) == (craftKind == 2)).toList()));
+            for (Ui.Section s : p.sections()) if (s.title().startsWith("Masqués")) only.add(s); else only.add(Ui.Section.ofCards(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), s.cards().stream().filter(k -> forged(k) == (craftKind == 2)).toList()));
             pg = new Ui.Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), only, !client.config().market.isEmpty() ? p.empty() : craftKind == 2 ? "Aucune forge rentable avec ce que tu as." : "Aucun craft à la main rentable avec ce que tu as.", p.filterKey(), p.hidden());
         }
+        if (pageId.equals("craft") || pageId.equals("farm")) splitHidden();
         total = 0;
         for (Ui.Section s : pg.sections()) if (!s.title().startsWith("Masqués") && !s.title().startsWith("Vente incertaine")) for (Ui.Card k : s.cards()) total += k.value();
         if (!pageId.equals("sell")) return;
@@ -1067,8 +1069,31 @@ public final class SkyFlipScreen extends Screen {
         rows.sort(java.util.Comparator.comparingDouble(SackRow::value).reversed().thenComparing(SackRow::name));
         sackRows = rows;
         pg = new Ui.Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), out,
-                sellSack.equals(BL) ? "Rien de masqué. Clique Masquer sur un item et il viendra ici." : p.empty(), p.filterKey(), p.hidden());
+                sellSack.equals(BL) ? NO_HIDDEN : p.empty(), p.filterKey(), p.hidden());
     }
+
+    /** Fabriquer et Farmer : montre seulement les items masques. */
+    private boolean onlyHidden;
+    private int hiddenCount;
+
+    /** Les masques ont leur propre vue, ouverte par le bouton du haut. */
+    private void splitHidden() {
+        List<Ui.Section> keep = new ArrayList<>();
+        hiddenCount = 0;
+        for (Ui.Section s : pg.sections()) {
+            boolean hid = s.title().startsWith("Masqués");
+            if (hid) hiddenCount += s.size();
+            if (hid && onlyHidden) keep.add(Ui.Section.ofCards(s.title(), "", false, false, s.cards()));
+            else if (!hid && !onlyHidden) keep.add(s);
+        }
+        pg = new Ui.Page(pg.id(), pg.title(), pg.summary(), pg.headers(), pg.widths(), keep, onlyHidden ? NO_HIDDEN : pg.empty(), pg.filterKey(), pg.hidden());
+    }
+
+    private int hiddenTool(int right, int y) {
+        return tool("bl", hiddenCount > 0 ? "Masqués " + hiddenCount : "Masqués", Icon.HIDE, null, right, y, onlyHidden, () -> { onlyHidden = !onlyHidden; listScroll.reset(); selKey = ""; });
+    }
+
+    private static final String NO_HIDDEN = "Rien de masqué. Clique Masquer sur un item et il viendra ici.";
 
     /** Somme des cartes de la page (Vendre, Crafts), sans la black list ni les ventes incertaines. */
     private double total;
@@ -1319,7 +1344,7 @@ public final class SkyFlipScreen extends Screen {
         c.icon(bl ? Icon.BACK : Icon.HIDE, x + (hideIcon() ? 14 : 24), y + 14, 22, TEXT);
         if (!hideIcon()) c.text(hideLabel(k), x + 58, y + 25, 18, false, TEXT);
         if (over(x, y, w, 50) && bl && hideIcon()) tip(hideLabel(k), List.of());
-        if (over(x, y, w, 50) && !bl) tip("Masquer", List.of(Ui.Line.of(org.equals("sell") ? "Tu le retrouves en haut, dans Masqués." : "Tu le retrouves en bas de la liste, dans Masqués.", Ui.Tone.DIM)));
+        if (over(x, y, w, 50) && !bl) tip("Masquer", List.of(Ui.Line.of("Tu le retrouves en haut, dans Masqués.", Ui.Tone.DIM)));
     }
     /** L'item choisi : quoi en faire, combien il rapporte, et les actions. */
     private void sellBar(int x, int y, int w, int h) {

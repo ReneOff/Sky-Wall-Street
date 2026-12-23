@@ -99,6 +99,9 @@ sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, g
 **Prix**
 - Une seule liste qui défile, ouverte sur le Bazaar. Deux catégories : ce qui monte chez toi, et tout le marché. Elles se replient.
 
+**Items masqués**
+- Fabriquer et Farmer ont le même bouton « Masqués » que Vendre.
+
 **Première ouverture**
 - Le mod s'ouvre une seule fois sur le Guide : sacks, rangements, taxe Bazaar chez Elizabeth.
 
