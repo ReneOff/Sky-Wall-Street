@@ -74,36 +74,10 @@ public final class Curves {
         for (int i = 0; i < 4; i++) if (now - ts[i].lastMs >= STEP_MS[i]) ts[i].add(now, ask, bid);
     }
 
-    /**
-     * Historique externe par item et par echelle (24 h, Semaine, Mois ; jamais "Recente").
-     * Garde en memoire seulement : recharge a l'ouverture d'une fiche.
-     */
-    private final Map<String, Pts[]> ext = new HashMap<>();
+    /** Au-dela de 3 pas sans mesure, le jeu etait ferme : le graphe le montre par un trait pale. */
+    public long gapMs(int tier, long now) { return STEP_MS[tier == 0 && now - sessionStart > WINDOW_MS[0] ? 1 : tier] * 3; }
 
-    public synchronized void setExternal(String id, int tier, long[] ms, double[] ask, double[] bid) {
-        if (tier < 1 || tier > 3 || ms.length == 0) return;
-        int[] t = new int[ms.length];
-        float[] a = new float[ms.length], b = new float[ms.length];
-        for (int i = 0; i < ms.length; i++) { t[i] = (int) ((ms[i] - EPOCH) / 1000L); a[i] = (float) ask[i]; b[i] = (float) bid[i]; }
-        ext.computeIfAbsent(Ids.norm(id), k -> new Pts[4])[tier] = new Pts(t, a, b);
-    }
-
-    /** Ecart max entre deux points relies par un trait : serie externe = tout relie (source continue) ; tes mesures = 3 pas. */
-    public synchronized long gapMs(String id, int tier, long now) {
-        if (hasExternal(id, tier)) return Long.MAX_VALUE;
-        return STEP_MS[tier == 0 && now - sessionStart > WINDOW_MS[0] ? 1 : tier] * 3;
-    }
-
-    /** true si l'echelle affiche l'historique externe (serie continue : le graphe relie tous ses points). */
-    public synchronized boolean hasExternal(String id, int tier) {
-        Pts[] e = ext.get(Ids.norm(id));
-        return e != null && tier >= 1 && tier <= 3 && e[tier] != null && e[tier].size() > 1;
-    }
-
-    /**
-     * Points d'une echelle. Recente = uniquement tes mesures. 24 h / Semaine / Mois = l'historique externe s'il est charge,
-     * prolonge par tes mesures plus recentes que son dernier point (jusqu'a "maintenant") ; sinon tes mesures seules.
-     */
+    /** Points d'une echelle, tous mesures par le mod. Recente = depuis le lancement du jeu. */
     public synchronized Pts get(String id, int tier) {
         Tier[] ts = data.get(Ids.norm(id));
         if (tier == 0) {   // session : points a la minute si elle dure moins de 2 h, sinon toutes les 5 min ; jamais d'avant le lancement
@@ -113,17 +87,7 @@ public final class Curves {
             while (from < p.size() && p.t()[from] < s0) from++;
             return new Pts(java.util.Arrays.copyOfRange(p.t(), from, p.size()), java.util.Arrays.copyOfRange(p.ask(), from, p.size()), java.util.Arrays.copyOfRange(p.bid(), from, p.size()));
         }
-        Pts mine = ts == null ? new Pts(new int[0], new float[0], new float[0]) : ts[tier].get();
-        if (!hasExternal(id, tier)) return mine;
-        Pts e = ext.get(Ids.norm(id))[tier];
-        int lastT = e.t()[e.size() - 1], extra = 0;
-        for (int i = 0; i < mine.size(); i++) if (mine.t()[i] > lastT) extra++;
-        int n = e.size() + extra;
-        int[] t = java.util.Arrays.copyOf(e.t(), n);
-        float[] a = java.util.Arrays.copyOf(e.ask(), n), b = java.util.Arrays.copyOf(e.bid(), n);
-        int k = e.size();
-        for (int i = 0; i < mine.size(); i++) if (mine.t()[i] > lastT) { t[k] = mine.t()[i]; a[k] = mine.ask()[i]; b[k] = mine.bid()[i]; k++; }
-        return new Pts(t, a, b);
+        return ts == null ? new Pts(new int[0], new float[0], new float[0]) : ts[tier].get();
     }
 
     /** Prix d'offre il y a ~windowMs (ou le plus ancien point si le mod tourne depuis moins longtemps) : {prix, age reel en ms} ou null. */

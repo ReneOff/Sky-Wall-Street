@@ -28,6 +28,17 @@ public final class PriceBook {
     private final Map<String, Double> ahLowestBin = new HashMap<>();
     private ToDoubleFunction<String> ahSalesPerDay = id -> -1;
 
+    private volatile Map<String, Double> npc = Map.of();
+
+    public void setNpc(Map<String, Double> prices) { npc = prices; }
+    /** Prix d'un marchand (PNJ) pour une unite, 0 si aucun ne l'achete. */
+    public double npc(String id) { return npc.getOrDefault(Ids.norm(id), 0.0); }
+    /** Ce que vaut vraiment une unite possedee : le meilleur entre le marche et un marchand. Sert a ne jamais conseiller un craft a perte. */
+    public double worth(String id, Config cfg) {
+        Valuation v = sell(id, cfg);
+        return Math.max(v == null ? 0 : v.netPerUnit(), npc(id));
+    }
+
     public void putBz(String id, Bz b) { bz.put(Ids.norm(id), b); }
     public void putAhLowestBin(String id, double bin) { ahLowestBin.put(Ids.norm(id), bin); }
     public void setAhSalesSource(ToDoubleFunction<String> f) { this.ahSalesPerDay = f; }
@@ -36,6 +47,11 @@ public final class PriceBook {
     public Double ahBin(String id) { return ahLowestBin.get(Ids.norm(id)); }
     public Set<String> bzIds() { return new HashSet<>(bz.keySet()); }
     public Set<String> ahIds() { return new HashSet<>(ahLowestBin.keySet()); }
+    /** Ou l'item se vend, comme dans sell() : "bz", "ah", ou "" si aucun prix. */
+    public String market(String id) {
+        Bz b = bz(id);
+        return b != null && (b.lowestAsk() > 0 || b.highestBid() > 0) ? "bz" : ahBin(id) != null ? "ah" : "";
+    }
     public int bzSize() { return bz.size(); }
     public int ahSize() { return ahLowestBin.size(); }
 
@@ -58,6 +74,8 @@ public final class PriceBook {
             double net = list * (1 - cfg.bzTaxNow());
             return new Valuation(list, net, b.instantBuysPerDay(), true, true);
         }
+        if (b != null && b.highestBid() > 0)   // aucune offre de vente : seul le prix des acheteurs est sur
+            return new Valuation(b.highestBid(), b.highestBid() * (1 - cfg.bzTaxNow()), b.instantBuysPerDay(), true, true);
         Double bin = ahLowestBin.get(id);
         if (bin != null && bin > 0) {
             double list = bin * (1 - cfg.ahUndercutPct);

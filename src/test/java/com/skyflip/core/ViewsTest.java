@@ -43,6 +43,30 @@ class ViewsTest {
         assertEquals(vrai, card(m.get("sacks"), "Gemstones Sack").value(), 0.01);
     }
 
+    @Test void marchandPlusCherQueLeMarche() {
+        pb.setNpc(Map.of("GOLD", 480.0, "HAY", 22.0, "GEM", 6.0));
+        pb.putBz("GOLD", new PriceBook.Bz(400, 390, 1e6, 1e6));
+        pb.putBz("GEM", new PriceBook.Bz(4.8, 2.1, 1e8, 1e8));
+        pb.putBz("OUT", new PriceBook.Bz(4000, 3990, 1e6, 1e6));
+        sack.putAll(Map.of("GOLD", 1000L, "HAY", 3000L, "GEM", 7_000_000L));
+        SackState.GuiInfo g = new SackState.GuiInfo();
+        g.contents.putAll(sack);
+        state.guis.put("Sack", g);
+        Map<String, Ui.Page> m = pages(new Recipe("OUT", 1, Map.of("GOLD", 9)));
+        assertEquals(480_000, card(m.get("sell"), "GOLD").value(), 0.01);
+        assertEquals(66_000, card(m.get("sell"), "HAY").value(), 0.01);
+        Ui.Card gem = card(m.get("sell"), "GEM");   // 3 039 inventaires a porter : le Bazaar reste le conseil
+        assertFalse(line(gem.tip(), "Conseil").isEmpty());
+        assertEquals(480_000 + 66_000 + gem.value(), card(m.get("sacks"), "Sack").value(), 0.01);
+        assertTrue(m.get("craft").sections().stream().allMatch(s -> s.cards().isEmpty()), "9 x 480 au marchand > 4 000 : craft a perte");
+    }
+
+    @Test void sansOffreDeVenteLePrixEstCeluiDesAcheteurs() {
+        pb.putBz("RARE", new PriceBook.Bz(0, 1000, 50, 0));
+        sack.put("RARE", 2L);
+        assertEquals(2000 * (1 - cfg.bzTax), card(pages().get("sell"), "RARE").value(), 0.01);
+    }
+
     @Test void sellOrderRapideGardeSaValeur() {
         pb.putBz("OK", new PriceBook.Bz(110, 100, 1e6, 1e6));
         sack.put("OK", 1000L);
@@ -50,6 +74,25 @@ class ViewsTest {
         assertEquals("SELL ORDER", line(k.tip(), "Conseil"));
         assertEquals(List.of("OK"), pages().get("sell").sections().get(0).cards().stream().map(Ui.Card::id).toList());
         assertEquals(109_900 * (1 - cfg.bzTax), k.value(), 0.01);
+    }
+
+    @Test void ventesAhSurUneSemaine() {
+        long h = 3_600_000L, now = 1_000 * h;
+        AhVolume a = new AhVolume();
+        for (int d = 6; d >= 1; d--) {   // 1 h de jeu par jour pendant 6 jours, 3 ventes par heure
+            assertEquals(-1, a.salesPerDay("SHARD", now));
+            long t = now - d * 24 * h;
+            a.lastObserve = 0;
+            for (int m = 0; m <= 60; m += 2) a.observe(t + m * 60_000L);
+            for (int i = 0; i < 3; i++) a.recordSale("SHARD", t + i);
+        }
+        assertEquals(72, a.salesPerDay("SHARD", now), 1e-6);
+        pb.putAhLowestBin("SHARD", 5_000_000);
+        sack.put("SHARD", 36L);
+        assertEquals("pas encore connu", line(card(pages().get("sell"), "SHARD").detail(), "Temps pour tout vendre"));
+        pb.setAhSalesSource(id -> a.salesPerDay(id, now));
+        assertEquals("~1.0 j", line(card(pages().get("sell"), "SHARD").detail(), "Temps pour tout vendre"));   // 36 / (72 x 50 %)
+        assertEquals(-1, a.salesPerDay("SHARD", now + 5 * 24 * h));   // les vieilles heures ne comptent plus
     }
 
     @Test void trisDeVendre() {
@@ -95,6 +138,20 @@ class ViewsTest {
         assertEquals(0, p.hidden());
     }
 
+    @Test void filtreBazaarOuAh() {
+        pb.putBz("A", new PriceBook.Bz(1100, 1090, 1e6, 1e6));
+        pb.putBz("VIDE", new PriceBook.Bz(0, 0, 0, 0));
+        pb.putAhLowestBin("VIDE", 7_000_000);
+        pb.putAhLowestBin("H", 5_000_000);
+        sack.put("A", 100L); sack.put("H", 1L); sack.put("VIDE", 1L);
+        for (String[] w : new String[][]{{"", "A,H,VIDE"}, {"bz", "A"}, {"ah", "H,VIDE"}}) {
+            cfg.market = w[0];
+            Ui.Page v = Ui.market(pages().get("sell"), cfg, pb), p = Ui.market(pages().get("alerts"), cfg, pb);
+            assertEquals(w[1], String.join(",", v.sections().stream().flatMap(s -> s.cards().stream()).map(Ui.Card::id).sorted().toList()));
+            assertEquals(w[1], String.join(",", p.sections().stream().filter(s -> s.title().startsWith("Tout")).flatMap(s -> s.rows().stream()).map(Ui.Row::id).sorted().toList()));
+        }
+    }
+
     private static List<String> ids(List<Ui.Card> k) { return k.stream().map(Ui.Card::id).toList(); }
 
     @Test void stockReelDansAFarmer() {
@@ -114,8 +171,8 @@ class ViewsTest {
         pf.add("SUR", 1000, 500, 0);
         pf.add("LOUCHE", 1000, 500, 0);
         List<Ui.Section> s = pages().get("alerts").sections();
-        assertEquals(List.of("SUR"), s.get(0).rows().stream().map(Ui.Row::id).toList());
-        assertEquals(List.of("LOUCHE"), s.get(1).rows().stream().map(Ui.Row::id).toList());
+        assertEquals(List.of("SUR"), s.get(1).rows().stream().map(Ui.Row::id).toList());
+        assertEquals(List.of("LOUCHE"), s.get(2).rows().stream().map(Ui.Row::id).toList());
     }
 
     @Test void forgesPartagentLesSlots() {

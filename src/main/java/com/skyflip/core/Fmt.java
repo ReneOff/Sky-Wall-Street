@@ -38,6 +38,15 @@ public final class Fmt {
         return exact(Math.round(v));
     }
 
+    /** Prix tape par le joueur : "1500", "1 500", "5k", "1,2m", "2.5b" ; 0 si ce n'est pas un prix. */
+    public static double parse(String s) {
+        String t = s.toLowerCase(Locale.ROOT).replace(" ", "").replace(',', '.');
+        if (!t.matches("\\d+(\\.\\d*)?[kmb]?")) return 0;
+        char u = t.charAt(t.length() - 1);
+        double v = Double.parseDouble(Character.isDigit(u) || u == '.' ? t : t.substring(0, t.length() - 1));
+        return v * switch (u) { case 'k' -> 1e3; case 'm' -> 1e6; case 'b' -> 1e9; default -> 1; };
+    }
+
     /** Pourcentage signe a une decimale : +43.2% */
     public static String pct(double ratio) {
         return String.format(Locale.ROOT, "%+.1f%%", ratio * 100);

@@ -34,6 +34,7 @@ import java.util.zip.ZipInputStream;
 public final class RecipeRepo {
     private static final String ZIP_URL = "https://api.github.com/repos/NotEnoughUpdates/NotEnoughUpdates-REPO/zipball";
     private static final String COMMIT_URL = "https://api.github.com/repos/NotEnoughUpdates/NotEnoughUpdates-REPO/commits/HEAD";
+    private static final long CHECK_MS = 3 * 86_400_000L;
     private static final String[] GRID = {"A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3"};
 
     /** Recettes deja filtrees (decrafts, circulaires). */
@@ -50,11 +51,24 @@ public final class RecipeRepo {
     private static final Pattern MODEL = Pattern.compile("ItemModel:\"([^\"]+)\"");
     private static final Pattern BOOK = Pattern.compile("^([A-Z0-9_]+);(\\d+)$");
 
-    /** ENCHANTMENT_ULTIMATE_LAST_STAND_4 -> "Livre Ultimate Last Stand 4". */
-    private static String bookName(String id) {
-        StringBuilder sb = new StringBuilder("Livre");
-        for (String w : id.substring("ENCHANTMENT_".length()).split("_")) if (!w.isEmpty()) sb.append(' ').append(w.charAt(0)).append(w.substring(1).toLowerCase(Locale.ROOT));
+    /** Ligne de description d'un livre qui porte le vrai nom du jeu : "Last Stand IV", "Turbo-Wheat IV". */
+    private static final Pattern BOOK_LINE = Pattern.compile("[A-Z][A-Za-z' -]* [IVX]+");
+    private static final String[] ROMAN = {"", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"};
+
+    /** ABYSSAL_LANTERN_4 -> "Abyssal Lantern 4". */
+    private static String words(String id) {
+        StringBuilder sb = new StringBuilder();
+        for (String w : id.split("[_-]")) if (!w.isEmpty()) sb.append(sb.isEmpty() ? "" : " ").append(w.charAt(0)).append(w.substring(1).toLowerCase(Locale.ROOT));
         return sb.toString();
+    }
+
+    /** Nom lisible d'un item absent de NEU et de la liste officielle (livre, shard, item tout neuf), au lieu de son id. */
+    static String guessName(String id) {
+        if (id.startsWith("SHARD_")) return words(id.substring(6)) + " Shard";
+        if (!id.startsWith("ENCHANTMENT_")) return id.contains("_") || id.contains("-") ? words(id) : id;
+        String n = "Livre " + words(id.substring(12));
+        int at = n.lastIndexOf(' ');
+        try { return (n.substring(0, at + 1) + ROMAN[Integer.parseInt(n.substring(at + 1))]).trim(); } catch (RuntimeException e) { return n; }
     }
 
     /** Combien de recettes ont ete ecartees (decrafts, circulaires...) au dernier chargement. */
@@ -77,24 +91,27 @@ public final class RecipeRepo {
         }
     }
 
-    /** Recharge NEU seulement si son dernier commit a change (ou, a defaut, si le cache a plus de 12 h). */
+    /** Recharge NEU si son dernier commit a change, verifie au plus tous les 3 jours. */
     public void load(Path cacheZip) throws Exception {
         Path shaFile = cacheZip.resolveSibling("neu-sha.txt");
         HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)
                 .connectTimeout(Duration.ofSeconds(15)).build();
-        String remote = fetchRemoteSha(http);
+        // les recettes changent rarement, le fichier pese 24 Mo et GitHub limite les demandes : une verification tous les 3 jours
+        boolean fresh = Files.exists(cacheZip) && System.currentTimeMillis() - Files.getLastModifiedTime(cacheZip).toMillis() < CHECK_MS;
+        String remote = fresh ? null : fetchRemoteSha(http);
         String local = Files.exists(shaFile) ? Files.readString(shaFile).trim() : "";
         boolean need = !Files.exists(cacheZip)
-                || (remote != null ? !remote.equals(local)
-                : System.currentTimeMillis() - Files.getLastModifiedTime(cacheZip).toMillis() > 12L * 3600 * 1000);
+                || (remote != null && !remote.equals(local));
+        if (!need && remote != null) Files.setLastModifiedTime(cacheZip, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis()));
         if (need) {
             try {
                 HttpRequest req = HttpRequest.newBuilder(URI.create(ZIP_URL)).timeout(Duration.ofSeconds(180))
                         .header("User-Agent", "SkyWallStreet/1").GET().build();
-                HttpResponse<byte[]> res = http.send(req, HttpResponse.BodyHandlers.ofByteArray());
-                if (res.statusCode() == 200 && res.body().length > 1_000_000) {
-                    Files.createDirectories(cacheZip.getParent());
-                    Files.write(cacheZip, res.body());
+                Files.createDirectories(cacheZip.getParent());
+                Path tmp = cacheZip.resolveSibling("neu-repo.zip.tmp");   // directement sur le disque : 24 Mo de moins en memoire
+                HttpResponse<Path> res = http.send(req, HttpResponse.BodyHandlers.ofFile(tmp));
+                if (res.statusCode() == 200 && Files.size(tmp) > 1_000_000) {
+                    Files.move(tmp, cacheZip, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
                     if (remote != null) Files.writeString(shaFile, remote);
                 } else if (!Files.exists(cacheZip)) {
                     throw new IllegalStateException("téléchargement NEU : HTTP " + res.statusCode());
@@ -113,6 +130,7 @@ public final class RecipeRepo {
         Map<String, Character> col = new HashMap<>();
         Map<String, String> sk = new HashMap<>();
         Set<String> sacks = new HashSet<>();
+        Map<String, String> alias = new HashMap<>();   // id NEU -> id du Bazaar
         try (InputStream in = Files.newInputStream(cacheZip); ZipInputStream zip = new ZipInputStream(in)) {
             ZipEntry e;
             while ((e = zip.getNextEntry()) != null) {
@@ -125,6 +143,13 @@ public final class RecipeRepo {
                     } catch (Exception ignored) { }
                     continue;
                 }
+                if (n.endsWith("/constants/attribute_shards.json")) {   // NEU dit "ATTRIBUTE_SHARD_MANA_POOL;1", le Bazaar dit "SHARD_GROVE"
+                    try {
+                        for (JsonElement s : JsonParser.parseString(new String(zip.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonArray("attributes"))
+                            alias.put(Ids.norm(s.getAsJsonObject().get("internalName").getAsString()), Ids.norm(s.getAsJsonObject().get("bazaarName").getAsString()));
+                    } catch (Exception ignored) { }
+                    continue;
+                }
                 if (e.isDirectory() || !n.contains("/items/") || !n.endsWith(".json")) continue;
                 try {
                     String json = new String(zip.readAllBytes(), StandardCharsets.UTF_8);
@@ -133,16 +158,22 @@ public final class RecipeRepo {
             }
         }
         // livres enchantes : NEU dit "LUCK;4", le Bazaar dit "ENCHANTMENT_LUCK_4". Sans ca leurs crafts n'ont jamais de prix.
-        Map<String, String> books = new HashMap<>();
         for (Map.Entry<String, Icons.Spec> e : ic.entrySet()) {
             Matcher m = BOOK.matcher(e.getKey());
-            if (e.getValue().base().equals("enchanted_book") && m.matches()) books.put(e.getKey(), "ENCHANTMENT_" + m.group(1) + "_" + m.group(2));
+            if (e.getValue().base().equals("enchanted_book") && m.matches()) alias.put(e.getKey(), "ENCHANTMENT_" + m.group(1) + "_" + m.group(2));
         }
-        books.forEach((neu, bz) -> { ic.put(bz, ic.get(neu)); i2n.put(bz, bookName(bz)); if (col.containsKey(neu)) col.put(bz, col.get(neu)); });
+        alias.forEach((neu, bz) -> {
+            if (!i2n.containsKey(neu)) return;
+            i2n.put(bz, i2n.get(neu).equals("Enchanted Book") ? guessName(bz) : i2n.get(neu));
+            if (ic.containsKey(neu)) ic.put(bz, ic.get(neu));
+            if (col.containsKey(neu)) col.put(bz, col.get(neu));
+            if (sk.containsKey(neu)) sk.put(bz, sk.get(neu));
+            n2i.computeIfAbsent(Ids.nameKey(i2n.get(bz)), k -> new ArrayList<>()).add(0, bz);
+        });
         rs.replaceAll(x -> {
             Map<String, Integer> ing = new LinkedHashMap<>();
-            x.ingredients().forEach((k, v) -> ing.merge(books.getOrDefault(k, k), v, Integer::sum));
-            return new Recipe(books.getOrDefault(x.output(), x.output()), x.outCount(), ing, x.note(), x.forgeSeconds());
+            x.ingredients().forEach((k, v) -> ing.merge(alias.getOrDefault(k, k), v, Integer::sum));
+            return new Recipe(alias.getOrDefault(x.output(), x.output()), x.outCount(), ing, x.note(), x.forgeSeconds());
         });
         RecipeFilter.Result r = RecipeFilter.filter(rs);
         filteredOut = rs.size() - r.kept().size();
@@ -162,6 +193,11 @@ public final class RecipeRepo {
         String id = Ids.norm(o.get("internalname").getAsString());
         if (o.has("displayname")) {
             String clean = Ids.stripColor(o.get("displayname").getAsString()).trim();
+            if (clean.equals("Enchanted Book") && o.has("lore"))
+                for (JsonElement l : o.getAsJsonArray("lore")) {
+                    String t = Ids.stripColor(l.getAsString()).trim();
+                    if (BOOK_LINE.matcher(t).matches()) { clean = "Livre " + t; break; }
+                }
             i2n.put(id, clean);
             n2i.computeIfAbsent(Ids.nameKey(clean), k -> new ArrayList<>()).add(id);
             String raw = o.get("displayname").getAsString();
@@ -247,6 +283,7 @@ public final class RecipeRepo {
             String id = Ids.norm(e.getKey());
             String name = e.getValue();
             if (name == null || name.isEmpty()) continue;
+            if (id.startsWith("PET_SKIN_") && !name.contains("Skin")) name = idToName.getOrDefault(id, name.replaceAll("(?<=[a-z])(?=[A-Z])", " ") + " Skin");   // "DarkWolf" : l'API colle les mots
             idToName.put(id, name);
             List<String> l = nameToIds.computeIfAbsent(Ids.nameKey(name), k -> new CopyOnWriteArrayList<>());
             if (!l.contains(id)) l.add(id);
@@ -259,11 +296,9 @@ public final class RecipeRepo {
         if (Ids.norm(id).equals(Ids.COIN)) return "Coins";
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("^([A-Z0-9_]+)_RUNE;(\\d)$").matcher(Ids.norm(id));
         if (m.matches()) {   // runes : BLOOD_RUNE;2 -> Blood Rune II
-            StringBuilder sb = new StringBuilder();
-            for (String w : m.group(1).split("_")) sb.append(w.charAt(0)).append(w.substring(1).toLowerCase(java.util.Locale.ROOT)).append(' ');
-            return sb + "Rune " + new String[]{"", "I", "II", "III", "IV", "V"}[Integer.parseInt(m.group(2))];
+            return words(m.group(1)) + " Rune " + ROMAN[Integer.parseInt(m.group(2))];
         }
-        return id;
+        return guessName(Ids.norm(id));
     }
 
     /** Trouve l'ID d'un item a partir de son nom affiche : prefere l'ID qui a un prix de marche. null si inconnu. */

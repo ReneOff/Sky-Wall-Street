@@ -57,4 +57,16 @@ class CanvasTest {
         assertEquals(0xFF102030, Canvas.pixel(0, 0, 50, 20, 20, 1, f, 1, 0, 100));
         assertEquals(0, Canvas.pixel(49.5, 19.5, 50, 20, 20, 1, f, 1, 0, 100));   // le coin est vide
     }
+
+    @Test
+    void parallaxe() {
+        double a = Canvas.ease(-1, 1, 100, 180), b = -1;
+        for (int i = 0; i < 24; i++) b = Canvas.ease(b, 1, 100 / 24.0, 180);
+        assertEquals(a, b, 1e-9);                                            // 10 ou 240 images par seconde : meme endroit
+        assertEquals(1, Canvas.ease(-1, 1, 5000, 180), 1e-9);
+        assertEquals(0.5, Canvas.ease(Double.NaN, 0.5, 16, 180), 1e-9);        // a l'ouverture : deja en place
+        assertEquals(3, Canvas.inner(450), 1e-9);
+        assertEquals(Canvas.inner(5), Canvas.inner(902), 1e-9);
+        for (double y = 3.5; y < 32; y++) org.junit.jupiter.api.Assertions.assertTrue(Canvas.inner(y) >= 3 && Canvas.inner(y) < 32);
+    }
 }

@@ -90,8 +90,6 @@ public final class SackParse {
     }
 
     private static final Pattern TAX = Pattern.compile("(?i)tax rate:\\s*([0-9]+(?:[.,][0-9]+)?)\\s*%");
-    private static final Pattern SELL_ROW = Pattern.compile("^\\s*([0-9][0-9,]*)x\\s+(.+?)\\s+for\\s+([0-9][0-9,]*)\\s+coins\\s*$");
-    private static final Pattern EARN = Pattern.compile("(?i)you earn:\\s*([0-9][0-9,]*)\\s+coins");
 
     /** "Your Tax Rate: 1.125%" (menu Elizabeth > Bazaar Flipper) -> 0.01125 ; -1 si ce n'est pas cette ligne ou valeur absurde. */
     public static double parseTaxRate(String loreLine) {
@@ -101,25 +99,6 @@ public final class SackParse {
             double v = Double.parseDouble(m.group(1).replace(',', '.')) / 100.0;
             return v > 0 && v <= 0.0125 ? v : -1;   // 1.25 % est le maximum (taxe de base)
         } catch (NumberFormatException e) { return -1; }
-    }
-
-    /** Ce que le jeu annonce dans "Sell Sacks Now" : lignes {nom -> {quantite, coins}} et total ("You earn"). */
-    public record GameSell(java.util.Map<String, long[]> rows, long total, boolean someUnsold) {}
-
-    /** null si ces lignes de lore ne sont pas celles de "Sell Sacks Now". */
-    public static GameSell parseGameSell(List<String> lore) {
-        java.util.Map<String, long[]> rows = new java.util.LinkedHashMap<>();
-        long total = -1;
-        boolean unsold = false;
-        for (String raw : lore) {
-            String l = Ids.stripColor(raw);
-            Matcher e = EARN.matcher(l);
-            if (e.find()) { total = Long.parseLong(e.group(1).replace(",", "")); continue; }
-            if (l.toLowerCase().contains("can't be sold")) unsold = true;
-            Matcher r = SELL_ROW.matcher(l);
-            if (r.matches()) rows.put(r.group(2), new long[]{Long.parseLong(r.group(1).replace(",", "")), Long.parseLong(r.group(3).replace(",", ""))});
-        }
-        return total < 0 ? null : new GameSell(rows, total, unsold);
     }
 
     /** Le survol Hypixel ajoute les sacks concernes : "Green Candy (Spooky Sack, Events Sack)" -> "Green Candy". */

@@ -1,28 +1,36 @@
-# Sky Wall Street (SWS) 2.1.0 (Fabric 26.2, Java 25)
+# Sky Wall Street (SWS) 2.2.0 (Fabric 26.2, Java 25)
 
 Mod client Hypixel SkyBlock : lit tes sacks, dit quoi vendre / crafter / forger / farmer (jamais a perte), previent quand un prix monte,
 et signale les prix suspects (manipulation possible).
+
+Sky Wall Street n'est ni affilie a Hypixel, ni approuve par Hypixel. Il ne joue jamais a ta place : il n'envoie une commande que quand tu cliques.
+Hypixel ne garantit aucun mod : comme pour tous les autres, tu l'utilises a tes risques.
 
 ## Build (Windows)
     set JAVA_HOME=C:\java\jdk-25.0.5.1+2
     set PATH=%JAVA_HOME%\bin;%PATH%
     gradlew build
-Le jar est dans `build\libs\skyflip-2.1.0.jar` (PAS le `-sources`). Mets-le dans `.minecraft\mods` (ou le dossier mods de ton modpack).
+Le jar est dans `build\libs\skyflip-2.2.0.jar` (PAS le `-sources`). Mets-le dans `.minecraft\mods` (ou le dossier mods de ton modpack).
 
 ## Interface (`/sws`)
 `/sws` ouvre l'ecran d'accueil : clique sur le logo pour entrer (Echap pour fermer). Les onglets sont en haut.
 - Vendre : tes items ranges par sack ("Hors des sacks" = inventaire, ender chest, backpacks), le total, et en bas quoi faire de l'item choisi.
   Le detail dit quoi faire, combien tu recois et montre la courbe de prix ; l'endroit ou l'item est range est ecrit sous son nom.
 - Crafts : ce que tu peux fabriquer tout de suite. Grille pleine page (tous, a la main, forge). Un clic deplie
-  les etapes a droite : ce que tu mets, une fleche, ce que tu obtiens. Croix, Echap ou nouveau clic : le volet se referme. Clic sur un resultat : sa recette dans le jeu.
+  les etapes a droite : ce que tu mets, une fleche, ce que tu obtiens. Croix ou nouveau clic : le volet se referme. Clic sur un resultat : sa recette dans le jeu.
 - A farmer : nombre de crafts, tableau Il faut / Tu as / Reste (ce qui manque en premier), puis ce qu'il faudra fabriquer.
 - Prix : hausses, baisses et courbes. Epingles : tes items suivis et leur etape en cours.
-- Sacks : contenu lu, rangements hors sacks, et ce qu'il reste a ouvrir.
-- Notifications, HUD (position, taille et opacite des fenetres), Commandes.
+- Reglages : une colonne a gauche mene a Sacks (contenu lu, rangements, ce qu'il reste a ouvrir), Notifications, Historique,
+  HUD (position, taille et opacite des fenetres), Ouverture (passer l'accueil, mode leger), Commandes et Credits (auteur, sources des donnees, licences).
+Clic droit sur un item : epingler, blacklister, ouvrir au Bazaar, alerte de prix.
+Touche Y (reglable dans les controles de Minecraft) : ouvre le mod, comme `/sws`.
 Bouton "Trier", "Cacher les suspects", recherche et "Blacklister" dans les onglets qui en ont besoin. Triangle orange = prix suspect.
+Le fond du menu est un peu transparent et glisse avec la souris ; textes, items et boutons ne bougent pas.
 Texte et images d'items ont la meme taille et la meme nettete quel que soit le "GUI Scale" de Minecraft.
 
-Clavier : tape une lettre pour chercher, Echap revient d'un cran, fleches = item suivant ou precedent dans un volet ou un detail.
+Clavier : tape une lettre pour chercher, fleches = item suivant ou precedent dans un volet ou un detail.
+Echap ferme le mod. Il rouvre exactement ou tu l'as laisse (onglet, item, detail, defilement), meme apres un redemarrage du jeu.
+La recherche, elle, se vide quand tu changes d'onglet ou fermes le mod.
 
 ### Suivre un craft
 "Suivre a l'ecran" (Crafts ou A farmer) affiche l'etape en cours pendant que tu joues. Elle avance toute seule des que tu possedes
@@ -33,17 +41,45 @@ Tape /storage puis ouvre chaque page et chaque backpack une fois : le mod retien
 et relit a chaque ouverture. L'inventaire est suivi en direct. L'equipement ameliore ou "Soulbound" n'est jamais compte.
 
 ## Commandes
-- `/sws` menu · `/sws sell` · `craft` · `farm` · `prix` · `sacks` · `cmds`
-- `/sws chat <page>` : la meme page en texte dans le chat
-- `/sws price <item>` · `/sws refresh` · `/sws config [cle valeur]`
+- `/sws` : ouvre le mod. Tout le reste se fait dans les onglets.
+- `/sws tax [pct]` : voir ou fixer ta taxe Bazaar · `/sws config [cle valeur]` : reglages avances
 - `/sws icons` : essaie les icones du resource pack Hypixel (si tout devient violet/noir, retape la commande)
 - `/sws dump` puis ouvre 3 menus de sack : ecrit `config/skyflip/dump.txt` (pour calibrer la lecture des sacks)
-- `/sws debug`
 
 ## Donnees
 Recettes (craft + forge) : NotEnoughUpdates-REPO, verifie via son dernier commit et recoupe avec la liste officielle Hypixel
 `/v2/resources/skyblock/items`. Decrafts et recettes circulaires filtres.
-Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour observees). Prix "normal" = moyenne glissante 24 h gardee sur disque.
+Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour observees pendant que tu joues,
+sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, gardees sur disque ; un trait pale = jeu ferme. Prix "normal" = moyenne glissante 24 h gardee sur disque.
+
+## Nouveautes 2.2.0
+**Plus rapide à utiliser**
+- Une touche ouvre le mod (Y par défaut, réglable dans les contrôles de Minecraft).
+- Clic droit sur un item : épingler, blacklister, ouvrir au Bazaar ou créer une alerte de prix.
+- Option pour passer l'accueil.
+
+**Mieux décider**
+- Vendre : ce que ton stock a gagné ou perdu depuis ta dernière visite.
+- Flèche de tendance à côté des prix du Bazaar, sur la dernière heure.
+- Gain par heure de forge, et tri pour comparer un craft court et un craft long.
+- À farmer : section « Presque prêt », quand il ne manque qu'un ingrédient.
+- Épinglés : liste de courses qui regroupe tout ce qui manque pour tes crafts suivis, avec un bouton pour ouvrir l'item au Bazaar.
+- Vendre : conseille un marchand (PNJ) quand il paie plus que le marché, pour une quantité transportable. Ce prix compte aussi dans les crafts, toujours sans perte.
+- Tous les items du Bazaar et de l'AH ont un nom lisible : shards, livres (« Last Stand IV »), skins de pets.
+- Auction House : un item avec un ajout de valeur (attributs, pièces de foreuse...) ne sert plus de prix de référence.
+- Vendre, Crafts, À farmer et Prix : filtre Tous / BZ / AH. L'onglet Prix liste aussi toute l'Auction House (prix BIN le plus bas).
+
+**Logo et icônes**
+- Prix suspect : un losange orange remplace le triangle.
+- Logo plus sobre : aplats mats et traits un peu irréguliers.
+
+**Notifications**
+- Alerte à un prix choisi, et alerte quand un item épinglé baisse.
+- Silence pendant les donjons et les boss, et historique des 100 dernières notifications.
+
+**Plus léger**
+- Beaucoup moins de requêtes et de données téléchargées, rien hors d'Hypixel quand le menu est fermé, pause si Hypixel refuse.
+- Calculs moins gourmands, et mode léger sans animations ni flou pour les petits PC.
 
 ## Nouveautes 2.1.0
 **Nouvelle interface**

@@ -42,9 +42,6 @@ public final class Config {
     public double minRowCoins = 1000;
     /** Variation de prix (entre deux mises a jour) a partir de laquelle un mouvement est note. */
     public double priceMovePct = 0.02;
-    /** true = les commandes ouvrent l'interface ; false = tout reste dans le chat. */
-    public boolean openUi = true;
-    public int topResults = 8;
 
     // ---- detection de manipulation de prix
     /** Ecart offre de vente / ordre d'achat (Bazaar) au-dela duquel le prix n'est pas confirme par des acheteurs. */
@@ -61,6 +58,8 @@ public final class Config {
     public double riskMinHistoryHours = 3;
     /** true = les items suspects sont caches (sinon : affiches avec un badge attention). */
     public boolean hideRisky = false;
+    /** Marche affiche dans Vendre, Crafts, A farmer et Prix : "" = tous, "bz" ou "ah". */
+    public String market = "";
     /** Menu : items en liste (true) ou en grille de tuiles (false). */
     public boolean listView = false;
     /** Ordre choisi dans chaque onglet : page -> cle de Ui.sorts. */
@@ -70,6 +69,16 @@ public final class Config {
 
     /** Recherche en cours (barre de recherche ; jamais sauvegardee). */
     public transient String search = "";
+
+    /** Endroit exact ou le menu a ete ferme : il rouvre la, meme apres un redemarrage du jeu. */
+    public Place place = new Place();
+    public static final class Place {
+        public String page = "sell", item = "", priceId = "", sack = "", back = "sell";
+        public boolean fiche;
+        public int kind, pricePage, range = 1;
+        public double list, detail, steps, sacks;
+        public java.util.Map<String, Boolean> collapsed = new java.util.HashMap<>();
+    }
 
     // ---- forge
     /** Nombre de slots de forge utilises en parallele (pour limiter les quantites conseillees). */
@@ -102,6 +111,28 @@ public final class Config {
     public java.util.List<String> pins = new java.util.ArrayList<>();
     /** Suivi HUD des crafts epingles : "page|ID" (craft ou farm) -> etapes. */
     public java.util.Map<String, Track> tracks = new java.util.LinkedHashMap<>();
+
+    /** Baisse d'un item epingle, prix choisi atteint, silence pendant un donjon ou un boss. */
+    public boolean nDrop = true, nTarget = true, nQuiet = true;
+    /** Baisse signalee : ecart avec le prix moyen recent. */
+    public double dropPct = 0.10;
+    /** Alertes a un prix choisi : id -> prix (une seule par item, effacee quand elle sonne). */
+    public java.util.Map<String, Target> targets = new java.util.LinkedHashMap<>();
+    public static final class Target {
+        public double price;
+        /** true = previens au-dessus du prix, false = en dessous. */
+        public boolean above;
+        public Target() {}
+        public Target(double price, boolean above) { this.price = price; this.above = above; }
+        public boolean hit(double now) { return now > 0 && (above ? now >= price : now <= price); }
+        public String text() { return (above ? "dépasse " : "descend sous ") + Fmt.unit(price); }
+    }
+
+    // ---- ouverture et petits PC
+    /** Ouvre directement le menu, sans l'accueil. */
+    public boolean skipSplash = false;
+    /** Ni animations ni flou. */
+    public boolean light = false;
 
     // ---- icones
     /** true = essaie les modeles d'items du resource pack Hypixel (sinon : icones Minecraft classiques). */

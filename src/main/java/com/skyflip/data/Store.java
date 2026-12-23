@@ -28,11 +28,16 @@ public final class Store {
         }
     }
 
-    public void save(String file, Object o) {
+    /** Texte JSON d'un objet : rapide, a faire sous le verrou de l'objet. L'ecriture (write), lente, se fait ensuite sans verrou. */
+    public String json(Object o) { return gson.toJson(o); }
+
+    public void save(String file, Object o) { write(file, json(o)); }
+
+    public void write(String file, String json) {
         try {
             Files.createDirectories(dir);
             Path tmp = dir.resolve(file + ".tmp");
-            Files.writeString(tmp, gson.toJson(o));
+            Files.writeString(tmp, json);
             Files.move(tmp, dir.resolve(file), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException ignored) { }
     }

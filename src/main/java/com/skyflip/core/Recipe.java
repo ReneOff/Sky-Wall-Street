@@ -16,4 +16,7 @@ public record Recipe(String output, int outCount, Map<String, Integer> ingredien
     }
 
     public boolean forge() { return forgeSeconds > 0; }
+
+    /** Le moteur range les recettes dans des ensembles des milliers de fois : inutile de relire tous les ingredients a chaque fois. */
+    @Override public int hashCode() { return output.hashCode(); }
 }

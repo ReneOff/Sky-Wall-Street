@@ -6,6 +6,8 @@ import java.util.*;
 public final class AhVolume {
     private static final long HOUR = 3_600_000L;
     private static final long MIN_OBSERVED = 6 * HOUR;
+    /** Une semaine : quelqu'un qui joue 1 h par jour atteint les 6 h. */
+    private static final long WINDOW_H = 7 * 24;
 
     public Map<String, Map<Long, Integer>> sales = new HashMap<>();
     public Map<Long, Long> observedMs = new HashMap<>();
@@ -25,15 +27,15 @@ public final class AhVolume {
     }
 
     private void prune(long now) {
-        long minHour = now / HOUR - 48;
+        long minHour = now / HOUR - WINDOW_H;
         observedMs.keySet().removeIf(h -> h < minHour);
         sales.values().forEach(m -> m.keySet().removeIf(h -> h < minHour));
         sales.values().removeIf(Map::isEmpty);
     }
 
-    /** Ventes/jour (fenetre glissante 24h) ; -1 tant que moins de 6h d'observation. */
+    /** Ventes/jour (fenetre glissante de 7 jours) ; -1 tant que moins de 6 h d'observation. */
     public double salesPerDay(String id, long now) {
-        long fromHour = now / HOUR - 23;
+        long fromHour = now / HOUR - WINDOW_H + 1;
         long obs = 0;
         for (Map.Entry<Long, Long> e : observedMs.entrySet()) if (e.getKey() >= fromHour) obs += e.getValue();
         if (obs < MIN_OBSERVED) return -1;
@@ -43,9 +45,4 @@ public final class AhVolume {
         return count * (24.0 * HOUR) / obs;
     }
 
-    public long observedHours(long now) {
-        long fromHour = now / HOUR - 23, obs = 0;
-        for (Map.Entry<Long, Long> e : observedMs.entrySet()) if (e.getKey() >= fromHour) obs += e.getValue();
-        return obs / HOUR;
-    }
 }

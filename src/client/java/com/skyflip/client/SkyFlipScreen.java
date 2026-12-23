@@ -29,7 +29,7 @@ import java.util.Map;
 public final class SkyFlipScreen extends Screen {
     // ---- couleurs : noir profond, ardoise, ivoire ; menthe = gain ou possede, sable = manque ou attention, rouge = perte
     private static final int TEXT = 0xFFEFE8E4, SOFT = 0xFFC2CAD6, INK = 0xFF12161D, GOOD = 0xFFB7D8C4, WARN = 0xFFE6C79C, BAD = 0xFFE79C97,
-            IVORY = 0xFFFFFAF7, SLATE = 0xFFA6B7CE, BG = 0xFF07080A, LINE = 0x1AD6DEEA;
+            IVORY = 0xFFFFFAF7, SLATE = 0xFFA6B7CE, LINE = 0x1AD6DEEA;
     static final Fill GLASS = new Fill(150, 0x5C4A5A74, 0xA30E1219, 0.45, 0x3A56637A, 0x29D6DEEA),
             BTN = new Fill(120, 0x33A0B4D2, 0x23909FBE, 0.5, 0x12788CAA, 0x2ED6DEEA),
             MAIN = new Fill(105, 0xFFF3EBE7, 0xFFD9D3D3, 0.45, 0xFFA9B8CC, 0),
@@ -43,7 +43,8 @@ public final class SkyFlipScreen extends Screen {
             TOOL = new Fill(120, 0xE0263042, 0xD8202836, 0.5, 0xD1181E29, 0x2ED6DEEA),
             HOVER = Fill.flat(0x14FFFFFF, 0), SHINE = Fill.flat(0x40FFFFFF, 0), KNOB = Fill.flat(0xFF12161D, 0), KNOB_OFF = Fill.flat(0xFFC2CAD6, 0);
     private static final int M = 24, TOP = 122;           // marge dans la fenetre, haut du contenu
-    private static final Icon[] TAB_ICONS = {Icon.SELL, Icon.CRAFT, Icon.FARM, Icon.PRICE, Icon.PIN, Icon.SACK, Icon.BELL, Icon.HUD, Icon.CMDS};
+    private static final Icon[] TAB_ICONS = {Icon.SELL, Icon.CRAFT, Icon.FARM, Icon.PRICE, Icon.PIN, Icon.GEAR},
+            SET_ICONS = {Icon.SACK, Icon.BELL, Icon.LIST, Icon.HUD, Icon.GEAR, Icon.CMDS, Icon.INFO};
 
     private final SkyFlipClient client;
     private final MouseKeys keys = new MouseKeys();
@@ -56,9 +57,9 @@ public final class SkyFlipScreen extends Screen {
 
     // souris et zones cliquables de l'image en cours
     private record Hit(int x, int y, int w, int h, Runnable act) {}
-    private final List<Hit> hits = new ArrayList<>();
+    private final List<Hit> hits = new ArrayList<>(), rights = new ArrayList<>();
     private int mx, my, clip0 = 0, clip1 = Integer.MAX_VALUE;
-    private boolean clickPending;
+    private boolean clickPending, rightPending;
     private List<Ui.Line> tooltip;
     private String tooltipTitle = "";
 
@@ -66,11 +67,13 @@ public final class SkyFlipScreen extends Screen {
     private final Map<String, Double> anims = new HashMap<>();
     private long frameNs = 0, transNs = 0;
     private double frameDt = 0;
-    private final long openedAt = System.nanoTime();
-    /** Couleur de depart du fondu d'entree, posee par l'ecran d'accueil juste avant l'ouverture (0 = fondu noir classique). */
-    static int pendingEnterColor = 0;
-    private final int enterColor;
-    private static final double ENTER_MS = 160;
+    /** Parallaxe du fond, de -1 a 1 : suit la souris avec retard. */
+    private double lightX = Double.NaN, lightY = Double.NaN;
+    /** Pose par l'ecran d'accueil juste avant l'ouverture : le logo se dissout par-dessus le mod. */
+    static boolean fromSplash = false;
+    private final boolean zoomIn;
+    /** Avancee de l'entree (ms) ; compte par petits pas : la premiere image, plus lente, ne mange pas l'animation. */
+    private double enterMs = 0;
 
     // selection : onglet d'origine + identite de la carte ; fiche = vue complete de cet item
     private String selKey = "";
@@ -95,6 +98,7 @@ public final class SkyFlipScreen extends Screen {
             return (int) Math.round(pos);
         }
         void reset() { pos = target = 0; }
+        void at(double y) { pos = target = y; }
     }
     private final Scroll listScroll = new Scroll(), ficheScroll = new Scroll(), sackScroll = new Scroll();
     private int viewH = 600;
@@ -103,11 +107,22 @@ public final class SkyFlipScreen extends Screen {
         super(Component.literal("Sky Wall Street"));
         this.client = client;
         this.pageId = pageId;
+        Config.Place p = client.config().place;
+        if (p.page.equals(pageId)) {
+            todo = p;
+            selKey = p.item;
+            sellSack = p.sack;
+            craftKind = p.kind;
+            curveRange = p.range;
+            backPage = p.back;
+            collapsedMap.putAll(p.collapsed);
+        }
         load();
         this.ver = client.version();
         this.filterSig = filterSig();
-        this.enterColor = pendingEnterColor;
-        pendingEnterColor = 0;
+        this.zoomIn = fromSplash;
+        fromSplash = false;
+        client.menuOpened();
     }
 
     // ---------------------------------------------------------------- cycle de vie
@@ -119,14 +134,14 @@ public final class SkyFlipScreen extends Screen {
      * Flou de fond un peu plus doux pendant que le mod est ouvert (environ 60 % du reglage du joueur, 5 -> 3),
      * remis a l'identique a la fermeture. Par reflexion : si l'option n'existe pas sous ce nom, rien ne change.
      */
-    static void softBlur(boolean on) {
+    static void softBlur(boolean on, boolean light) {
         try {
             Object opts = net.minecraft.client.Minecraft.class.getField("options").get(net.minecraft.client.Minecraft.getInstance());
             Object inst = opts.getClass().getMethod("menuBackgroundBlurriness").invoke(opts);
             Method get = inst.getClass().getMethod("get"), set = inst.getClass().getMethod("set", Object.class);
             if (on && savedBlur == null) {
                 savedBlur = (Integer) get.invoke(inst);
-                set.invoke(inst, (int) Math.round(savedBlur * 0.6));
+                set.invoke(inst, light ? 0 : (int) Math.round(savedBlur * 0.6));
             } else if (!on && savedBlur != null) {
                 set.invoke(inst, savedBlur);
                 savedBlur = null;
@@ -135,40 +150,94 @@ public final class SkyFlipScreen extends Screen {
     }
 
     @Override
-    public void removed() { softBlur(false); SharpItems.clear(); }
+    public void removed() { softBlur(false, false); SharpItems.clear(); savePlace(); client.menuClosed(); }
+
+    // ---- reprise : le mod rouvre a l'endroit exact ou il a ete ferme
+
+    /** Endroit pas encore retrouve (au lancement, les donnees arrivent en quelques secondes) ; un geste du joueur l'annule. */
+    private Config.Place todo;
+
+    private void savePlace() {
+        Config k = client.config();
+        if (todo == null) {
+            Config.Place p = new Config.Place();
+            p.page = pageId;
+            p.item = cur == null || pageId.equals("alerts") ? selKey : key(curOrg, cur);
+            p.priceId = priceId;
+            p.sack = sellSack;
+            p.back = backPage;
+            p.fiche = fiche;
+            p.kind = craftKind;
+            p.pricePage = k.search.isEmpty() ? pricePage : 0;
+            p.range = curveRange;
+            p.list = k.search.isEmpty() ? listScroll.target : -1;
+            p.detail = ficheScroll.target;
+            p.steps = benchScroll.target;
+            p.sacks = sackScroll.target;
+            p.collapsed.putAll(collapsedMap);
+            k.place = p;
+        }
+        k.search = "";
+        changed();
+    }
+
+    /** Remet la liste en place des qu'elle a du contenu, puis l'item et son detail des qu'il est la. */
+    private void restore() {
+        Config.Place p = todo;
+        if (pg.sections().stream().allMatch(s -> s.size() == 0)) return;
+        pricePage = p.pricePage;
+        sackScroll.at(p.sacks);
+        if (p.list >= 0) listScroll.at(p.list); else reveal = true;   // liste filtree a la fermeture : on va jusqu'a l'item
+        if (pageId.equals("alerts") && p.fiche) {
+            priceId = p.priceId;
+            findCurrent();
+            if (cur == null) return;
+        } else if (!p.item.isEmpty()) {
+            if (cur == null || !p.item.startsWith(curOrg + "|" + cur.kind() + "|" + cur.id() + "|")) return;
+            select(curOrg, cur);
+        }
+        fiche = p.fiche;
+        ficheScroll.at(p.detail);
+        benchScroll.at(p.steps);
+        if (pageId.equals("craft") && cur != null) { benchOpen = true; craftQ = 1; }   // volet deja ouvert, sans animation
+        todo = null;
+    }
 
     @Override
     protected void init() {
-        softBlur(true);
+        softBlur(true, client.config().light);
         keys.reset();
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean twice) {
         if (e.button() == 0) clickPending = true;
+        if (e.button() == 1) rightPending = true;
         return super.mouseClicked(e, twice);
     }
 
     @Override
     public boolean mouseScrolled(double x, double y, double dx, double dy) {
+        menu = null;
+        todo = null;
         if (pageId.equals("alerts") && !fiche) pricePage -= (int) Math.signum(dy);
         (fiche ? ficheScroll : pageId.equals("craft") && cur != null && mx > M + craftW || pageId.equals("pins") && mx > c.w - M - panelW() ? benchScroll : pageId.equals("sell") && mx < M + SACKS_W ? sackScroll : listScroll).target -= dy * 90;
         return true;
     }
 
-    /** Echap revient d'un cran (menu, saisie, fiche, volet) avant de fermer le mod. */
+    /** Echap ferme le menu Trier ou la saisie, sinon le mod : il rouvrira au meme endroit. */
     @Override
     public void onClose() {
-        if (sortOpen) sortOpen = false;
+        if (askId != null) askId = null;
+        else if (menu != null) menu = null;
+        else if (sortOpen) sortOpen = false;
         else if (searchFocus) searchFocus = false;
-        else if (fiche) { fiche = false; transNs = System.nanoTime(); }
-        else if (pageId.equals("craft") && cur != null) selKey = "";
         else super.onClose();
     }
 
     private String filterSig() {
         Config k = client.config();
-        return pageId + "|" + k.hideRisky + "|" + k.search
+        return pageId + "|" + k.hideRisky + "|" + k.market + "|" + k.search
                 + "|" + k.sorts + "|" + sellSack + "|" + craftKind + "|" + k.blacklist;
     }
 
@@ -276,11 +345,16 @@ public final class SkyFlipScreen extends Screen {
         if (done) c.icon(Icon.CHECK, x + 7, y + 7, 20, GOOD); else c.textC(Integer.toString(n), x + 17, y + 17, 18, true, INK);
     }
 
+    private boolean settings() { return java.util.Arrays.stream(Ui.SETTINGS).anyMatch(t -> t[0].equals(pageId)); }
+
     private void switchTo(String id) {
         fiche = false;
+        if (id.equals("settings")) id = settings() ? pageId : "sacks";
         if (id.equals(pageId)) return;
         if (id.equals("hud")) backPage = pageId;
         pageId = id;
+        todo = null;
+        client.config().search = "";
         ver = -1;
         refresh();
         listScroll.reset();
@@ -290,6 +364,8 @@ public final class SkyFlipScreen extends Screen {
         benchOpen = reveal = false;
         searchFocus = false;
         sortOpen = false;
+        menu = null;
+        askId = null;
         transNs = System.nanoTime();
     }
 
@@ -312,6 +388,12 @@ public final class SkyFlipScreen extends Screen {
         int y0 = Math.max(y, clip0), y1 = Math.min(y + h, clip1);
         if (y1 > y0) hits.add(new Hit(x, y0, w, y1 - y0, act));
         return over(x, y, w, h);
+    }
+
+    /** Zone qui repond au clic droit. */
+    private void right(int x, int y, int w, int h, Runnable act) {
+        int y0 = Math.max(y, clip0), y1 = Math.min(y + h, clip1);
+        if (y1 > y0) rights.add(new Hit(x, y0, w, y1 - y0, act));
     }
 
     /** Valeur animee 0..1 (130 ms) attachee a une cle. */
@@ -444,11 +526,11 @@ public final class SkyFlipScreen extends Screen {
     private void select(String org, Ui.Card k) {
         benchScroll.reset();
         selKey = key(org, k);
-        if (k.kind().equals("price")) client.loadHistory(k.id());
     }
 
     /** Ouvre l'onglet Crafts sur cet item. */
     private void goCraft(Ui.Card k) {
+        if (!client.inMarket(k.id())) { client.config().market = ""; changed(); }
         switchTo("craft");
         selKey = key("craft", k);
     }
@@ -473,11 +555,20 @@ public final class SkyFlipScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         long now = System.nanoTime();
-        frameDt = frameNs == 0 ? 0 : Math.min(100, (now - frameNs) / 1e6);
+        boolean light = client.config().light;
+        frameDt = light ? 1e6 : frameNs == 0 ? 0 : Math.min(100, (now - frameNs) / 1e6);   // sans animations : tout arrive au bout en une image
         frameNs = now;
+        if (todo != null) sellSack = todo.sack;               // Vendre l'oublie tant que les sacks ne sont pas lus
         refresh();
         hits.clear();
+        rights.clear();
         tooltip = null;
+        enterMs += light ? SplashScreen.EXIT_MS : Math.min(34, frameDt);
+        double in = Math.min(1, enterMs / SplashScreen.EXIT_MS);
+        float z = zoomIn ? (float) (1 - 0.12 * Math.pow(1 - in, 3)) : 1;   // le mod avance vers le joueur pendant que le logo se dissout
+        g.pose().pushMatrix();
+        g.pose().translate(width / 2f * (1 - z), height / 2f * (1 - z));
+        g.pose().scale(z, z);
         c.begin(g);
         mx = c.fromGui(mouseX);
         my = c.fromGui(mouseY);
@@ -486,20 +577,24 @@ public final class SkyFlipScreen extends Screen {
             c.window();
             mx -= c.ox;
             my -= c.oy;
-            c.fond();
+            lightX = light ? 0 : Canvas.ease(lightX, Math.max(-1, Math.min(1, 2.0 * mx / c.w - 1)), frameDt, 180);
+            lightY = light ? 0 : Canvas.ease(lightY, Math.max(-1, Math.min(1, 2.0 * my / c.h - 1)), frameDt, 180);
+            c.fond(lightX, lightY, light);   // sans flou, le jeu se lirait a travers
             drawNav();
             findCurrent();
+            if (todo != null) restore();
             if (fiche && cur == null) fiche = false;
             // changement d'onglet ou de vue : glisse de 14 points vers le haut
-            double q = transNs == 0 ? 1 : Math.min(1, (now - transNs) / 1e6 / 200.0), e = 1 - (1 - q) * (1 - q) * (1 - q);
+            double q = transNs == 0 || light ? 1 : Math.min(1, (now - transNs) / 1e6 / 200.0), e = 1 - (1 - q) * (1 - q) * (1 - q);
             g.pose().pushMatrix();
             g.pose().translate(0, (float) Math.round(14 * (1 - e)));
             int rx = mx, ry = my;
-            if (sortOpen) mx = my = -1;                      // rien ne reagit sous le menu ouvert
+            if (sortOpen || menu != null || askId != null) mx = my = -1;   // rien ne reagit sous le menu ouvert
             if (fiche) drawFiche(); else if (pageId.equals("sell")) drawSell(); else if (pageId.equals("alerts")) drawPrices(); else if (pageId.equals("craft")) drawCraft(); else drawPage();
             mx = rx;
             my = ry;
             if (sortOpen) sortMenu();
+            if (askId != null) askBox(); else if (menu != null) drawMenu();
             g.pose().popMatrix();
             drawTooltip();
         }
@@ -508,11 +603,20 @@ public final class SkyFlipScreen extends Screen {
         if (pageId.equals("alerts") && !fiche) pricePage += a;
         if (a != 0 && cur != null && !pageId.equals("alerts") && (fiche || pageId.equals("craft"))) neighbor(a);
         else if (a != 0) (fiche ? ficheScroll : listScroll).target += a * (viewH - 80);
-        boolean click = clickPending;
-        clickPending = false;
+        boolean click = clickPending, rightClick = rightPending;
+        clickPending = rightPending = false;
+        if (rightClick && !sortOpen && askId == null) {
+            menu = null;
+            for (int i = rights.size() - 1; i >= 0; i--) {
+                Hit h = rights.get(i);
+                if (mx >= h.x() && mx < h.x() + h.w() && my >= h.y() && my < h.y() + h.h()) { h.act().run(); break; }
+            }
+        }
+        if (click || a != 0) todo = null;
         if (click) onClick();
         c.end();
-        fadeIn(g);
+        g.pose().popMatrix();
+        fadeIn(g, in);
     }
 
     private void onClick() {
@@ -524,17 +628,12 @@ public final class SkyFlipScreen extends Screen {
         }
     }
 
-    /**
-     * Fondu d'entree : depuis le noir, ou depuis la couleur exacte du logo plein ecran quand on vient de l'accueil
-     * (elle glisse vers le fond du mod puis se dissout, sans coupure).
-     */
-    private void fadeIn(GuiGraphicsExtractor g) {
-        double q = (System.nanoTime() - openedAt) / 1e6 / (enterColor != 0 ? ENTER_MS : 380);
+    /** Entree : le logo de l'accueil se dissout par-dessus le mod ; sans accueil, simple fondu depuis le noir. */
+    private void fadeIn(GuiGraphicsExtractor g, double q) {
         if (q >= 1) return;
         g.nextStratum();
-        double t = Math.min(1, q * 1.6), a = enterColor != 0 ? 1 - q * q * (3 - 2 * q) : (1 - q) * (1 - q);
-        int col = enterColor != 0 ? Canvas.mix(enterColor, BG, t * t * (3 - 2 * t)) : 0;
-        g.fill(0, 0, this.width, this.height, (int) Math.round(255 * a) << 24 | col & 0xFFFFFF);
+        if (zoomIn) SplashScreen.drawExit(g, width, height, q);
+        else g.fill(0, 0, width, height, (int) Math.round(255 * (1 - q) * (1 - q)) << 24);
     }
 
     // ---------------------------------------------------------------- navigation
@@ -550,7 +649,7 @@ public final class SkyFlipScreen extends Screen {
         int x = M + w - 10;
         for (int i = Ui.TABS.length - 1; i >= 0; i--) {
             String id = Ui.TABS[i][0], lab = Ui.TABS[i][1];
-            boolean on = id.equals(pageId), txt = names || on;
+            boolean on = id.equals(pageId) || id.equals("settings") && settings(), txt = names || on;
             int tw = (txt ? c.tw(lab, 18, on) + 10 : 0) + 24 + 36;
             x -= tw;
             boolean hov = zone(x, M + 10, tw, 54, () -> switchTo(id));
@@ -567,17 +666,38 @@ public final class SkyFlipScreen extends Screen {
 
     // ---------------------------------------------------------------- page : titre, filtres, liste, panneau
 
-    private int panelW() { return pageId.equals("pins") ? c.w * 54 / 100 : Math.max(600, Math.min(640, (int) (c.w * 0.36))); }
+    private int panelW() { return pageId.equals("pins") ? c.w * 54 / 100 : settings() ? 480 : Math.max(600, Math.min(640, (int) (c.w * 0.36))); }
+
+    private static final int SET_W = 250;
+
+    /** Colonne de l'onglet Reglages. */
+    private void settingsMenu() {
+        c.box(M, TOP, SET_W, c.h - M - TOP, 26, GLASS);
+        c.text("Réglages", M + 26, TOP + 42, 26, true, TEXT);
+        for (int i = 0; i < Ui.SETTINGS.length; i++) {
+            String id = Ui.SETTINGS[i][0];
+            int y = TOP + 78 + i * 56;
+            boolean on = id.equals(pageId), hov = zone(M + 14, y, SET_W - 28, 52, () -> switchTo(id));
+            double a = anim("set" + id, on);
+            c.box(M + 14, y, SET_W - 28, 52, 18, HOVER, anim("seth" + id, hov && !on));
+            c.box(M + 14, y, SET_W - 28, 52, 18, MAIN, a);
+            int col = Canvas.mix(hov ? TEXT : SOFT, INK, a);
+            c.icon(SET_ICONS[i], M + 30, y + 14, 24, col);
+            c.text(Ui.SETTINGS[i][1], M + 66, y + 26, 18, on, col);
+        }
+    }
 
     private void drawPage() {
         if (pageId.equals("pins") && pg.rowCount() == 0) { noPins(); return; }
-        int lw = c.w - 2 * M - 24 - panelW(), right = M + lw - 6;
-        c.text(pg.title(), M + 6, 169, 72, true, TEXT);
+        boolean set = settings(), wide = pageId.equals("credits") || pageId.equals("hist");
+        if (set) settingsMenu();
+        int l = set ? M + SET_W + 24 : M, lw = c.w - M - l - (wide ? 0 : 24 + panelW()), right = l + lw - 6;
+        c.text(pg.title(), l + 6, 169, 72, true, TEXT);
         // fraicheur des prix
         long age = client.pricesAgeSec();
         String upd = age < 0 ? "Chargement des prix..." : "Prix mis à jour il y a " + age + " s";
         int ux = right - c.tw(upd, 16, false);
-        if (pageId.equals("notifs") || pageId.equals("cmds")) ux = right + 40;
+        if (ownPage() || textPage()) ux = right + 40;
         else {
             c.text(upd, ux, 227, 16, false, TEXT);
             c.box(ux - 18, 223, 9, 9, 5, Fill.flat(age >= 0 && age < 90 ? GOOD : WARN, 0));
@@ -601,17 +721,25 @@ public final class SkyFlipScreen extends Screen {
         }
         String hid = pg.hidden() > 0 ? pg.hidden() + (pg.hidden() > 1 ? " cachés" : " caché") + " par tes filtres" : "";
         int subR = ux - 40;
-        c.text(c.fit(pg.summary(), subR - M - 6 - c.tw(hid, 18, false) - 20, 18, false), M + 6, 227, 18, false, SOFT);
+        c.text(c.fit(pg.summary(), subR - l - 6 - c.tw(hid, 18, false) - 20, 18, false), l + 6, 227, 18, false, SOFT);
         c.textR(hid, subR, 227, 18, false, WARN);
         int y = 254;
-        if (!pg.filterKey().isEmpty()) { filters(M + 6, M + lw - 6, y, 9999); y += 82; } else y += 4;
+        if (!pg.filterKey().isEmpty()) { market(right - marketW(), 145, marketW()); filters(l + 6, l + lw - 6, y, 9999); y += 82; } else y += 4;
         int h = c.h - M - y;
-        c.box(M, y, lw, h, 26, GLASS);
-        if (pageId.equals("notifs")) drawNotifs(M + 10, y + 10, lw - 20); else drawList(M + 10, y + 10, lw - 20, h - 20);
-        int px = M + lw + 24, pw = panelW();
+        c.box(l, y, lw, h, 26, GLASS);
+        if (pageId.equals("notifs")) drawNotifs(l + 10, y + 10, lw - 20, h - 20);
+        else if (pageId.equals("prefs")) drawPrefs(l + 10, y + 10, lw - 20);
+        else drawList(l + 10, y + 10, lw - 20, h - 20);
+        if (wide) return;
+        int px = l + lw + 24, pw = panelW();
         c.box(px, TOP, pw, c.h - M - TOP, 26, GLASS);
         if (pageId.equals("notifs")) notifPanel(px, TOP, pw, c.h - M - TOP);
         else if (pageId.equals("cmds")) helpPanel(px, TOP, pw);
+        else if (pageId.equals("prefs")) {
+            String k = client.openKeyName();
+            sayPanel(px, pw, "La touche", k.isEmpty() ? "Aucune touche n'ouvre le mod pour l'instant : /sws marche toujours." : "Touche actuelle : " + k + ". Elle ouvre le mod pendant que tu joues, comme /sws.",
+                    "Pour la changer : Échap, Options, Contrôles, Raccourcis clavier, rubrique Sky Wall Street.");
+        }
         else drawPanel(px, TOP, pw, c.h - M - TOP);
     }
 
@@ -659,7 +787,7 @@ public final class SkyFlipScreen extends Screen {
             button("kind" + i, kinds[i], kx, y + 14, w, 42, craftKind == i, () -> { craftKind = kind; listScroll.reset(); selKey = ""; });
             kx += w + 8;
         }
-        if (!open && n > 0) c.textR("Clique un craft pour voir ses étapes.", M + full - 24, y + 35, 16, false, SOFT);
+        if (!open && n > 0) c.textR("Clic : ses étapes. Clic droit : suivre, blacklister, ouvrir au Bazaar.", M + full - 24, y + 35, 16, false, SOFT);
         drawList(M + 14, y + 68, (open ? side : full) - 28, h - 80);
         c.unclip();
         if (craftQ == 0 || benchCard == null) return;
@@ -677,7 +805,7 @@ public final class SkyFlipScreen extends Screen {
         int gr = ix + iw - 68;                                // a gauche de la croix
         button("close", ix + iw - 48, y + 26, 48, 48, false, () -> selKey = "");
         c.icon(Icon.X, ix + iw - 35, y + 39, 22, TEXT);
-        if (over(ix + iw - 48, y + 26, 48, 48)) tip("Fermer", List.of(Ui.Line.of("Ou Échap, ou un nouveau clic sur l'item. Flèches : craft suivant.", Ui.Tone.DIM)));
+        if (over(ix + iw - 48, y + 26, 48, 48)) tip("Fermer", List.of(Ui.Line.of("Ou un nouveau clic sur l'item. Flèches : craft suivant.", Ui.Tone.DIM)));
         c.textGrad(gain, gr - c.tw(gain, 40, true), y + 50, 40, true, IVORY, 0xFF93CBAA);
         c.textR(than, gr, y + 86, 16, false, SOFT);
         head(k, sub("craft", k), ix, y + 20, iw - 68 - Math.max(c.tw(gain, 40, true), c.tw(than, 16, false)) - 24);
@@ -692,12 +820,17 @@ public final class SkyFlipScreen extends Screen {
         if (over(right, by, bw(pin), 50)) tip(pin, List.of(Ui.Line.of(pinned ? "Retire ce craft de l'écran et des Épingles." : "L'étape en cours reste affichée pendant que tu joues et avance toute seule.", Ui.Tone.DIM)));
         button("open", "Voir le calcul", ix, by, Math.min(300, right - 12 - ix), 50, true, () -> { fiche = true; ficheScroll.reset(); selKey = key("craft", k); transNs = System.nanoTime(); });
         // trois reperes
-        int top = y + 126, sw = (iw - 24) / 3;
+        boolean forged = k.perHour() >= 0;
+        int top = y + 126, sw = forged ? (iw - 36) / 4 : (iw - 24) / 3;
         String forge = val(t, "Durée de forge");
         stat(ix, top, sw, 84, "Vente, taxe déduite", number(val(k.detail(), "Vente, taxe déduite")), "", false, TEXT);
         stat(ix + sw + 12, top, sw, 84, "Temps de vente", about(val(t, "Vente estimée")), "", false, TEXT);
         if (forge.isEmpty()) stat(ix + 2 * (sw + 12), top, sw, 84, "Gain par craft", number(val(t, "Gain par craft")), "", false, TEXT);
-        else stat(ix + 2 * (sw + 12), top, sw, 84, "Forge, 7 slots libres", number(forge), "", false, TEXT);
+        else stat(ix + 2 * (sw + 12), top, sw, 84, "Forge, 7 slots", number(forge), "", false, TEXT);
+        if (forged) {
+            stat(ix + 3 * (sw + 12), top, sw, 84, "Gain par heure", Fmt.coins(k.perHour()), "", false, GOOD);
+            if (over(ix + 3 * (sw + 12), top, sw, 84)) tip("Gain par heure de forge", List.of(Ui.Line.of("Pour un seul slot occupé pendant une heure : compare un craft court et un craft long.", Ui.Tone.DIM)));
+        }
         top += 100;
         if (k.warn()) {
             c.box(ix, top, iw, 46, 18, SAND);
@@ -736,7 +869,7 @@ public final class SkyFlipScreen extends Screen {
         if (pageId.equals("craft") && craftKind > 0) {
             List<Ui.Section> only = new ArrayList<>();
             for (Ui.Section s : p.sections()) only.add(Ui.Section.ofCards(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), s.cards().stream().filter(k -> forged(k) == (craftKind == 2)).toList()));
-            pg = new Ui.Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), only, craftKind == 2 ? "Aucune forge rentable avec ce que tu as." : "Aucun craft à la main rentable avec ce que tu as.", p.filterKey(), p.hidden());
+            pg = new Ui.Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), only, !client.config().market.isEmpty() ? p.empty() : craftKind == 2 ? "Aucune forge rentable avec ce que tu as." : "Aucun craft à la main rentable avec ce que tu as.", p.filterKey(), p.hidden());
         }
         total = 0;
         for (Ui.Section s : pg.sections()) if (!s.title().startsWith("Black list") && !s.title().startsWith("Vente incertaine")) for (Ui.Card k : s.cards()) total += k.value();
@@ -824,7 +957,8 @@ public final class SkyFlipScreen extends Screen {
         filters(left, x, 135, 340);
         // sacks
         c.box(M, y, SACKS_W, h, 26, GLASS);
-        int sy = y + 14, sh = h - 28, off = sackScroll.step(frameDt, (sackRows.size() + 1) * 52, sh), iw = SACKS_W - 28;
+        market(M + 14, y + 14, SACKS_W - 28);
+        int sy = y + 76, sh = h - 90, off = sackScroll.step(frameDt, (sackRows.size() + 1) * 52, sh), iw = SACKS_W - 28;
         if (sackScroll.max > 0) { bar(M + SACKS_W - 11, sy, sh, off, sackScroll.max); }
         c.clip(M, sy, SACKS_W, sh);
         clip0 = sy; clip1 = sy + sh;
@@ -845,9 +979,22 @@ public final class SkyFlipScreen extends Screen {
         // items
         int lx = M + SACKS_W + 24, lw = right - lx;
         c.box(lx, y, lw, h, 26, GLASS);
-        drawList(lx + 14, y + 10, lw - 28, h - 20);
+        var v = client.visit;
+        int top = v == null || sellSack.equals(BL) ? 0 : 46;
+        if (top > 0) {
+            String ago = Fmt.duration(Math.max(60, (System.currentTimeMillis() - v.since()) / 1000)).replaceAll(" \\d+ min$", ""), gain = signed(v.total());
+            String lab = "Ton stock depuis ta dernière visite, il y a " + ago + " :", how = "prix " + signed(v.prices()) + ", quantités " + signed(v.stock());
+            c.text(lab, lx + 38, y + 30, 16, false, SOFT);
+            int gx = lx + 46 + c.tw(lab, 16, false);
+            c.text(gain, gx, y + 30, 18, true, v.total() >= 0 ? GOOD : BAD);
+            if (gx + c.tw(gain, 18, true) + c.tw(how, 16, false) + 60 < right) c.textR(how, right - 38, y + 30, 16, false, SOFT);
+            c.rect(lx + 24, y + 50, lw - 48, 1, LINE);
+        }
+        drawList(lx + 14, y + 10 + top, lw - 28, h - 20 - top);
         sellBar(M, y + h + 18, c.w - 2 * M, barH);
     }
+
+    private static String signed(double v) { return (v < 0 ? "" : "+") + Fmt.coins(v); }
 
     private void sortMenu() {
         Config cfg = client.config();
@@ -864,6 +1011,106 @@ public final class SkyFlipScreen extends Screen {
             c.text(s[1], x + 28, iy + 23, 18, on, on || hov ? TEXT : SOFT);
             if (on) c.icon(Icon.CHECK, x + w - 50, iy + 12, 22, TEXT);
         }
+    }
+
+    // ---- clic droit : ce qu'on peut faire d'un item, sans l'ouvrir
+
+    private record Act(String label, Icon icon, Runnable run) {}
+    private List<Act> menu;
+    private int menuX, menuY;
+
+    private void openMenu(String org, Ui.Card k) {
+        List<Act> l = new ArrayList<>();
+        String id = k.id();
+        boolean item = k.kind().equals("item") || k.kind().equals("price");
+        if (pinnable(org, k)) l.add(new Act(pinLabel(org, k), Icon.PIN, () -> togglePin(org, k)));
+        if (item && org.equals("alerts")) l.add(new Act(client.isPriceBlacklisted(id) ? "Remettre" : "Blacklister", Icon.HIDE, () -> client.togglePriceBlacklist(id)));
+        else if (item && List.of("sell", "craft", "farm").contains(org)) {
+            boolean farm = org.equals("farm"), off = farm ? client.isBlacklisted(id) : client.isHidden(org, id);
+            l.add(new Act(off ? "Remettre" : "Blacklister", off ? Icon.BACK : Icon.HIDE, () -> { if (farm) client.toggleBlacklist(id); else client.toggleHidden(org, id); if (key(org, k).equals(selKey)) selKey = ""; }));
+        }
+        if (item) {
+            l.add(new Act(client.onBazaar(id) ? "Ouvrir au Bazaar" : "Chercher à l'AH", Icon.SELL, () -> client.openMarket(id)));
+            l.add(new Act(targetLabel(id), Icon.BELL, () -> ask(id)));
+        }
+        if (l.isEmpty()) return;
+        menu = l;
+        menuX = mx;
+        menuY = my;
+    }
+
+    private void drawMenu() {
+        int w = 60;
+        for (Act a : menu) w = Math.max(w, c.tw(a.label(), 18, false) + 96);
+        int h = menu.size() * 48 + 20, x = Math.max(8, Math.min(menuX, c.w - w - 8)), y = Math.max(8, Math.min(menuY, c.h - h - 8));
+        hits.add(new Hit(0, 0, c.w, c.h, () -> menu = null));
+        c.layer();
+        c.box(x, y, w, h, 24, Fill.flat(0xFF12161D, 0x40D6DEEA));
+        for (int i = 0; i < menu.size(); i++) {
+            Act a = menu.get(i);
+            int iy = y + 10 + i * 48;
+            boolean hov = zone(x + 10, iy, w - 20, 46, () -> { menu = null; a.run().run(); });
+            c.box(x + 10, iy, w - 20, 46, 16, HOVER, hov ? 1 : 0);
+            c.icon(a.icon(), x + 26, iy + 12, 22, hov ? TEXT : SOFT);
+            c.text(a.label(), x + 62, iy + 23, 18, false, hov ? TEXT : SOFT);
+        }
+    }
+
+    // ---- alerte a un prix choisi
+
+    private String askId, askBuf = "";
+
+    private String targetLabel(String id) {
+        Config.Target t = client.config().targets.get(com.skyflip.core.Ids.norm(id));
+        return t == null ? "Alerte de prix" : "Alerte : " + Fmt.coins(t.price);
+    }
+
+    private void ask(String id) {
+        Config.Target t = client.config().targets.get(com.skyflip.core.Ids.norm(id));
+        askId = id;
+        askBuf = t == null ? "" : t.price == Math.rint(t.price) ? Fmt.exact((long) t.price) : String.valueOf(t.price);
+        searchFocus = false;
+        keys.typed();
+    }
+
+    private void saveAsk() {
+        double v = Fmt.parse(askBuf);
+        if (v <= 0) return;
+        client.setTarget(askId, v);
+        askId = null;
+    }
+
+    private void askBox() {
+        String id = askId;
+        double now = client.priceNow(id), v = Fmt.parse(askBuf);
+        int w = 520, h = 262, x = (c.w - w) / 2, y = (c.h - h) / 2;
+        hits.add(new Hit(0, 0, c.w, c.h, () -> askId = null));
+        c.layer();
+        c.box(x, y, w, h, 26, Fill.flat(0xFF12161D, 0x40D6DEEA));
+        hits.add(new Hit(x, y, w, h, () -> { }));
+        icon("item", id, x + 50, y + 48, 40);
+        c.text(c.fit(client.itemName(id), w - 110, 20, true), x + 84, y + 36, 20, true, TEXT);
+        c.text(now > 0 ? "Prix actuel : " + Fmt.unit(now) + (client.onBazaar(id) ? " (achat instantané)" : " (BIN le plus bas)") : "Prix actuel inconnu", x + 84, y + 62, 16, false, SOFT);
+        c.box(x + 28, y + 92, w - 56, 50, 25, BTN);
+        c.box(x + 28, y + 92, w - 56, 50, 25, Fill.flat(0, 0xB0F0E6E1));
+        c.text(askBuf + cursor(), x + 52, y + 117, 18, true, TEXT);
+        c.text(v > 0 ? "Tu seras prévenu si le prix " + new Config.Target(v, v >= now).text() + "." : "Tape un prix : 1500, 5k ou 1,2m.", x + 34, y + 164, 16, false, SOFT);
+        boolean has = client.config().targets.containsKey(com.skyflip.core.Ids.norm(id));
+        String del = "Retirer l'alerte";
+        button("askOk", "Valider", x + w - 28 - bw("Valider"), y + h - 70, bw("Valider"), 50, v > 0, this::saveAsk);
+        if (has) button("askNo", del, x + 28, y + h - 70, bw(del), 50, false, () -> { client.setTarget(id, 0); askId = null; });
+    }
+
+    // ---- tendance : petit triangle a cote d'un prix, sur la derniere heure
+
+    /** Dessine la fleche centree sur (x, cy) ; faux si l'evolution n'est pas encore mesuree. */
+    private boolean trend(String id, int x, int cy) {
+        double t = client.trend(id);
+        if (Double.isNaN(t)) return false;
+        if (Math.abs(t) <= 0.005) c.rect(x - 5, cy - 1, 10, 2, SOFT);
+        else for (int i = 0; i < 6; i++) c.rect(x - 1 - i, t > 0 ? cy - 3 + i : cy + 2 - i, 2 + 2 * i, 1, t > 0 ? GOOD : BAD);
+        if (over(x - 10, cy - 12, 20, 24)) tip("Prix " + (Math.abs(t) <= 0.005 ? "stable" : t > 0 ? "en hausse" : "en baisse"), List.of(Ui.Line.of(Fmt.pct(t).replace('.', ',') + " sur la dernière heure.", Ui.Tone.DIM)));
+        return true;
     }
 
     private String hideLabel(Ui.Card k) { return hiddenNow(k) ? "Remettre" : "Blacklister"; }
@@ -906,9 +1153,10 @@ public final class SkyFlipScreen extends Screen {
         String[] sale = sale(k);
         right -= 30;
         if (!sale[0].isEmpty()) {
-            c.textR("Tu reçois, taxe déduite", right, y + 32, 16, false, SOFT);
+            c.textR(got(k), right, y + 32, 16, false, SOFT);
             c.textR(sale[0], right, y + 60, 26, true, TEXT);
-            right -= Math.max(c.tw(sale[0], 26, true), c.tw("Tu reçois, taxe déduite", 16, false)) + 30;
+            trend(k.id(), right - c.tw(sale[0], 26, true) - 16, y + 60);
+            right -= Math.max(c.tw(sale[0], 26, true), c.tw(got(k), 16, false)) + 30;
         }
         Ui.Line better = betterLine(k);
         Ui.Card craft = better == null ? null : craftOf(better);
@@ -934,6 +1182,12 @@ public final class SkyFlipScreen extends Screen {
         for (int i = 0; i < l.size(); i++) c.text(l.get(i), tx, y + (l.size() == 1 ? 56 : 50 + i * 22), 16, false, SOFT);
     }
 
+    /** Commandes et Credits : des lignes de texte, pas d'items. */
+    private boolean textPage() { return pageId.equals("cmds") || pageId.equals("credits") || pageId.equals("hist"); }
+
+    /** Reglages dessines a la main : interrupteurs. */
+    private boolean ownPage() { return pageId.equals("notifs") || pageId.equals("prefs"); }
+
     private boolean grid() { return pageId.equals("craft") || pageId.equals("sacks") && !client.config().listView; }
 
     // ---- filtres
@@ -945,14 +1199,44 @@ public final class SkyFlipScreen extends Screen {
 
     /** Trier, Cacher les suspects, Rechercher : poses de droite a gauche ; la recherche prend la place libre, jusqu'a max. */
     private void filters(int left, int right, int y, int max) {
-        int rw = bw("Cacher les suspects"), sw = Math.max(130, Math.min(max, right - left - rw - sortW() - 28)), x = right - sw;
+        boolean mk = pageId.equals("craft") || pageId.equals("alerts");   // Vendre : au-dessus des sacks ; A farmer : a cote du titre
+        int rw = bw("Cacher les suspects"), sw = Math.max(150, Math.min(max, right - left - rw - sortW() - 28 - (mk ? marketW() + 14 : 0))), x = right - sw;
         c.box(x, y, sw, 50, 25, TOOL);
         drawSearch(x, y, sw);
         x -= 14 + rw;
         c.box(x, y, rw, 50, 25, TOOL);
         drawRisky(x, y);
-        sortButton(x - 14, y);
+        x -= 14;
+        if (mk) { x -= marketW(); market(x, y, marketW()); x -= 14; }
+        sortButton(x, y);
     }
+
+    private static final String[][] MARKETS = {{"", "Tous", "Bazaar et Auction House"}, {"bz", "BZ", "Seulement ce qui se vend au Bazaar"}, {"ah", "AH", "Seulement ce qui se vend à l'Auction House"}};
+
+    private int marketW() {
+        int w = 8;
+        for (String[] m : MARKETS) w += c.tw(m[1], 18, true) + 30;
+        return w;
+    }
+
+    /** Tous, Bazaar ou Auction House. */
+    private void market(int x, int y, int width) {
+        Config cfg = client.config();
+        int more = (width - marketW()) / MARKETS.length;
+        c.box(x, y, width, 50, 25, TOOL);
+        c.box(x, y, width, 50, 25, BTN);
+        x += 4;
+        for (String[] m : MARKETS) {
+            int w = c.tw(m[1], 18, true) + 30 + more;
+            boolean on = m[0].equals(cfg.market), hov = zone(x, y + 4, w, 42, () -> { cfg.market = m[0]; listScroll.reset(); pricePage = 0; changed(); });
+            double a = anim("mk" + m[0], on);
+            c.box(x, y + 4, w, 42, 21, MAIN, a);
+            c.textC(m[1], x + w / 2.0, y + 25, 18, on, Canvas.mix(hov ? TEXT : SOFT, INK, a));
+            if (hov) tip(m[2], List.of());
+            x += w;
+        }
+    }
+
 
     private String sortLabel() {
         String by = Ui.sort(client.config(), pageId)[1];
@@ -994,11 +1278,20 @@ public final class SkyFlipScreen extends Screen {
 
     /** Frappe au clavier dans le champ actif : recherche ou duree des popups. Entree valide. */
     private void type() {
+        if (askId != null) {
+            String add = keys.typed();
+            int e = keys.edit();
+            if (e == 1 && !askBuf.isEmpty()) askBuf = askBuf.substring(0, askBuf.length() - 1);
+            for (char ch : add.toCharArray()) if (askBuf.length() < 14 && (Character.isDigit(ch) || "kmb,. ".indexOf(ch) >= 0)) askBuf += ch;
+            if (e == 2) saveAsk();
+            return;
+        }
         if (!searchFocus && !secFocus) {                      // taper une lettre suffit pour chercher
-            if (fiche || sortOpen || pg.filterKey().isEmpty()) return;
+            if (fiche || sortOpen || menu != null || pg.filterKey().isEmpty()) return;
             String first = keys.typed().strip();
             if (first.isEmpty()) return;
             Config cfg = client.config();
+            todo = null;
             String q = cfg.search + first;
             cfg.search = q.substring(0, Math.min(30, q.length()));
             searchFocus = true;
@@ -1056,12 +1349,12 @@ public final class SkyFlipScreen extends Screen {
         for (int si = 0; si < pg.sections().size(); si++) {
             Ui.Section s = pg.sections().get(si);
             if (s.size() == 0) continue;
-            boolean obvious = out.isEmpty() && !s.collapsible() && !pageId.equals("pins") && !pageId.equals("cmds") && !pageId.equals("sacks") && !pageId.equals("alerts");
+            boolean obvious = out.isEmpty() && !s.collapsible() && !pageId.equals("pins") && !textPage() && !pageId.equals("sacks") && !pageId.equals("alerts");
             if (!obvious) { It t = new It(s.subtitle().isEmpty() || collapsed(si) ? 62 : 84); t.head = s; t.si = si; out.add(t); }
             if (collapsed(si)) continue;
             if (grid() || pageId.equals("sell")) for (int i = 0; i < s.cards().size(); i += cols) { It t = new It(grid() ? tileH() + 8 : 58); t.tiles = s.cards().subList(i, Math.min(s.cards().size(), i + cols)); t.sec = s; out.add(t); }
             else for (Ui.Card k : s.cards()) { It t = new It(75); t.card = k; t.sec = s; out.add(t); }
-            for (Ui.Row r : s.rows()) { It t = new It(pageId.equals("cmds") ? 52 : PRICE_ROW); t.row = r; t.sec = s; out.add(t); }
+            for (Ui.Row r : s.rows()) { It t = new It(textPage() ? 52 : PRICE_ROW); t.row = r; t.sec = s; out.add(t); }
         }
         return out;
     }
@@ -1122,7 +1415,7 @@ public final class SkyFlipScreen extends Screen {
         c.box(x, y + 4, w, t.h - 8, 18, HOVER, anim("sec" + s.title(), hov));
         String title = s.title().replaceAll(" \\(\\d+ items\\)", "");
         c.text(title, x + 24, y + 33, 20, true, TEXT);
-        c.text(Integer.toString(s.size()), x + 36 + c.tw(title, 20, true), y + 33, 18, false, SOFT);
+        if (!textPage()) c.text(Integer.toString(s.size()), x + 36 + c.tw(title, 20, true), y + 33, 18, false, SOFT);
         if (!col) c.text(c.fit(s.subtitle(), w - 48, 16, false), x + 24, y + 60, 16, false, SOFT);
         if (s.collapsible()) {
             c.textR(col ? "Afficher" : "Masquer", x + w - 56, y + 33, 16, false, hov ? TEXT : SOFT);
@@ -1142,12 +1435,14 @@ public final class SkyFlipScreen extends Screen {
         boolean sel = k == cur;
         boolean hov = zone(x, y, w, h, () -> select(org, k));
         rowBack(id, x, y, w, h, sel, hov, sep);
+        right(x, y, w, h, () -> openMenu(org, k));
         boolean small = h < 70;                               // rangee sur deux colonnes (Vendre)
         int y1 = y + (small ? 20 : 26), y2 = y + (small ? 42 : 52), size = small ? 18 : 20;
         icon(k.kind(), k.id(), x + (small ? 34 : 44), y + h / 2.0, 40);
         String[] s = sub(org, k);
         int right = x + w - (small ? 16 : 24), badgeW = c.tw(k.badge(), size, true), tx = x + (small ? 68 : 84);
         c.text(k.badge(), right - badgeW, y1, size, true, badgeCol(org, k));
+        if ((org.equals("sell") || org.equals("alerts")) && trend(k.id(), right - badgeW - 14, y1)) badgeW += 24;
         c.textR(s[1], right, y2, 16, false, s[1].startsWith("Manque") || s[1].startsWith("Étape") ? WARN : s[1].equals("Prêt") || s[1].equals("Terminé") ? GOOD : sel ? 0xFFD3D8E0 : SOFT);
         int max = right - Math.max(badgeW, c.tw(s[1], 16, false)) - 24 - tx;
         name(k.title(), k.warn(), tx, y1, max, size);
@@ -1173,7 +1468,7 @@ public final class SkyFlipScreen extends Screen {
                 String adv = val(k.tip(), "Conseil"), how = val(k.tip(), "Vente");
                 String at = val(k.tip(), "Rangé");
                 return new String[]{val(k.tip(), "Quantité").replaceAll("\\(.*\\) ", "environ ") + (at.isEmpty() ? " en stock" : at.contains(" (") ? fiche ? " en stock : " + at : ", à " + at.split(", ").length + " endroits" : ", " + at),
-                        adv.equals("INSTA-SELL") ? "Vente directe" : adv.equals("SELL ORDER") || how.equals("SELL ORDER") ? "Ordre de vente" : how.equals("BIN") ? "Vente à l'AH" : ""};
+                        adv.equals("INSTA-SELL") ? "Vente directe" : adv.equals("SELL ORDER") || how.equals("SELL ORDER") ? "Ordre de vente" : how.equals("BIN") ? "Vente à l'AH" : how.equals("PNJ") ? "Marchand (PNJ)" : ""};
             }
             case "craft" -> {
                 String n = val(k.tip(), "Craft"), st = val(k.tip(), "Étapes");
@@ -1203,6 +1498,7 @@ public final class SkyFlipScreen extends Screen {
     private void drawTile(String org, Ui.Card k, int x, int y, int w) {
         boolean sel = k == cur, wide = wide(), hov = zone(x, y, w, tileH(), () -> { if (sel && pageId.equals("craft")) selKey = ""; else select(org, k); });
         String id = key(org, k);
+        right(x, y, w, tileH(), () -> openMenu(org, k));
         int h = tileH(), ty = y + (wide ? 100 : 87);
         c.box(x, y, w, h, 18, BOX);
         c.box(x, y, w, h, 18, HOVER, anim("r" + id, hov && !sel));
@@ -1215,7 +1511,8 @@ public final class SkyFlipScreen extends Screen {
         c.textC(c.fit(k.badge(), w - 12, 20, true), x + w / 2.0, y + (wide ? 138 : 124), 20, true, badgeCol(org, k));
         if (wide) {
             String forge = val(k.tip(), "Durée de forge");
-            c.textC(c.fit(k.makes() + (k.makes() > 1 ? " étapes" : " étape") + (forge.isEmpty() ? ", à la main" : ", forge " + number(forge)), w - 12, 16, false), x + w / 2.0, y + 164, 16, false, SOFT);
+            boolean hour = k.perHour() >= 0 && (craftKind == 2 || Ui.sort(client.config(), "craft")[0].equals("heure"));
+            c.textC(hour ? c.fit(Fmt.coins(k.perHour()) + " par heure", w - 12, 16, false) : c.fit(k.makes() + (k.makes() > 1 ? " étapes" : " étape") + (forge.isEmpty() ? ", à la main" : ", forge " + number(forge)), w - 12, 16, false), x + w / 2.0, y + 164, 16, false, SOFT);
         }
         if (hov) tip(k.title(), List.of(Ui.Line.of(String.join(", ", java.util.Arrays.stream(sub(org, k)).filter(z -> !z.isEmpty()).toList()), Ui.Tone.DIM)));
     }
@@ -1240,7 +1537,7 @@ public final class SkyFlipScreen extends Screen {
 
     private void drawPrices() {
         int right = c.w - M, y = 208, h = c.h - M - 62 - y, x = M + 12, w = right - 12 - x, n = 0;
-        for (Ui.Section s : pg.sections()) n = Math.max(n, s.size());
+        for (Ui.Section s : pg.sections()) if (s.title().startsWith("Tout")) n += s.size();
         int left = titleBar(n);
         filters(left, right - 6, 135, 340);
         c.box(M, y, right - M, h, 26, GLASS);
@@ -1272,31 +1569,33 @@ public final class SkyFlipScreen extends Screen {
         c.textC(lab, c.w / 2.0, by + 24, 18, true, TEXT);
         button("next", bx + lw + 12, by, 48, 48, false, () -> pricePage++);
         c.icon(Icon.ARROW, bx + lw + 25, by + 13, 22, pricePage < pages.size() - 1 ? TEXT : 0x60C2CAD6);
-        c.text("Clique un item : sa courbe. Molette ou flèches : pages.", M + 6, by + 24, 16, false, SOFT);
+        c.text("Clic : sa courbe. Clic droit : épingler, alerte. Molette : pages.", M + 6, by + 24, 16, false, SOFT);
     }
 
     private void drawPriceRow(It t, int[] at, int x, int y, int w, boolean sep) {
         Ui.Row r = t.row;
-        boolean risky = r.a().startsWith("[!] "), masked = t.sec.title().startsWith("Black list");
+        boolean risky = r.a().startsWith("[!] "), masked = t.sec.title().startsWith("Black list"), asked = t.sec.title().equals(Views.ASKED);
         int h = PRICE_ROW, cy = y + h / 2, bx = x + w - 44;
-        boolean hov = zone(x, y, w, h, () -> { priceId = r.id(); client.loadHistory(r.id()); fiche = true; ficheScroll.reset(); transNs = System.nanoTime(); });
+        boolean hov = zone(x, y, w, h, () -> { priceId = r.id(); fiche = true; ficheScroll.reset(); transNs = System.nanoTime(); });
         rowBack("p" + t.sec.title().charAt(0) + r.id() + r.b(), x, y, w, h, false, hov, sep);
+        String title = risky ? r.a().substring(4) : r.a();
+        right(x, y, w, h, () -> openMenu("alerts", new Ui.Card("price", r.id(), title, "", "", Ui.Tone.NORMAL, false, r.value(), List.of(), List.of())));
         icon("item", r.id(), at[0] + 14, cy, 26);
-        name(risky ? r.a().substring(4) : r.a(), risky, at[0] + 40, cy, at[1] - at[0] - 60, 18);
+        name(title, risky, at[0] + 40, cy, at[1] - at[0] - 60, 18);
         c.text(c.fit(r.b(), at[2] - at[1] - 16, 18, false), at[1], cy, 18, false, TEXT);
-        c.text(c.fit(r.c(), at[3] - at[2] - 16, 18, false), at[2], cy, 18, false, TEXT);
+        String price = c.fit(r.c(), at[3] - at[2] - 40, 18, false);
+        c.text(price, at[2], cy, 18, false, TEXT);
+        if (!masked && !price.isEmpty()) trend(r.id(), at[2] + c.tw(price, 18, false) + 16, cy);
         c.text(r.d(), at[3], cy, 18, true, tone(r.tone()));
-        boolean hb = zone(bx, y + 5, 28, 28, () -> client.togglePriceBlacklist(r.id()));
+        boolean hb = zone(bx, y + 5, 28, 28, () -> { if (asked) client.setTarget(r.id(), 0); else client.togglePriceBlacklist(r.id()); });
         c.box(bx, y + 5, 28, 28, 14, BTN);
         if (masked) c.textC("+", bx + 14, cy, 18, true, GOOD); else c.icon(Icon.X, bx + 6, y + 11, 16, hb ? BAD : SOFT);
-        if (hb) tip(masked ? "Remettre cet item" : "Masquer cet item", masked ? List.of() : List.of(Ui.Line.of("Tu le retrouves à la dernière page, dans Black list.", Ui.Tone.DIM)));
+        if (hb) tip(asked ? "Retirer l'alerte" : masked ? "Remettre cet item" : "Masquer cet item", asked || masked ? List.of() : List.of(Ui.Line.of("Tu le retrouves à la dernière page, dans Black list.", Ui.Tone.DIM)));
         else if (risky && hov) tip("Prix suspect", List.of(Ui.Line.of(r.hint(), Ui.Tone.WARN)));
     }
 
     private void drawCmd(It t, int x, int y, int w, boolean sep) {
         Ui.Row r = t.row;
-        String to = t.sec.title().equals("Ouvrir un onglet") && r.a().startsWith("/sws ") ? SkyFlipClient.PAGES.get(r.a().substring(5)) : null;
-        if (to != null) c.box(x, y + 1, w, 50, 16, HOVER, anim("cmd" + to, zone(x, y, w, 52, () -> switchTo(to))));
         int a = w * pg.widths()[0] / 100;
         c.text(c.fit(r.a(), a - 34, 18, true), x + 24, y + 26, 18, true, TEXT);
         c.text(c.fit(r.b(), w - a - 24, 18, false), x + a, y + 26, 18, false, SOFT);
@@ -1335,13 +1634,13 @@ public final class SkyFlipScreen extends Screen {
         String org = curOrg;
         head(k, sub(org, k), ix, y + 36, iw);
         int by = y + h - 24 - 50;
-        boolean pinnable = pinnable(org, k), farm = pageId.equals("farm"), todo = org.equals("sacks") && k.kind().equals("plain");
+        boolean pinnable = pinnable(org, k), farm = pageId.equals("farm"), todo = org.equals("sacks") && k.kind().equals("plain"), buy = org.equals("pins");
         Track track = pageId.equals("pins") ? client.track(org, k.id()) : null;
         String pin = pinLabel(org, k);
         int pw = pinnable ? bw(pin) : 0, hw = farm ? hideW(k) + 12 : 0;
         boolean plain = k.kind().equals("plain");
-        if (!plain || todo) button("open", todo ? "Ouvrir dans le jeu" : k.kind().equals("sack") ? "Voir tout le contenu" : farm ? "Voir le détail" : "Voir tout le détail", ix, by, iw - (pinnable ? pw + 14 : 0) - hw, 50, true,
-                todo ? () -> client.run(openCommand(k.id())) : () -> { fiche = true; ficheScroll.reset(); selKey = key(org, k); transNs = System.nanoTime(); });
+        if (!plain || todo) button("open", todo ? "Ouvrir dans le jeu" : buy ? client.onBazaar(k.id()) ? "Ouvrir au Bazaar" : "Chercher à l'Auction House" : k.kind().equals("sack") ? "Voir tout le contenu" : farm ? "Voir le détail" : "Voir tout le détail", ix, by, iw - (pinnable ? pw + 14 : 0) - hw, 50, true,
+                todo ? () -> client.run(openCommand(k.id())) : buy ? () -> client.openMarket(k.id()) : () -> { fiche = true; ficheScroll.reset(); selKey = key(org, k); transNs = System.nanoTime(); });
         if (farm) hideButton(k, ix + iw - pw - 14 - hw + 12, by);
         if (pinnable) button("pin", pin, ix + iw - pw, by, pw, 50, false, () -> togglePin(org, k));
         py = y + 130;
@@ -1409,6 +1708,9 @@ public final class SkyFlipScreen extends Screen {
         if (!more.isEmpty()) c.text(c.fit(more, w - 44, 16, false), x + 22, y + 96, 16, false, SOFT);
     }
 
+    /** Un marchand ne prend pas de taxe. */
+    private static String got(Ui.Card k) { return val(k.tip(), "Vente").equals("PNJ") ? "Tu reçois" : "Tu reçois, taxe déduite"; }
+
     /** Vendre : {montant net, quoi faire, part vendable tout de suite}. Montant vide = pas de prix connu. */
     private static String[] sale(Ui.Card k) {
         String adv = val(k.tip(), "Conseil"), order = val(k.tip(), "Sell order"), direct = val(k.tip(), "Insta-sell"), net = val(k.tip(), "Net après taxes");
@@ -1422,6 +1724,7 @@ public final class SkyFlipScreen extends Screen {
         long more = digits(number(order)) - digits(number(direct));
         String todo;
         if (num.isEmpty()) todo = k.tip().stream().filter(l -> l.style().isEmpty()).map(Ui.Line::text).findFirst().orElse("");
+        else if (val(k.tip(), "Vente").equals("PNJ")) todo = k.detail().get(1).text();
         else if (adv.isEmpty()) todo = val(k.tip(), "Vente").equals("BIN") ? "Mets-le à l'Auction House en BIN. Temps de vente : " + time + "."
                 : "Crée un ordre de vente au Bazaar : personne n'achète tout de suite. Temps de vente : " + time + ".";
         else if (inst) todo = why;
@@ -1448,7 +1751,7 @@ public final class SkyFlipScreen extends Screen {
         String[] sale = sale(k);
         String num = sale[0], part = sale[2], time = about(val(k.tip(), "Vente estimée"));
         if (num.isEmpty()) { for (Ui.Line l : k.tip()) if (l.style().isEmpty()) { say(l.text(), x, w, tone(l.tone())); py -= 10; } return; }
-        big("Tu reçois, taxe déduite", num, false, x, w);
+        big(got(k), num, false, x, w);
         say(sale[1], x, w, 0xFFD5DAE2);
         if (!adv.isEmpty() && py + 128 <= pEnd) {
             int half = (w - 14) / 2;
@@ -1626,7 +1929,8 @@ public final class SkyFlipScreen extends Screen {
                 "3. Crafts : ce que tu peux fabriquer tout de suite, étape par étape, jamais à perte.",
                 "4. À farmer : ce qu'il te manque pour un craft rentable.",
                 "5. Suivre à l'écran : l'étape en cours d'un craft reste affichée pendant que tu joues.",
-                "Raccourcis : tape une lettre pour chercher, Échap pour revenir en arrière, flèches pour passer à l'item suivant."};
+                "Clic droit sur un item : épingler, blacklister, ouvrir au Bazaar ou créer une alerte de prix.",
+                "Raccourcis : tape une lettre pour chercher, Échap pour fermer (le mod rouvre au même endroit), flèches pour passer à l'item suivant."};
         for (String l : s) say(l, x + 36, w - 72, 0xFFD5DAE2);
     }
 
@@ -1702,9 +2006,6 @@ public final class SkyFlipScreen extends Screen {
         out.add(new Block(title, part, h));
     }
 
-    /** Item de Vendre dont l'historique est deja demande. */
-    private String curveOf = "";
-
     private void drawFiche() {
         Ui.Card k = cur;
         String org = curOrg;
@@ -1727,6 +2028,12 @@ public final class SkyFlipScreen extends Screen {
             hideButton(k, right, y + 36);
             right -= 24;
         }
+        if (org.equals("alerts")) {
+            String lab = targetLabel(k.id());
+            right -= bw(lab);
+            button("target", lab, right, y + 36, bw(lab), 50, client.config().targets.containsKey(com.skyflip.core.Ids.norm(k.id())), () -> ask(k.id()));
+            right -= 24;
+        }
         c.textR(k.badge(), right, y + 61, 30, true, badgeCol(org, k));
         right -= c.tw(k.badge(), 30, true) + 24;
         head(k, sub(org, k), ix + bk + 28, y + 19, right - ix - bk - 28);
@@ -1734,7 +2041,7 @@ public final class SkyFlipScreen extends Screen {
         if (org.equals("farm") && k.kind().equals("item")) { farmTools(k, ix, top, iw); top += 70; }
         if (k.kind().equals("price") && !val(k.detail(), "Achat instantané").isEmpty()) {
             ranges(ix, top);
-            c.textR("Bleu : achat instantané.  Vert : vente instantanée.", ix + iw, top + 20, 16, false, SOFT);
+            c.textR("Bleu : achat instantané.  Vert : vente instantanée.  Trait pâle : jeu fermé.", ix + iw, top + 20, 16, false, SOFT);
             int ch = Math.min(320, h / 3);
             drawChart(ix, top + 54, iw, ch, k.id());
             top += 54 + ch + 20;
@@ -1766,10 +2073,7 @@ public final class SkyFlipScreen extends Screen {
         }
         if (plan != null) tall = Math.max(tall, stepsH(plan) + 20);
         int curveY = tall, curveH = Math.max(185, view - tall - 54);
-        if (curve) {
-            tall += 54 + curveH + 20;
-            if (!curveOf.equals(k.id())) client.loadHistory(curveOf = k.id());
-        }
+        if (curve) tall += 54 + curveH + 20;
         viewH = view;
         int off = ficheScroll.step(frameDt, tall - 20, view);
         if (ficheScroll.max > 0) bar(ix + iw - 5, top, view, off, ficheScroll.max);
@@ -1778,7 +2082,7 @@ public final class SkyFlipScreen extends Screen {
         if (plan != null) drawSteps(plan, ix, top - off, bx0 - 20 - ix);
         if (curve) {
             ranges(ix, top - off + curveY);
-            c.textR("Bleu : achat instantané.  Vert : vente instantanée.", bx0 + bw, top - off + curveY + 20, 16, false, SOFT);
+            c.textR("Bleu : achat instantané.  Vert : vente instantanée.  Trait pâle : jeu fermé.", bx0 + bw, top - off + curveY + 20, 16, false, SOFT);
             drawChart(ix, top - off + curveY + 54, bw, curveH, k.id());
         }
         for (int i = 0; i < bl.size(); i++) {
@@ -1842,7 +2146,10 @@ public final class SkyFlipScreen extends Screen {
     private void drawChart(int x, int y, int w, int h, String id) {
         c.box(x, y, w, h, 22, BOX);
         Curves.Pts p = client.curves.get(id, curveRange);
-        long now = System.currentTimeMillis(), win = client.curves.windowMs(curveRange, now), t0 = now - win;
+        long now = System.currentTimeMillis(), win = client.curves.windowMs(curveRange, now);
+        if (curveRange > 0 && (p.size() < 2 || p.timeMs(p.size() - 2) < now - win)) p = client.curves.get(id, 0);   // debut de partie : les mesures a la minute suffisent
+        for (int i = 0; i < p.size(); i++) if (p.timeMs(i) >= now - win) { win = Math.max(60_000L, now - p.timeMs(i)); break; }   // cadre sur ce qui est mesure, sans vide a gauche
+        long t0 = now - win;
         int px0 = x + 88, pw = w - 88 - 24, py0 = y + 26, ph = h - 70;
         double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
         int n = 0;
@@ -1854,7 +2161,7 @@ public final class SkyFlipScreen extends Screen {
         if (n < 2) {
             int ly = y + h / 2 - 20;
             for (String l : c.wrap(curveRange == 0 ? "Les points arrivent toutes les minutes depuis le lancement du jeu."
-                    : "Chargement de l'historique. Si rien n'arrive, la source ne répond pas : seules tes mesures s'afficheront.", w - 60, 18, false)) { c.textC(l, x + w / 2.0, ly, 18, false, SOFT); ly += 28; }
+                    : "Pas encore assez de mesures. La courbe se remplit pendant que tu joues et reste enregistrée.", w - 60, 18, false)) { c.textC(l, x + w / 2.0, ly, 18, false, SOFT); ly += 28; }
             return;
         }
         double pad = hi - lo < 1e-9 ? Math.max(0.1, hi * 0.01) : (hi - lo) * 0.1;
@@ -1865,11 +2172,10 @@ public final class SkyFlipScreen extends Screen {
             c.rect(px0, yy, pw, 1, LINE);
             c.textR(hi < 100_000 ? Fmt.unit(v) : Fmt.coins(v), px0 - 12, yy, 16, false, SOFT);
         }
-        long winMin = win / 60000;
-        String[] left = {"il y a " + (winMin < 120 ? winMin + " min" : winMin / 60 + " h"), "il y a 24 h", "il y a 7 jours", "il y a 30 jours"};
-        c.text(left[curveRange], px0, y + h - 22, 16, false, SOFT);
+        long min = win / 60000;
+        c.text("il y a " + (min < 120 ? min + " min" : min < 2880 ? min / 60 + " h" : Math.round(min / 1440.0) + " jours"), px0, y + h - 22, 16, false, SOFT);
         c.textR("maintenant", px0 + pw, y + h - 22, 16, false, SOFT);
-        long maxGap = client.curves.gapMs(id, curveRange, now);
+        long maxGap = client.curves.gapMs(curveRange, now);
         for (int s = 1; s >= 0; s--) {
             float[] v = s == 0 ? p.ask() : p.bid();
             int color = s == 0 ? 0xFFBFD0E8 : 0xFF93CBAA, prevX = -1, prevY = -1;
@@ -1878,11 +2184,11 @@ public final class SkyFlipScreen extends Screen {
                 long tm = p.timeMs(i);
                 if (tm < t0 || v[i] <= 0) continue;
                 int xx = px0 + (int) ((tm - t0) * (pw - 1) / win), yy = py0 + (int) ((hi - v[i]) / (hi - lo) * (ph - 1));
-                if (prevX >= 0 && tm - prevT <= maxGap && xx > prevX) {
-                    int ly = prevY;
+                if (prevX >= 0 && xx > prevX) {
+                    int ly = prevY, col = tm - prevT <= maxGap ? color : color & 0x50FFFFFF;
                     for (int cx = prevX + 1; cx <= xx; cx++) {
                         int cy = prevY + (yy - prevY) * (cx - prevX) / (xx - prevX);
-                        c.rect(cx, Math.min(ly, cy) - 1, 1, Math.abs(cy - ly) + 2, color);
+                        c.rect(cx, Math.min(ly, cy) - 1, 1, Math.abs(cy - ly) + 2, col);
                         ly = cy;
                     }
                 } else c.rect(xx, yy - 1, 2, 2, color);
@@ -1921,27 +2227,51 @@ public final class SkyFlipScreen extends Screen {
 
     // ---------------------------------------------------------------- notifications
 
-    private void drawNotifs(int x, int y, int w) {
+    private void drawNotifs(int x, int y, int w, int h) {
         Config k = client.config();
-        toggle("Hausse de prix", "Un item de tes sacks a assez monté pour vendre.", k.nRise, () -> k.nRise = !k.nRise, x, y, w, 0);
-        toggle("Prix suspect", "Une hausse ressemble à une manipulation.", k.nSuspect, () -> k.nSuspect = !k.nSuspect, x, y, w, 1);
-        toggle("Taxe Bazaar", "Quand le mod lit ta taxe dans le menu d'Elizabeth.", k.nTax, () -> k.nTax = !k.nTax, x, y, w, 2);
-        toggle("Sacks lus", "Confirmation à chaque sack ouvert.", k.nSacks, () -> k.nSacks = !k.nSacks, x, y, w, 3);
-        toggle("Étape finie", "Quand un craft suivi passe à l'étape suivante ou se termine.", k.nGoal, () -> k.nGoal = !k.nGoal, x, y, w, 4);
-        toggle("Son", "Petit bip quand une notification apparaît.", k.nSound, () -> k.nSound = !k.nSound, x, y, w, 5);
+        int off = listScroll.step(frameDt, 9 * 64, h);
+        if (listScroll.max > 0) { bar(x + w - 6, y, h, off, listScroll.max); w -= 14; }
+        c.clip(x, y, w, h);
+        clip0 = y; clip1 = y + h;
+        y -= off;
+        toggle("Hausse de prix", "Un item de tes sacks a assez monté pour vendre.", k.nRise, () -> k.nRise = !k.nRise, x, y, w, 0, 9);
+        toggle("Baisse d'un item épinglé", "Il coûte 10 % de moins que d'habitude : le bon moment pour acheter.", k.nDrop, () -> k.nDrop = !k.nDrop, x, y, w, 1, 9);
+        toggle("Prix choisi atteint", "Clic droit sur un item, puis Alerte de prix.", k.nTarget, () -> k.nTarget = !k.nTarget, x, y, w, 2, 9);
+        toggle("Prix suspect", "Une hausse ressemble à une manipulation.", k.nSuspect, () -> k.nSuspect = !k.nSuspect, x, y, w, 3, 9);
+        toggle("Étape finie", "Quand un craft suivi passe à l'étape suivante ou se termine.", k.nGoal, () -> k.nGoal = !k.nGoal, x, y, w, 4, 9);
+        toggle("Taxe Bazaar", "Quand le mod lit ta taxe dans le menu d'Elizabeth.", k.nTax, () -> k.nTax = !k.nTax, x, y, w, 5, 9);
+        toggle("Sacks lus", "Confirmation à chaque sack ouvert.", k.nSacks, () -> k.nSacks = !k.nSacks, x, y, w, 6, 9);
+        toggle("Son", "Petit bip quand une notification apparaît.", k.nSound, () -> k.nSound = !k.nSound, x, y, w, 7, 9);
+        toggle("Silence en donjon et contre un boss", "Rien ne s'affiche ni ne sonne : à relire dans Historique.", k.nQuiet, () -> k.nQuiet = !k.nQuiet, x, y, w, 8, 9);
+        c.unclip();
+        clip0 = 0; clip1 = Integer.MAX_VALUE;
     }
 
-    private void toggle(String label, String desc, boolean on, Runnable flip, int x, int y, int w, int i) {
-        y += i * 80;
-        boolean hov = zone(x, y, w, 80, () -> { flip.run(); changed(); });
-        rowBack("n" + i, x, y, w, 80, false, hov, i < 5);
-        c.text(label, x + 24, y + 28, 20, true, TEXT);
-        c.text(c.fit(desc, w - 140, 16, false), x + 24, y + 55, 16, false, SOFT);
+    private void drawPrefs(int x, int y, int w) {
+        Config k = client.config();
+        toggle("Passer l'accueil", "Le menu s'ouvre tout de suite, sans le logo.", k.skipSplash, () -> k.skipSplash = !k.skipSplash, x, y, w, 0, 2);
+        toggle("Mode léger", "Ni animations ni flou derrière le menu : pour les petits PC.", k.light, () -> { k.light = !k.light; softBlur(false, false); softBlur(true, k.light); }, x, y, w, 1, 2);
+    }
+
+    private void sayPanel(int x, int w, String title, String... lines) {
+        py = TOP + 40;
+        pEnd = c.h - M - 30;
+        c.text(title, x + 36, py + 10, 30, true, TEXT);
+        py += 56;
+        for (String l : lines) say(l, x + 36, w - 72, 0xFFD5DAE2);
+    }
+
+    private void toggle(String label, String desc, boolean on, Runnable flip, int x, int y, int w, int i, int n) {
+        y += i * 64;
+        boolean hov = zone(x, y, w, 64, () -> { flip.run(); changed(); });
+        rowBack("n" + i, x, y, w, 64, false, hov, i < n - 1);
+        c.text(label, x + 24, y + 21, 20, true, TEXT);
+        c.text(c.fit(desc, w - 140, 16, false), x + 24, y + 45, 16, false, SOFT);
         double a = anim("t" + i, on);
         int sx = x + w - 84;
-        c.box(sx, y + 24, 60, 32, 16, BTN);
-        c.box(sx, y + 24, 60, 32, 16, MAIN, a);
-        c.box(sx + 5 + (int) Math.round(28 * a), y + 29, 22, 22, 11, on ? KNOB : KNOB_OFF);
+        c.box(sx, y + 16, 60, 32, 16, BTN);
+        c.box(sx, y + 16, 60, 32, 16, MAIN, a);
+        c.box(sx + 5 + (int) Math.round(28 * a), y + 21, 22, 22, 11, on ? KNOB : KNOB_OFF);
     }
 
     private void notifPanel(int x, int y, int w, int h) {

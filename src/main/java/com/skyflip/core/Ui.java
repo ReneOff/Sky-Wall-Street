@@ -69,6 +69,11 @@ public final class Ui {
         }
         /** Nombre de crafts ou forges a la suite. */
         public long makes() { return steps.stream().filter(s -> s.kind().equals("CRAFT") || s.kind().equals("FORGE")).count(); }
+        /** Gain par heure de forge et par emplacement ; -1 si rien ne passe par la forge. */
+        public double perHour() {
+            long sec = steps.stream().filter(s -> s.kind().equals("FORGE")).mapToLong(Advisor.Step::seconds).sum();
+            return sec <= 0 ? -1 : value * 3600 / sec;
+        }
         /** Ressources qu'il reste a farmer ou acheter. */
         public long missing() {
             return steps.isEmpty() ? parts.stream().filter(x -> !x.have()).count() : steps.stream().filter(s -> s.kind().equals("BUY") || s.kind().equals("FARM")).map(Advisor.Step::item).distinct().count();
@@ -100,8 +105,11 @@ public final class Ui {
 
     /** Onglets (id, libelle) dans l'ordre d'affichage. */
     public static final String[][] TABS = {
-            {"sell", "Vendre"}, {"craft", "Crafts"}, {"farm", "À farmer"}, {"alerts", "Prix"}, {"pins", "Épingles"},
-            {"sacks", "Sacks"}, {"notifs", "Notifications"}, {"hud", "HUD"}, {"cmds", "Commandes"}
+            {"sell", "Vendre"}, {"craft", "Crafts"}, {"farm", "À farmer"}, {"alerts", "Prix"}, {"pins", "Épingles"}, {"settings", "Réglages"}
+    };
+    /** Pages rangees dans l'onglet Reglages. */
+    public static final String[][] SETTINGS = {
+            {"sacks", "Sacks"}, {"notifs", "Notifications"}, {"hist", "Historique"}, {"hud", "HUD"}, {"prefs", "Ouverture"}, {"cmds", "Commandes"}, {"credits", "Crédits"}
     };
 
     private static final String[] FAST = {"vite", "Vente la plus rapide"}, NAME = {"nom", "Nom, de A à Z"},
@@ -111,7 +119,7 @@ public final class Ui {
     public static String[][] sorts(String page) {
         return switch (page) {
             case "sell" -> new String[][]{DEAR, CHEAP, {"stock", "Plus gros stock"}, FAST, NAME};
-            case "craft" -> new String[][]{GAIN, {"simple", "Le moins d'étapes"}, FAST, NAME};
+            case "craft" -> new String[][]{GAIN, {"heure", "Gain par heure de forge"}, {"simple", "Le moins d'étapes"}, FAST, NAME};
             case "farm" -> new String[][]{GAIN, {"manque", "Le moins à ramener"}, FAST, NAME};
             case "alerts" -> new String[][]{{"hausse", "Plus forte hausse"}, {"baisse", "Plus forte baisse"}, DEAR, CHEAP, NAME};
             case "sacks" -> new String[][]{DEAR, CHEAP, {"items", "Plus d'items"}, NAME};
@@ -154,6 +162,7 @@ public final class Ui {
         out.sort((switch (by == null ? "" : by) {
             case "moins" -> java.util.Comparator.comparingDouble(Card::value);
             case "manque" -> java.util.Comparator.comparingLong(Card::missing);
+            case "heure" -> java.util.Comparator.comparingDouble(Card::perHour).reversed();
             case "simple" -> java.util.Comparator.comparingLong(Card::makes);
             case "items" -> java.util.Comparator.<Card>comparingInt(k -> k.parts().size()).reversed();
             case "stock" -> java.util.Comparator.comparingLong(Card::stock).reversed();
@@ -188,6 +197,16 @@ public final class Ui {
         if (bl.isEmpty()) return p;
         out.add(Section.ofCards("Black list", "", false, true, bl));
         return new Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), out, p.empty(), p.filterKey(), p.hidden());
+    }
+
+    /** Ne garde que les items du marche choisi ("bz" ou "ah") ; la black list reste entiere. */
+    public static Page market(Page p, Config c, PriceBook pb) {
+        if (p.filterKey().isEmpty() || pb == null || c.market == null || c.market.isEmpty()) return p;
+        List<Section> out = new ArrayList<>();
+        for (Section s : p.sections()) out.add(s.title().startsWith("Black list") ? s : new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed() && (c.market.equals("bz") || s.cards().isEmpty()),
+                s.rows().stream().filter(r -> c.market.equals(pb.market(r.id()))).toList(), s.cards().stream().filter(k -> c.market.equals(pb.market(k.id()))).toList()));
+        return new Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), out,
+                "Rien ici " + (c.market.equals("bz") ? "au Bazaar" : "à l'Auction House") + ". Clique « Tous » pour revoir les deux marchés.", p.filterKey(), p.hidden());
     }
 
     /** Applique la black list, la recherche et le masquage des prix suspects. Les tuiles cachees sont comptees dans hidden. */

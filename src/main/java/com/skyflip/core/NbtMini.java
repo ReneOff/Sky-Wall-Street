@@ -81,7 +81,9 @@ public final class NbtMini {
 
     private static final Set<String> DIRTY = Set.of("enchantments", "upgrade_level", "dungeon_item_level",
             "rarity_upgrades", "hot_potato_count", "gems", "art_of_war_count", "wood_singularity_count",
-            "farming_for_dummies_count", "ability_scroll", "runes", "petInfo", "skin", "dye_item", "power_ability_scroll");
+            "farming_for_dummies_count", "ability_scroll", "runes", "petInfo", "skin", "dye_item", "power_ability_scroll",
+            "attributes", "talisman_enrichment", "ethermerge", "tuned_transmission", "booster_tiers", "mana_disintegrator_count",
+            "drill_part_upgrade_module", "drill_part_engine", "drill_part_fuel_tank", "winning_bid");
 
     /** Item "propre" (sans enchants, etoiles, gemmes...) ; pets exclus. */
     public static boolean isClean(Map<String, Object> extra) {
