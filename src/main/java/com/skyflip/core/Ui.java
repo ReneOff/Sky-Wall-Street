@@ -127,6 +127,7 @@ public final class Ui {
             case "sell" -> new String[][]{DEAR, CHEAP, {"stock", "Plus gros stock"}, FAST, NAME};
             case "craft" -> new String[][]{GAIN, {"heure", "Profit par heure de forge"}, {"simple", "Le moins d'étapes"}, FAST, NAME};
             case "farm" -> new String[][]{GAIN, {"manque", "Le moins à ramener"}, FAST, NAME};
+            case "find" -> sorts("farm");
             case "uses" -> new String[][]{GAIN, {"rend", "Profit par unité"}, {"manque", "Le moins à ramener"}, FAST, NAME};
             case "alerts" -> new String[][]{{"hausse", "Plus forte hausse"}, {"baisse", "Plus forte baisse"}, DEAR, CHEAP, NAME};
             case "sacks" -> new String[][]{DEAR, CHEAP, {"items", "Plus d'items"}, NAME};
@@ -235,7 +236,8 @@ public final class Ui {
     public static Page filter(Page p, Config c) {
         if (p.filterKey().isEmpty()) return p;
         p = blacklist(p, c);
-        boolean any = c.hideRisky || !norm(c.search).isEmpty();
+        String search = p.id().equals("find") ? "" : c.search;   // deja cherche par Views.find
+        boolean any = c.hideRisky || !norm(search).isEmpty();
         if (!any) return p;
         List<Section> out = new ArrayList<>();
         int hidden = 0;
@@ -244,7 +246,7 @@ public final class Ui {
             if (s.cards().isEmpty() && !s.rows().isEmpty()) {          // listes (page Prix) 
                 List<Row> keepR = new ArrayList<>();
                 for (Row r : s.rows()) {
-                    boolean ok = matches(c.search, r.a().replace("[!] ", ""), r.id()) && !(c.hideRisky && r.a().startsWith("[!] "));
+                    boolean ok = matches(search, r.a().replace("[!] ", ""), r.id()) && !(c.hideRisky && r.a().startsWith("[!] "));
                     if (ok) keepR.add(r); else hidden++;
                 }
                 out.add(new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), keepR, s.cards()));
@@ -253,7 +255,7 @@ public final class Ui {
             if (s.cards().isEmpty()) { out.add(s); continue; }
             List<Card> keep = new ArrayList<>();
             for (Card k : s.cards()) {
-                boolean ok = matches(c.search, k.title(), k.id()) && !(c.hideRisky && k.warn());
+                boolean ok = matches(search, k.title(), k.id()) && !(c.hideRisky && k.warn());
                 if (ok) keep.add(k); else hidden++;
             }
             out.add(new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed(), s.rows(), keep));

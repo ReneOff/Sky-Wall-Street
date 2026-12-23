@@ -247,13 +247,34 @@ public final class SkyFlipClient implements ClientModInitializer {
         synchronized (usesLock) { if (id.equals(using)) pages.put("uses", p); }
     }
 
+    /** Recherche en cours dans Farmer, "" sinon. */
+    private volatile String finding = "";
+
+    /** Calcule en arriere-plan la page « find » : tous les crafts qui portent ce nom. */
+    void find(String query) {
+        if (query.equals(finding)) return;
+        finding = query;
+        if (query.isEmpty()) synchronized (usesLock) { pages.remove("find"); }   // sinon l'ancienne liste reste le temps de calculer
+        else ex.execute(() -> { if (query.equals(finding)) { buildFind(); version.incrementAndGet(); } });
+    }
+
+    private void buildFind() {
+        String q = finding;
+        if (q.isEmpty() || advisor == null || prices == null) return;
+        Ui.Page p = Views.find(ctx(), q);
+        synchronized (usesLock) { if (q.equals(finding)) pages.put("find", p); }
+    }
+
+    /** Matiere premiere : elle se farme, elle ne se fabrique pas. */
+    boolean raw(String id) { Advisor a = advisor; return a != null && a.raw(Ids.norm(id)); }
+
     /** L'item sert dans au moins un craft. */
     boolean hasUses(String id) { Advisor a = advisor; return a != null && a.hasUses(Ids.norm(id)); }
 
-    /** Ingredients dont le nom correspond a ce que le joueur tape. */
+    /** Items a fabriquer, ou qui servent a fabriquer, dont le nom correspond a ce que le joueur tape. */
     List<String> suggest(String query) {
         Advisor a = advisor;
-        return a == null ? List.of() : Ui.suggest(a.ingredients(), this::itemName, query, 7);
+        return a == null ? List.of() : Ui.suggest(a.items(), this::itemName, query, 7);
     }
 
     /** Les donnees de cette page sont arrivees. */
@@ -369,7 +390,8 @@ public final class SkyFlipClient implements ClientModInitializer {
                 cfg.pins.add(k);
                 if (!card.steps().isEmpty()) {
                     Track t = Track.of(card.steps(), this::owned);
-                    if (page.equals("farm")) t.via = using;
+                    String via = using.isEmpty() ? finding.isEmpty() ? "" : Views.raw(advisor, this::itemName, finding) : using;
+                    if (page.equals("farm") && !card.id().equals(via) && card.steps().stream().anyMatch(s -> s.item().equals(via))) t.via = via;
                     cfg.tracks.put(k, t);
                 }
             }
@@ -461,7 +483,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             String page = key.substring(0, key.indexOf('|'));
             if (!page.equals("farm") && !page.equals("craft") || cfg.tracks.containsKey(key) && !trackRefresh.contains(key)) continue;
             Track old = track(page, key.substring(page.length() + 1));
-            boolean via = page.equals("farm") && old != null && !old.via.isEmpty();   // « Crafts avec Mithril » : sa carte n'est peut-etre pas dans Farmer
+            boolean via = page.equals("farm") && old != null;   // trouve par une recherche : sa carte n'est peut-etre pas dans Farmer
             Ui.Page p = pages.get(via ? "pins" : page);
             if (p == null) continue;
             for (Ui.Section sec : p.sections()) for (Ui.Card c : sec.cards()) {
@@ -919,8 +941,9 @@ public final class SkyFlipClient implements ClientModInitializer {
         try {
             Views.Ctx c = ctx();
             Map<String, Ui.Page> all = new java.util.concurrent.ConcurrentHashMap<>(Views.buildAll(c));
-            synchronized (usesLock) { if (pages.containsKey("uses")) all.put("uses", pages.get("uses")); pages = all; }
+            synchronized (usesLock) { for (String k : List.of("uses", "find")) if (pages.containsKey(k)) all.put(k, pages.get(k)); pages = all; }
             buildUses();
+            buildFind();
             visit = visits.base == null || ahSnapshot.isEmpty() ? null : visits.change(stockValues(c));
         }
         catch (RuntimeException e) { dirty.set(true); throw e; }   // on reessaie au prochain passage au lieu de rester sur d'anciennes pages

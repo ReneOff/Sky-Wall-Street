@@ -712,6 +712,14 @@ public final class Advisor {
     /** Items qui servent dans au moins une recette. */
     public Set<String> ingredients() { Set<String> s = new HashSet<>(byIngredient.keySet()); s.remove(Ids.COIN); return s; }
 
+    /** Tout ce qu'on peut chercher : ce qui se fabrique et ce qui sert a fabriquer. */
+    public Set<String> items() { Set<String> s = ingredients(); s.addAll(byOutput.keySet()); return s; }
+
+    /** Matiere premiere : elle sert a fabriquer, et elle ne s'obtient pas par un craft, sauf en ouvrant un bloc (1 -> 9). */
+    public boolean raw(String id) {
+        return hasUses(id) && byOutput.getOrDefault(id, List.of()).stream().allMatch(r -> r.ingredients().size() == 1 && r.outCount() > r.ingredients().values().iterator().next());
+    }
+
     public boolean hasUses(String id) { return !id.equals(Ids.COIN) && byIngredient.containsKey(id); }
 
     /** Une recette ou l'item sert, directement ou par une piece fabriquee avec lui ; a = un seul craft ; issue = pourquoi sa vente n'est pas sure, ou "". */
@@ -735,11 +743,23 @@ public final class Advisor {
             Advice a = one(r);
             Plan p = plan(a, Map.of(), id);
             if (p.steps().stream().noneMatch(s -> s.item().equals(id))) continue;
-            Use old = best.get(out);
-            if (old == null || old.plan().unpriced() && !p.unpriced() || old.plan().unpriced() == p.unpriced() && p.acquireCost() / r.outCount() < old.plan().acquireCost() / old.a().units())
-                best.put(out, use(r, p));
+            keepCheapest(best, r, p);
         }
         return List.copyOf(best.values());
+    }
+
+    /** Le craft de chaque item demande, meme sans rien avoir et meme a perte. Une seule recette par resultat : la moins chere. */
+    public List<Use> crafts(java.util.function.Predicate<String> wanted) {
+        Map<String, Use> best = new LinkedHashMap<>();
+        byOutput.forEach((out, rs) -> { if (wanted.test(out)) for (Recipe r : rs) keepCheapest(best, r, plan(one(r), Map.of())); });
+        return List.copyOf(best.values());
+    }
+
+    private void keepCheapest(Map<String, Use> best, Recipe r, Plan p) {
+        String out = Ids.norm(r.output());
+        Use old = best.get(out);
+        if (old == null || old.plan().unpriced() && !p.unpriced() || old.plan().unpriced() == p.unpriced() && p.acquireCost() / r.outCount() < old.plan().acquireCost() / old.a().units())
+            best.put(out, use(r, p));
     }
 
     private Use use(Recipe r, Plan p) {

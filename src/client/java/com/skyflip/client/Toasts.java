@@ -101,7 +101,7 @@ final class Toasts {
 
     static String num(long n) { return String.format(java.util.Locale.ROOT, "%,d", n).replace(',', ' '); }
 
-    private static final int ROWS = 6, ROW_ICON = 26;
+    private static final int ROW_ICON = 26;
 
     /** Crafts suivis : l'etape en cours, ce qu'il reste a y mettre, puis l'etape suivante. Retourne {largeur, hauteur}. */
     private int[] drawGoals(List<Goal> gs, int x, int y, double alpha) {
@@ -112,9 +112,7 @@ final class Toasts {
         }
         pw = Math.min(MAX, pw + PAD * 2);
         for (Goal go : gs) {
-            int more = Math.max(0, go.rows().size() - ROWS);
-            List<GoalRow> rows = more == 0 ? go.rows() : go.rows().subList(0, ROWS);
-            int h = height(go.done() ? 0 : 1 + rows.size() + (more > 0 ? 1 : 0) + (go.next().isEmpty() ? 0 : 1)), left = x + PAD, right = x + pw - PAD, iw = pw - PAD * 2;
+            int h = goalHeight(go), left = x + PAD, right = x + pw - PAD, iw = pw - PAD * 2;
             String st = state(go);
             c.box(x, ly, pw, h, 14, BACK, clampA(alpha));
             c.textR(st, right, ly + PAD + 8, 15, true, go.done() || st.startsWith("+") ? GOOD : WARN);
@@ -122,20 +120,20 @@ final class Toasts {
             int ry = ly + PAD + 29;
             if (!go.done()) {
                 c.text(c.fit(go.head(), iw, 15, true), left, ry, 15, true, INFO);
-                for (GoalRow r : rows) {
+                for (GoalRow r : go.rows()) {
                     ry += LINE_H;
                     c.textR(r.qty(), right, ry, 15, true, r.ok() ? GOOD : TEXT);   // la quantite reste toujours lisible
                     var img = stacks.apply(r.id());
                     if (img != null) c.item(icons, img, left + 9, ry, 18); else c.box(left + 5, ry - 4, 8, 8, 4, Canvas.Fill.flat(INFO, 0));
                     c.text(c.fit(r.name(), iw - 10 - ROW_ICON - c.tw(r.qty(), 15, true), 15, true), left + ROW_ICON, ry, 15, true, DIM);
                 }
-                if (more > 0) c.text("et " + more + (more > 1 ? " autres" : " autre"), left, ry += LINE_H, 15, true, DIM);
                 if (!go.next().isEmpty()) c.text(c.fit(go.next(), iw, 15, true), left, ry + LINE_H, 15, true, INFO);
             }
             ly += h + 6;
         }
         return new int[]{pw, Math.max(0, ly - y - 6)};
     }
+    private static int goalHeight(Goal go) { return height(go.done() ? 0 : 1 + go.rows().size() + (go.next().isEmpty() ? 0 : 1)); }
     private static String state(Goal go) { return go.done() ? "Terminé" : go.state(); }
     /** Exemple pour l'editeur HUD. Retourne {largeur, hauteur} en pixels GUI. */
     int[] drawGoalSample(GuiGraphicsExtractor g, Config cfg, int sw, int sh) {
@@ -169,7 +167,7 @@ final class Toasts {
             if (!gl.isEmpty()) {
                 int[] gs = guiSize();
                 begin(g, cfg.goalScale);
-                drawGoals(gl, at((int) (cfg.goalX * gs[0]), cfg.goalScale), at((int) (cfg.goalY * gs[1]), cfg.goalScale), cfg.goalAlpha);
+                drawGoals(gl, at((int) (cfg.goalX * gs[0]), cfg.goalScale), Math.max(6, Math.min(at((int) (cfg.goalY * gs[1]), cfg.goalScale), at(gs[1], cfg.goalScale) - gl.stream().mapToInt(go -> goalHeight(go) + 6).sum())), cfg.goalAlpha);   // une longue liste remonte au lieu de sortir de l'ecran
                 c.end();
             }
         } catch (Throwable ignored) { }

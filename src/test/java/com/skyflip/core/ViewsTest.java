@@ -313,4 +313,23 @@ class ViewsTest {
     private static List<String> ids(Ui.Page p, String title) {
         return ids(p.sections().stream().filter(s -> s.title().equals(title)).findFirst().orElseThrow().cards());
     }
+
+    @Test void rechercheMatierePremiereOuItemFini() {
+        price("ORE", 10); price("ENCH", 2000); price("SWORD", 30_000); price("ORE_STATUE", 50);
+        Recipe[] r = {new Recipe("ENCH", 1, Map.of("ORE", 160)), new Recipe("SWORD", 1, Map.of("ENCH", 10)), new Recipe("ORE_STATUE", 1, Map.of("ENCH", 1)), new Recipe("ORE", 9, Map.of("BLOCK", 1)), new Recipe("LOST", 1, Map.of("ORE", 1))};
+        Views.Ctx c = new Views.Ctx(cfg, pb, new Advisor(pb, cfg, List.of(r)), sack, state, pf, new PriceWatch(), id -> id, 1_000_000L, "");
+        Ui.Page raw = Views.find(c, "or");
+        assertEquals(List.of("SWORD", "ENCH", "ORE"), ids(raw, Views.GOOD_USES), "matiere premiere : tout ce qu'on fait avec, meme sans son nom dedans");
+        assertEquals(List.of("ORE_STATUE"), ids(raw, Views.LOSS));
+        cfg.search = "or";
+        assertEquals(List.of("SWORD", "ENCH", "ORE"), ids(Ui.filter(raw, cfg), Views.GOOD_USES), "la recherche n'est pas appliquee deux fois");
+        Ui.Page done = Views.find(c, "swo");
+        assertEquals(List.of("SWORD"), ids(done, Views.GOOD_USES), "item fini : son craft");
+        assertEquals("1 craft", card(done, "SWORD").sub());
+        assertEquals(List.of("LOST"), ids(Views.find(c, "lost"), Views.UNSURE), "sans prix : montre quand meme");
+        Ui.Page ench = Views.uses(c, "ENCH");
+        assertEquals(List.of("ENCH"), ids(ench, Views.SELF));
+        assertTrue(ids(ench, Views.GOOD_USES).contains("SWORD"));
+        assertTrue(Views.uses(c, "ORE").sections().stream().noneMatch(s -> s.title().equals(Views.SELF)), "une matiere premiere se farme");
+    }
 }

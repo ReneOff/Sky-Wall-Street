@@ -19,7 +19,7 @@ Le jar est dans `build\libs\skyflip-2.3.0.jar` (PAS le `-sources`). Mets-le dans
 - Fabriquer : ce que tu peux fabriquer tout de suite. Grille pleine page (tous, a la main, forge). Un clic deplie
   les etapes a droite : ce que tu mets, une fleche, ce que tu obtiens. Croix ou nouveau clic : le volet se referme. Clic sur un resultat : sa recette dans le jeu.
 - Farmer : nombre de crafts, tableau Il faut / Tu as / Reste (ce qui manque en premier), puis ce qu'il faudra fabriquer.
-  Recherche : tape un item (« Mit ») et choisis une suggestion pour voir tout ce qu'on peut fabriquer avec, du plus gros profit au plus petit.
+  Recherche : tape un item (« Mit ») et choisis une suggestion pour voir comment le fabriquer et tout ce qu'on peut fabriquer avec, du plus gros profit au plus petit.
 - Prix : hausses, baisses et courbes. Suivis : tes items suivis et leur etape en cours.
 - Reglages : une colonne a gauche mene a Sacks (contenu lu, rangements, ce qu'il reste a ouvrir), Notifications, Historique,
   HUD (position, taille et opacite des fenetres), Affichage (taille du menu, opacite, mode leger), Conseils (taxe, forge, limites), Guide et Credits (auteur, sources des donnees, licences).
@@ -55,8 +55,9 @@ sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, g
 
 ## Nouveautes 2.3.0
 **Tous les crafts d'un item**
-- Farmer : écris un item, choisis-le dans les suggestions, et vois tous les crafts possibles avec, du plus gros profit au plus petit.
-- Ce qui perd de l'argent ou se vend mal est rangé à part.
+- Farmer : cherche n'importe quel item du jeu. Une matière première montre tous les crafts faits avec, un item fini montre comment le fabriquer.
+- Du plus gros profit au plus petit. Les prix suspects et les pertes sont rangés à part.
+- Le suivi à l'écran montre toutes les ressources, sans « et 1 autre ».
 - Clic droit sur un item, partout : « Crafts possibles ».
 - Suis un craft : il passe dans Fabriquer quand tu as tout, puis dans Vendre quand il est fait.
 - Fabriquer montre aussi tes autres crafts rentables. Si les mêmes ressources rapportent plus ailleurs, il te le dit.

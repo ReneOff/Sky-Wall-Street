@@ -95,6 +95,8 @@ public final class Views {
                     for (Section sec : m.get(pp[0]).sections())
                         for (Card k : sec.cards()) if (found == null && k.kind().equals("item") && Ids.norm(k.id()).equals(id)) found = k;
                 }
+                if (found == null && pp[0].equals("farm") && tr != null && c.advisor() != null)   // trouve par la recherche : il n'est pas dans la liste de Farmer
+                    found = useCard(c, c.advisor().use(tr), "", tr.steps.get(tr.steps.size() - 1).crafts);
                 if (found == null)   // passe dans un autre onglet ? Ex. objectif A farmer complete : tout est dans les sacks -> Crafts
                     for (String[] other : PIN_PAGES) {
                         if (found != null || other[0].equals(pp[0]) || other[0].equals("alerts") || m.get(other[0]) == null) continue;
@@ -618,7 +620,7 @@ public final class Views {
         long perBatchUnits = Math.max(1, a0.units() / a0.batches());
         Advice a = new Advice(a0.kind(), a0.item(), perBatchUnits * n, n, a0.revenue() * n / a0.batches(), 0, 0, 0,
                 a0.daysToSell() * n / a0.batches(), a0.volumeKnown(), a0.missing(), a0.usedFromSack(), a0.listPrice(), a0.steps(), a0.forgeSeconds(), r);
-        Advisor.Plan plan = c.advisor().plan(a, c.sack(), via);
+        Advisor.Plan plan = c.advisor().plan(a, c.sack(), via == null || via.isEmpty() ? null : via);
         double opp = 0;
         Map<String, Long> have = new LinkedHashMap<>(), buy = new LinkedHashMap<>();
         Map<String, Double> buyCost = new HashMap<>();
@@ -644,7 +646,7 @@ public final class Views {
     /**
      * Quantite conseillee : le plus de crafts possible tant que ce qui manque ne vaut pas plus que ce que le joueur a deja.
      * Si ca ne suffit pas pour le gain minimum : le plus petit nombre de crafts qui l'atteint.
-     * Avec via : ce que son stock de cet item permet, sinon un seul craft.
+     * Avec via : ce que son stock de cet item permet, sinon un seul craft. "" : un craft cherche par son nom, un seul si le joueur n'a rien.
      */
     private static FarmEval autoFarm(Ctx c, Advice a0, FarmEval one, long limit, String via) {
         FarmEval best = one;
@@ -724,9 +726,7 @@ public final class Views {
         Comparator<Card> byValue = Comparator.comparingDouble(Card::value).reversed();
         top.sort(byValue); easy.sort(byValue); more.sort(byValue);
         List<Card> blCards = new ArrayList<>();
-        for (String id : bl)
-            blCards.add(new Card("item", id, nm(c, id), "", "retirer", Tone.DIM, false, 0,
-                    List.of(Line.of("Masqué : cet item n'est plus proposé dans Farmer.", Tone.WARN)), List.of()));
+        for (String id : bl) blCards.add(masked(c, id));
         return new Page("farm", "Farmer", "", new String[]{}, new int[]{},
                 List.of(Section.ofCards(TOP, "", true, false, top),
                         Section.ofCards(EASY, "", true, false, easy),
@@ -735,22 +735,53 @@ public final class Views {
                 c.advisor() == null ? "Données en chargement (" + c.status() + ")." : "Rien à proposer. Tes filtres cachent peut-être des items.", "farm", 0);
     }
 
-    public static final String GOOD_USES = "Crafts rentables", LOSS = "À perte", UNSURE = "Vente pas sûre";
+    public static final String GOOD_USES = "Crafts rentables", SELF = "Comment le fabriquer", LOSS = "À perte", UNSURE = "Pas sûrs";
 
-    /** Tout ce qu'on peut fabriquer avec un item, meme sans en avoir : le plus gros profit d'abord. Ce qui perd ou se vend mal est a part, replie. */
+    /** L'item choisi : comment le fabriquer si c'est un item fini, puis tout ce qu'on peut fabriquer avec, meme sans en avoir. */
     public static Page uses(Ctx c, String rawId) {
         String id = Ids.norm(rawId);
-        List<Card> good = new ArrayList<>(), loss = new ArrayList<>(), unsure = new ArrayList<>();
-        if (c.advisor() != null) for (Advisor.Use u : c.advisor().uses(id)) {
-            if (c.cfg().farmBlacklist != null && c.cfg().farmBlacklist.contains(u.a().item())) continue;
-            Card k = useCard(c, u, id, 0);
-            (!u.issue().isEmpty() ? unsure : k.value() > 0 ? good : loss).add(k);
+        Page p = ranked(c, "uses", c.advisor() == null ? List.of() : c.advisor().uses(id), x -> id, "Aucun craft avec cet item.");
+        if (c.advisor() == null || c.advisor().raw(id)) return p;
+        List<Section> secs = new ArrayList<>(p.sections());
+        secs.add(0, Section.ofCards(SELF, "", false, false, c.advisor().crafts(id::equals).stream().map(u -> useCard(c, u, "", 0)).toList()));
+        return new Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), secs, p.empty(), p.filterKey(), p.hidden());
+    }
+
+    /** Matiere premiere que le joueur est en train de taper (« mith » : Mithril), "" sinon. */
+    public static String raw(Advisor a, java.util.function.Function<String, String> name, String query) {
+        String id = a == null ? "" : Ui.suggest(a.items(), name, query, 1).stream().findFirst().orElse("");
+        return !id.isEmpty() && a.raw(id) && Ui.matches(query, name.apply(id)) ? id : "";
+    }
+
+    /** Recherche dans Farmer, parmi tous les crafts du jeu : ceux qui portent ce nom, et ceux faits avec la matiere premiere tapee. */
+    public static Page find(Ctx c, String query) {
+        Map<String, Advisor.Use> all = new LinkedHashMap<>();
+        Set<String> with = new HashSet<>();
+        String raw = raw(c.advisor(), id -> nm(c, id), query);
+        if (!raw.isEmpty()) for (Advisor.Use u : c.advisor().uses(raw)) { all.put(u.a().item(), u); with.add(u.a().item()); }
+        if (c.advisor() != null) for (Advisor.Use u : c.advisor().crafts(id -> !with.contains(id) && Ui.matches(query, nm(c, id), id))) all.put(u.a().item(), u);
+        return ranked(c, "find", all.values(), id -> with.contains(id) ? raw : "", "Aucun craft à ce nom.");
+    }
+
+    /** Du plus gros profit au plus petit ; prix suspects, ventes pas sures et pertes a part. */
+    private static Page ranked(Ctx c, String page, java.util.Collection<Advisor.Use> crafts, java.util.function.Function<String, String> via, String empty) {
+        List<Card> good = new ArrayList<>(), loss = new ArrayList<>(), unsure = new ArrayList<>(), masked = new ArrayList<>();
+        for (Advisor.Use u : crafts) {
+            if (c.cfg().farmBlacklist != null && c.cfg().farmBlacklist.contains(u.a().item())) { if (page.equals("find")) masked.add(masked(c, u.a().item())); continue; }
+            Card k = useCard(c, u, via.apply(u.a().item()), 0);
+            (k.value() < 0 ? loss : !u.issue().isEmpty() || k.warn() ? unsure : k.value() > 0 ? good : loss).add(k);
         }
         Comparator<Card> byValue = Comparator.comparingDouble(Card::value).reversed();
         good.sort(byValue); loss.sort(byValue); unsure.sort(byValue);
-        return new Page("uses", "Farmer", "", new String[]{}, new int[]{},
-                List.of(Section.ofCards(GOOD_USES, "", true, false, good), Section.ofCards(UNSURE, "", true, !good.isEmpty(), unsure), Section.ofCards(LOSS, "", true, !good.isEmpty(), loss)),
-                "Aucun craft avec cet item.", "farm", 0);
+        boolean fold = page.equals("uses") && !good.isEmpty();   // une recherche montre tout de suite ce qu'elle trouve
+        return new Page(page, "Farmer", "", new String[]{}, new int[]{},
+                List.of(Section.ofCards(GOOD_USES, "", true, false, good), Section.ofCards(UNSURE, "", true, fold, unsure), Section.ofCards(LOSS, "", true, fold, loss),
+                        Section.ofCards("Masqués", "", true, false, masked)),
+                empty, "farm", 0);
+    }
+
+    private static Card masked(Ctx c, String id) {
+        return new Card("item", id, nm(c, id), "", "retirer", Tone.DIM, false, 0, List.of(Line.of("Masqué : cet item n'est plus proposé dans Farmer.", Tone.WARN)), List.of());
     }
 
     /** Carte de Farmer pour un craft qui utilise via : quantite choisie par le joueur, sinon celle deja suivie, sinon celle qu'on conseille. */

@@ -226,7 +226,7 @@ public final class SkyFlipScreen extends Screen {
         todo = null;
         if (pageId.equals("hud")) { hudZoom += (int) Math.signum(dy); return true; }
         if (pageId.equals("alerts") && !fiche) pricePage -= (int) Math.signum(dy);
-        (fiche ? ficheScroll : pageId.equals("craft") && cur != null && mx > M + craftW || pageId.equals("pins") && mx > c.w - M - panelW() ? benchScroll : pageId.equals("sell") && mx < M + SACKS_W ? sackScroll : listScroll).target -= dy * 90;
+        (fiche ? ficheScroll : pageId.equals("craft") && cur != null && mx > M + craftW || (pageId.equals("pins") || pageId.equals("farm")) && mx > c.w - M - panelW() ? benchScroll : pageId.equals("sell") && mx < M + SACKS_W ? sackScroll : listScroll).target -= dy * 90;
         return true;
     }
 
@@ -247,6 +247,9 @@ public final class SkyFlipScreen extends Screen {
     }
 
     private void refresh() {
+        String q = pageId.equals("farm") ? client.config().search.strip() : "";
+        if (!q.isEmpty() && using()) client.use("");   // une nouvelle recherche remplace « Crafts avec X »
+        client.find(q);
         String fs = filterSig();
         if (client.version() == ver && fs.equals(filterSig)) return;
         ver = client.version();
@@ -777,8 +780,8 @@ public final class SkyFlipScreen extends Screen {
 
     private boolean using() { return pageId.equals("farm") && !client.using().isEmpty(); }
 
-    /** Page affichee : dans Farmer, la liste normale ou les crafts possibles avec un item. */
-    private String listId() { return using() ? "uses" : pageId; }
+    /** Page affichee : dans Farmer, la liste normale, la recherche ou les crafts possibles avec un item. */
+    private String listId() { return using() ? "uses" : pageId.equals("farm") && !client.config().search.isBlank() ? "find" : pageId; }
 
     /** Montre dans Farmer tout ce qu'on peut fabriquer avec cet item ; "" = retour a la liste normale. */
     private void use(String id) {
@@ -801,7 +804,7 @@ public final class SkyFlipScreen extends Screen {
         icon("item", id, x + 44, y + 34, 44);
         long own = client.owned(id);
         String have = own > 0 ? "Tu en as " + Fmt.exact(own) : "Tu n'en as pas encore";
-        c.text(c.fit("Crafts avec " + client.itemName(id), w - 170, 22, true), x + 84, y + 24, 22, true, TEXT);
+        c.text(c.fit((client.raw(id) ? "Crafts avec " : "") + client.itemName(id), w - 170, 22, true), x + 84, y + 24, 22, true, TEXT);
         c.text(have, x + 84, y + 50, 16, false, own > 0 ? GOOD : SOFT);
         button("useX", x + w - 58, y + 10, 48, 48, false, () -> use(""));
         c.icon(Icon.X, x + w - 45, y + 23, 22, TEXT);
@@ -826,7 +829,7 @@ public final class SkyFlipScreen extends Screen {
         c.box(x, y, w, h, 24, Fill.flat(0xFF12161D, 0x40D6DEEA));
         hits.add(new Hit(x, y, w, h, () -> { }));
         if (over(x, y, w, h)) rights.clear();
-        c.text("Voir les crafts avec", x + 26, y + 24, 16, false, SOFT);
+        c.text("Choisis un item", x + 26, y + 24, 16, false, SOFT);
         for (int i = 0; i < sug.size(); i++) {
             String id = sug.get(i);
             int iy = y + 40 + i * 52;
@@ -1557,7 +1560,7 @@ public final class SkyFlipScreen extends Screen {
     private void drawList(int x, int y, int w, int h) {
         List<It> its = items(w);
         if (its.isEmpty() && !client.ready(listId())) { skeleton(x, y, w, h); return; }
-        if (its.isEmpty() && !using() && client.newcomer() && List.of("sell", "craft", "farm").contains(pageId)) { welcome(x, y, w, h); return; }
+        if (its.isEmpty() && listId().equals(pageId) && client.newcomer() && List.of("sell", "craft", "farm").contains(pageId)) { welcome(x, y, w, h); return; }
         if (its.isEmpty()) {
             int ly = y + 50;
             for (String l : c.wrap(pg.empty(), w - 80, 20, false)) { c.text(l, x + 40, ly, 20, false, SOFT); ly += 32; }
@@ -2080,14 +2083,17 @@ public final class SkyFlipScreen extends Screen {
         cr[2] = x + w - 24; cr[1] = cr[2] - wd[2] - 22; cr[0] = cr[1] - wd[1] - 22;
         boolean need = cr[0] - wd[0] - x - 70 > 110;        // nombres enormes : on retire "Il faut" plutot que d'abreger
         int nameR = need ? cr[0] - wd[0] - 14 : cr[0];
-        int rows = Math.min(res.size(), Math.max(1, (bottom - py - 62) / 36)), i = 0;
+        int rows = Math.min(res.size(), Math.max(1, (bottom - py - 62) / 36)), i = 0, ty = py + 46;
+        int first = Math.round(benchScroll.step(frameDt, res.size() * 36, rows * 36) / 36f), n0 = 0;   // la molette fait defiler le tableau, ligne par ligne
+        if (benchScroll.max > 0) bar(x + w - 9, ty, rows * 36, first * 36, benchScroll.max);
         c.box(x, py, w, 50 + rows * 36, 22, BOX);
         c.text("Ressource", x + 24, py + 26, 16, false, SOFT);
         for (int j = need ? 0 : 1; j < 3; j++) c.textR(hd[j], cr[j], py + 26, 16, false, SOFT);
         for (Map.Entry<String, long[]> e : res.entrySet()) {
-            int cy = py + 64 + i * 36;
+            if (n0++ < first) continue;
+            if (i == rows) break;
+            int cy = py + 64 + i++ * 36;
             c.rect(x + 20, cy - 18, w - 40, 1, LINE);
-            if (i++ == rows - 1 && res.size() > rows) { c.text("+ " + (res.size() - rows + 1) + " autres dans le détail", x + 24, cy, 18, false, SOFT); break; }
             long[] v = e.getValue();
             icon("item", e.getKey(), x + 40, cy, 32);
             right(x, cy - 18, w, 36, () -> itemMenu(e.getKey()));
