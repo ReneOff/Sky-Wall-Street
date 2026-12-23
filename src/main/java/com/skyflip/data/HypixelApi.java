@@ -195,6 +195,20 @@ public final class HypixelApi {
         return lowest(into, now);
     }
 
+    private static final List<String> TIERS = List.of("COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC");
+    /** Experience du niveau 2 d'un pet legendaire. */
+    private static final double LEVEL_2 = 660;
+
+    /** Id de l'item vendu s'il est comme sorti du craft, sinon null. Un pet niveau 1 porte l'id de NEU : "AMMONITE;4" (4 = legendaire). */
+    static String soldAs(Map<String, Object> extra) {
+        if (NbtMini.isClean(extra)) return NbtMini.skyblockId(extra);
+        if (extra == null || !"PET".equals(NbtMini.skyblockId(extra)) || !(extra.get("petInfo") instanceof String s)) return null;
+        JsonObject p = JsonParser.parseString(s).getAsJsonObject();
+        int tier = p.has("tier") ? TIERS.indexOf(p.get("tier").getAsString()) : -1;
+        return tier < 0 || !p.has("type") || num(p, "exp") >= LEVEL_2 || num(p, "candyUsed") > 0 || p.has("heldItem") && !p.get("heldItem").isJsonNull()
+                || p.has("skin") && !p.get("skin").isJsonNull() ? null : p.get("type").getAsString() + ";" + tier;
+    }
+
     /** Range une page. Faux des qu'on arrive aux encheres deja lues. */
     private boolean add(AuctionPage p, Map<String, Bin> into, long from) {
         for (Auction a : p.auctions()) {
@@ -204,7 +218,8 @@ public final class HypixelApi {
             try {
                 var root = NbtMini.parseGzip(Base64.getDecoder().decode(a.item_bytes()));
                 var extra = NbtMini.extraAttributes(root);
-                if (NbtMini.isClean(extra)) into.put(a.uuid(), new Bin(Ids.norm(NbtMini.skyblockId(extra)), a.starting_bid() / NbtMini.count(root), NbtMini.count(root), a.end()));
+                String id = soldAs(extra);
+                if (id != null) into.put(a.uuid(), new Bin(Ids.norm(id), a.starting_bid() / NbtMini.count(root), NbtMini.count(root), a.end()));
             } catch (Exception ignored) { }
         }
         return true;
@@ -250,8 +265,9 @@ public final class HypixelApi {
             try {
                 var root = NbtMini.parseGzip(Base64.getDecoder().decode(a.get("item_bytes").getAsString()));
                 var extra = NbtMini.extraAttributes(root);
-                if (!NbtMini.isClean(extra)) continue;
-                sold.add(new Sale(NbtMini.skyblockId(extra), a.get("price").getAsDouble() / NbtMini.count(root)));
+                String id = soldAs(extra);
+                if (id == null) continue;
+                sold.add(new Sale(id, a.get("price").getAsDouble() / NbtMini.count(root)));
             } catch (Exception ignored) { }
         }
         if (seenEnded.size() > 5000) seenEnded.retainAll(batch);   // on garde la derniere liste : sinon ses ventes seraient comptees deux fois

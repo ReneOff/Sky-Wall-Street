@@ -52,7 +52,7 @@ public final class Ui {
      * tip = l'essentiel (survol) ; detail = tout (vue ouverte au clic, vide = on reprend tip) ;
      * schema = ingredients -> resultat dessines en haut de la vue detail ; max = nombre de crafts maximum (0 = n/a).
      * steps = etapes du craft (Crafts, A farmer).
-     * stock et days (temps de vente estime) servent au tri de Vendre ; parts d'un sack = les items qu'il contient.
+     * stock et days (temps de vente estime) servent au tri de Vendre ; crafts d'un item : stock = combien il en faut ; parts d'un sack = les items qu'il contient.
      */
     public record Card(String kind, String id, String title, String badge, String sub, Tone tone, boolean warn,
                        double value, List<Line> tip, List<Part> parts, List<Line> detail, List<Part> schema, long max, long stock, double days, List<Advisor.Step> steps) {
@@ -127,6 +127,7 @@ public final class Ui {
             case "sell" -> new String[][]{DEAR, CHEAP, {"stock", "Plus gros stock"}, FAST, NAME};
             case "craft" -> new String[][]{GAIN, {"heure", "Profit par heure de forge"}, {"simple", "Le moins d'étapes"}, FAST, NAME};
             case "farm" -> new String[][]{GAIN, {"manque", "Le moins à ramener"}, FAST, NAME};
+            case "uses" -> new String[][]{GAIN, {"rend", "Profit par unité"}, {"manque", "Le moins à ramener"}, FAST, NAME};
             case "alerts" -> new String[][]{{"hausse", "Plus forte hausse"}, {"baisse", "Plus forte baisse"}, DEAR, CHEAP, NAME};
             case "sacks" -> new String[][]{DEAR, CHEAP, {"items", "Plus d'items"}, NAME};
             default -> new String[0][];
@@ -172,11 +173,26 @@ public final class Ui {
             case "simple" -> java.util.Comparator.comparingLong(Card::makes);
             case "items" -> java.util.Comparator.<Card>comparingInt(k -> k.parts().size()).reversed();
             case "stock" -> java.util.Comparator.comparingLong(Card::stock).reversed();
+            case "rend" -> java.util.Comparator.<Card>comparingDouble(k -> k.value() / Math.max(1, k.stock())).reversed();
             case "vite" -> java.util.Comparator.comparingDouble(Card::days);
             case "nom" -> java.util.Comparator.comparing(Card::title, String.CASE_INSENSITIVE_ORDER);
             default -> dear;
         }).thenComparing(dear));
         return out;
+    }
+
+    /**
+     * Items proposes pendant la frappe : d'abord les noms qui commencent par la recherche, puis ceux dont un mot commence par elle,
+     * puis les autres ; le nom le plus court d'abord. Vide tant que rien n'est ecrit.
+     */
+    public static List<String> suggest(java.util.Collection<String> ids, java.util.function.Function<String, String> name, String query, int max) {
+        String q = norm(query);
+        if (q.isEmpty()) return List.of();
+        record Hit(String id, String name, int rank) {}
+        return ids.stream().filter(id -> matches(q, name.apply(id))).map(id -> {
+            String n = norm(name.apply(id));
+            return new Hit(id, n, n.startsWith(q) ? 0 : n.contains(" " + q) ? 1 : 2);
+        }).sorted(java.util.Comparator.comparingInt(Hit::rank).thenComparingInt(h -> h.name().length()).thenComparing(Hit::name)).limit(max).map(Hit::id).toList();
     }
 
     private static String norm(String s) { return s == null ? "" : s.toLowerCase(java.util.Locale.ROOT).replace('_', ' ').trim(); }

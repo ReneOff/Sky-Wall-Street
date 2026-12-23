@@ -75,7 +75,7 @@ public final class Config {
     /** Endroit exact ou le menu a ete ferme : il rouvre la, meme apres un redemarrage du jeu. */
     public Place place = new Place();
     public static final class Place {
-        public String page = "sell", item = "", priceId = "", sack = "", back = "sell";
+        public String page = "sell", item = "", priceId = "", sack = "", back = "sell", using = "";
         public boolean fiche;
         public int kind, pricePage, range = 1;
         public double list, detail, steps, sacks;

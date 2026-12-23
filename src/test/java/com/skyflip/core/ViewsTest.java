@@ -249,4 +249,68 @@ class ViewsTest {
         assertTrue(k.detail().stream().noneMatch(l -> l.style().equals("KV") && l.icon().equals("REFINED_UMBER")));
         assertTrue(k.detail().stream().anyMatch(l -> l.style().equals("STEP") && l.text().contains("Forger") && l.text().contains("REFINED_UMBER")));
     }
+
+    /** Prix sans ecart, qui se vend bien. */
+    private void price(String id, double p) { pb.putBz(id, new PriceBook.Bz(p * 1.01, p, 1e7, 1e7)); }
+
+    @Test void craftsAvecUnItem() {
+        price("ORE", 10); price("ENCH", 2000); price("PLATE", 30_000); price("GEM", 100); price("BAD", 50);
+        Recipe[] r = {new Recipe("ENCH", 1, Map.of("ORE", 160)), new Recipe("PLATE", 1, Map.of("ENCH", 10, "GEM", 5)), new Recipe("BAD", 1, Map.of("ORE", 20)),
+                new Recipe("NOPRICE", 1, Map.of("ORE", 8)), new Recipe("OTHER", 1, Map.of("GEM", 1))};
+        Views.Ctx c = new Views.Ctx(cfg, pb, new Advisor(pb, cfg, List.of(r)), sack, state, pf, new PriceWatch(), id -> id, 1_000_000L, "");
+        Ui.Page p = Views.uses(c, "ORE");
+        assertEquals(List.of("PLATE", "ENCH"), ids(p, Views.GOOD_USES), "du plus gros profit au plus petit, pieces comprises");
+        assertEquals(List.of("BAD"), ids(p, Views.LOSS));
+        assertEquals(List.of("NOPRICE"), ids(p, Views.UNSURE));
+        assertEquals("?", card(p, "NOPRICE").badge(), "aucun profit annonce sans prix de vente");
+        assertTrue(card(p, "BAD").badge().startsWith("-"));
+        Ui.Card plate = card(p, "PLATE");   // la piece se fabrique avec le minerai, elle ne s'achete pas
+        assertTrue(plate.steps().stream().anyMatch(s -> s.item().equals("ENCH") && s.kind().equals("CRAFT")));
+        long n = plate.steps().get(plate.steps().size() - 1).crafts();
+        assertEquals(1600 * n, plate.stock());
+        assertEquals(1, n, "il n'en a pas : un seul craft");
+        sack.put("ORE", 5000L);
+        assertEquals("3 crafts", card(Views.uses(c, "ORE"), "PLATE").sub(), "ce que son stock permet");
+        sack.clear();
+        double cost = 1600 * n * Math.max(pb.buyCost("ORE", 1, cfg), pb.worth("ORE", cfg)) + pb.buyCost("GEM", 5 * n, cfg);
+        assertEquals(n * pb.craftSale("PLATE", cfg).netPerUnit() - cost, plate.value(), 0.01);
+    }
+
+    @Test void suiviDepuisUnComposant() {
+        craftsAvecUnItem();
+        Recipe[] r = {new Recipe("ENCH", 1, Map.of("ORE", 160)), new Recipe("PLATE", 1, Map.of("ENCH", 10, "GEM", 5))};
+        Advisor ad = new Advisor(pb, cfg, List.of(r));
+        Ui.Card k = card(Views.uses(new Views.Ctx(cfg, pb, ad, sack, state, pf, new PriceWatch(), id -> id, 1L, ""), "ORE"), "PLATE");
+        Track t = Track.of(k.steps(), id -> 0);
+        t.via = "ORE";
+        cfg.pins.add("farm|PLATE");
+        t.steps.get(t.steps.size() - 1).crafts = 2;
+        Ui.Page pins = Views.buildAll(new Views.Ctx(cfg, pb, ad, sack, state, pf, new PriceWatch(), id -> id, 1L, "", null, null, List.of(t))).get("pins");
+        assertEquals("2 crafts", card(pins, "PLATE").sub(), "le joueur n'a rien : la carte reste suivie");
+        // tout est reuni : le craft passe dans Fabriquer, meme si un autre rapporte plus
+        cfg.pins.set(0, "craft|PLATE");
+        sack.putAll(Map.of("ORE", 3200L, "GEM", 10L));
+        Ui.Page craft = Views.buildAll(new Views.Ctx(cfg, pb, ad, sack, state, pf, new PriceWatch(), id -> id, 1L, "", null, null, List.of(t))).get("craft");
+        assertEquals("item", card(craft, "PLATE").kind());
+    }
+
+    @Test void autresCraftsAvecConseil() {
+        price("ORE", 10); price("A", 40_000); price("B", 20_000);
+        sack.put("ORE", 1000L);
+        Ui.Page p = pages(new Recipe("A", 1, Map.of("ORE", 1000)), new Recipe("B", 1, Map.of("ORE", 1000))).get("craft");
+        assertEquals(List.of("A"), ids(p, "Crafts et forges"));
+        assertEquals(List.of("B"), ids(p, Views.MORE));
+        assertEquals("A", card(p, "B").tip().get(0).icon());
+        assertEquals("Ces ressources rapportent plus avec A.", card(p, "B").tip().get(0).text());
+    }
+
+    @Test void suggestions() {
+        Map<String, String> n = Map.of("MITHRIL_ORE", "Mithril", "ENCHANTED_MITHRIL", "Enchanted Mithril", "REFINED_MITHRIL", "Refined Mithril", "MITHRIL_PLATE", "Mithril Plate", "SMITH", "Blacksmith Hammer", "COAL", "Coal");
+        assertEquals(List.of("MITHRIL_ORE", "MITHRIL_PLATE", "REFINED_MITHRIL", "ENCHANTED_MITHRIL", "SMITH"), Ui.suggest(n.keySet(), n::get, "Mit", 9));
+        assertEquals(List.of(), Ui.suggest(n.keySet(), n::get, " ", 9), "rien tant qu'on n'ecrit pas");
+    }
+
+    private static List<String> ids(Ui.Page p, String title) {
+        return ids(p.sections().stream().filter(s -> s.title().equals(title)).findFirst().orElseThrow().cards());
+    }
 }

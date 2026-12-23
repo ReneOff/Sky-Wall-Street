@@ -87,7 +87,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     private volatile String status = "démarrage...";
     private volatile long pricesAt = 0;
     private volatile long bazaarAt = 0;   // lastUpdated du dernier carnet Bazaar recu
-    private volatile Map<String, Ui.Page> pages = new HashMap<>();
+    private volatile Map<String, Ui.Page> pages = new java.util.concurrent.ConcurrentHashMap<>();
     private final AtomicLong version = new AtomicLong();
     private final AtomicBoolean dirty = new AtomicBoolean(true);
     /** Contenu des sacks modifie depuis la derniere ecriture de sack.json (sauvegarde rapide, voir saveSackIfDirty). */
@@ -226,6 +226,36 @@ public final class SkyFlipClient implements ClientModInitializer {
                 "Chargement (" + status + "). Reviens dans quelques secondes.");
     }
 
+    /** Farmer montre les crafts possibles avec cet item ; "" = la page normale. */
+    private volatile String using = "";
+
+    String using() { return using; }
+
+    /** Calcule la page « uses » en arriere-plan, et la garde a jour avec les prix. */
+    void use(String id) {
+        using = Ids.norm(id);
+        synchronized (usesLock) { pages.remove("uses"); }
+        if (!using.isEmpty()) ex.execute(() -> { buildUses(); version.incrementAndGet(); });
+    }
+
+    private final Object usesLock = new Object();
+
+    private void buildUses() {
+        String id = using;
+        if (id.isEmpty() || advisor == null || prices == null) return;
+        Ui.Page p = Views.uses(ctx(), id);
+        synchronized (usesLock) { if (id.equals(using)) pages.put("uses", p); }
+    }
+
+    /** L'item sert dans au moins un craft. */
+    boolean hasUses(String id) { Advisor a = advisor; return a != null && a.hasUses(Ids.norm(id)); }
+
+    /** Ingredients dont le nom correspond a ce que le joueur tape. */
+    List<String> suggest(String query) {
+        Advisor a = advisor;
+        return a == null ? List.of() : Ui.suggest(a.ingredients(), this::itemName, query, 7);
+    }
+
     /** Les donnees de cette page sont arrivees. */
     boolean ready(String id) { return id.equals("hist") || pages.containsKey(id); }
 
@@ -337,7 +367,11 @@ public final class SkyFlipClient implements ClientModInitializer {
             if (cfg.pins.remove(k)) cfg.tracks.remove(k);
             else {
                 cfg.pins.add(k);
-                if (!card.steps().isEmpty()) cfg.tracks.put(k, Track.of(card.steps(), this::owned));
+                if (!card.steps().isEmpty()) {
+                    Track t = Track.of(card.steps(), this::owned);
+                    if (page.equals("farm")) t.via = using;
+                    cfg.tracks.put(k, t);
+                }
             }
         }
         dirty.set(true);
@@ -426,11 +460,17 @@ public final class SkyFlipClient implements ClientModInitializer {
         for (String key : new ArrayList<>(cfg.pins)) {
             String page = key.substring(0, key.indexOf('|'));
             if (!page.equals("farm") && !page.equals("craft") || cfg.tracks.containsKey(key) && !trackRefresh.contains(key)) continue;
-            Ui.Page p = pages.get(page);
+            Track old = track(page, key.substring(page.length() + 1));
+            boolean via = page.equals("farm") && old != null && !old.via.isEmpty();   // « Crafts avec Mithril » : sa carte n'est peut-etre pas dans Farmer
+            Ui.Page p = pages.get(via ? "pins" : page);
             if (p == null) continue;
             for (Ui.Section sec : p.sections()) for (Ui.Card c : sec.cards()) {
                 if (c.steps().isEmpty() || !pinKey(page, c.id()).equals(key)) continue;
-                synchronized (lock) { if (cfg.pins.contains(key) && (trackRefresh.remove(key) || !cfg.tracks.containsKey(key))) cfg.tracks.put(key, Track.of(c.steps(), this::owned)); }
+                synchronized (lock) { if (cfg.pins.contains(key) && (trackRefresh.remove(key) || !cfg.tracks.containsKey(key))) {
+                    Track t = Track.of(c.steps(), this::owned);
+                    if (via) t.via = old.via;
+                    cfg.tracks.put(key, t);
+                } }
             }
         }
     }
@@ -626,7 +666,7 @@ public final class SkyFlipClient implements ClientModInitializer {
             repo.load(dir.resolve("neu-repo.zip"));
             if (off) repo.mergeNames(official.idToName);
             status = "NEU " + repo.neuVersion + " | items officiels : " + (off ? official.ids.size() + " (v" + official.version + ")" : "indisponibles")
-                    + " | " + repo.recipes.size() + " recettes (" + repo.filteredOut + " decrafts/circulaires écartés)";
+                    + " | " + repo.recipes.size() + " recettes (" + repo.filteredOut + " impossibles écartées)";
         } catch (Exception e) {
             status = "recettes indisponibles : " + e.getMessage();
             LOG.warn("Recettes", e);
@@ -665,6 +705,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         if (!official.ids.isEmpty()) {
             Set<String> known = new HashSet<>(official.ids);
             known.addAll(p.bzIds());
+            known.addAll(p.ahIds());   // pets craftes, Charcoal : en vente, mais absents de la liste officielle
             RecipeFilter.Validation v = RecipeFilter.validate(list, known);
             if (v.applied()) {
                 list = v.kept();
@@ -877,7 +918,9 @@ public final class SkyFlipClient implements ClientModInitializer {
         rebuiltAt = System.currentTimeMillis();
         try {
             Views.Ctx c = ctx();
-            pages = Views.buildAll(c);
+            Map<String, Ui.Page> all = new java.util.concurrent.ConcurrentHashMap<>(Views.buildAll(c));
+            synchronized (usesLock) { if (pages.containsKey("uses")) all.put("uses", pages.get("uses")); pages = all; }
+            buildUses();
             visit = visits.base == null || ahSnapshot.isEmpty() ? null : visits.change(stockValues(c));
         }
         catch (RuntimeException e) { dirty.set(true); throw e; }   // on reessaie au prochain passage au lieu de rester sur d'anciennes pages

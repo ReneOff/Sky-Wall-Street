@@ -83,7 +83,8 @@ public final class Views {
             for (String key : pinned) {
                 if (!key.startsWith(pp[0] + "|")) continue;
                 String id = key.substring(pp[0].length() + 1);
-                Card found = null;
+                Track tr = track(c, id);
+                Card found = pp[0].equals("farm") && tr != null && !tr.via.isEmpty() && c.advisor() != null ? useCard(c, c.advisor().use(tr), tr.via, tr.steps.get(tr.steps.size() - 1).crafts) : null;
                 if (pp[0].equals("alerts")) {
                     Card pc = priceCard(c, id);
                     List<Line> tip = new ArrayList<>();
@@ -111,13 +112,14 @@ public final class Views {
                     }
                 if (found == null) {
                     List<Line> why = new ArrayList<>();
+                    if (tr != null) why.add(Line.of("En cours. Suis les étapes.", Tone.NORMAL));
                     if (why.isEmpty() && pp[0].equals("farm") && c.cfg().farmBlacklist != null && c.cfg().farmBlacklist.contains(id))
                         why.add(Line.of("Tu l'as masqué dans Farmer.", Tone.WARN));
                     if (why.isEmpty() && c.advisor() != null && (pp[0].equals("farm") || pp[0].equals("craft")))
                         for (String w : c.advisor().whyNot(id, c.sack(), x -> nm(c, x))) why.add(Line.of(w, Tone.WARN));
                     if (why.isEmpty()) why.add(Line.of("Ses ingrédients servent à un craft plus rentable.", Tone.WARN));
                     why.add(Line.of("Il revient ici tout seul quand il redevient disponible.", Tone.DIM));
-                    found = new Card("plain", id, nm(c, id), "-", "indisponible", Tone.DIM, false, 0, why, List.of());
+                    found = new Card("plain", id, nm(c, id), "-", tr != null ? "en cours" : "indisponible", Tone.DIM, false, 0, why, List.of());
                 }
                 cards.add(found);
             }
@@ -125,6 +127,12 @@ public final class Views {
         }
         return new Page("pins", "Suivis", pinned.isEmpty() ? "" : pinned.size() + (pinned.size() > 1 ? " items suivis" : " item suivi"), new String[]{}, new int[]{}, secs,
                 "Aucun item suivi.", "", 0);
+    }
+
+    /** Suivi en cours de cet item, ou null. */
+    private static Track track(Ctx c, String id) {
+        for (Track t : c.tracks()) if (t.finishedAt == 0 && !t.steps.isEmpty() && t.steps.get(t.steps.size() - 1).item.equals(id)) return t;
+        return null;
     }
 
     public static final String ASKED = "Tes alertes de prix";
@@ -508,23 +516,51 @@ public final class Views {
         for (Advice a : an.advice)
             if (a.kind() == Advisor.Kind.CRAFT && a.missing().isEmpty() && a.forgeWork() > 0) { forges++; forgeSecs += a.forgeWork(); }
         long allForges = forges > 1 ? forgeSecs / c.cfg().forgeSlots : 0;   // chaque fiche suppose les slots libres : on annonce aussi le total
-        for (Advice a : an.advice) {
-            if (a.kind() != Advisor.Kind.CRAFT || !a.missing().isEmpty()) continue;
-            List<Line> det = planTip(c, a, allForges);
-            List<Risk.Reason> reasons = planRisk(c, a);
-            addRisk(det, reasons);
-            double cost = a.opportunity() + a.purchase();
-            cards.add(item(c, a.item(), "+" + Fmt.coins(a.profit()), cost > 0 ? Fmt.pct(a.profit() / cost) : (a.forge() ? "forge" : "craft"),
-                    Tone.GOOD, Risk.suspect(reasons), a.profit(), craftShort(c, a)).withDetail(det, craftSchema(c, a), 0).withSale(0, a.volumeKnown() ? a.daysToSell() : Double.NaN).withSteps(a.steps()));
+        List<Advice> chosen = an.advice.stream().filter(a -> a.kind() == Advisor.Kind.CRAFT && a.missing().isEmpty()).toList();
+        for (Advice a : chosen) cards.add(craftCard(c, a, allForges, null));
+        // le reste de ce qu'il peut fabriquer : ses crafts suivis, puis ceux dont les ressources servent mieux ailleurs
+        List<Card> more = new ArrayList<>();
+        Set<String> shown = new HashSet<>();
+        for (Advice a : chosen) shown.add(a.item());
+        if (c.advisor() != null) {
+            for (Track t : c.tracks()) {
+                Advice a = t.finishedAt > 0 ? null : c.advisor().ready(t, c.sack());
+                if (a != null && c.cfg().pins.contains("craft|" + a.item()) && shown.add(a.item())) more.add(craftCard(c, a, 0, better(c, a, chosen)));
+            }
+            for (Advice a : c.advisor().others(c.sack(), chosen)) if (shown.add(a.item())) more.add(craftCard(c, a, 0, better(c, a, chosen)));
         }
-        cards.sort(Comparator.comparingDouble(Card::value).reversed());
+        Comparator<Card> byValue = Comparator.comparingDouble(Card::value).reversed();
+        cards.sort(byValue);
+        more.sort(byValue);
         String empty = c.advisor() == null ? "Données en chargement (" + c.status() + ")."
                 : "Aucun craft rentable avec ce que tu as. Regarde Farmer ou Vendre.";
         return new Page("craft", "Fabriquer", "Faisable avec ce que tu as." + (allForges > 0 ? " Forges : ~" + Fmt.duration(allForges) + " (" + c.cfg().forgeSlots + " slots)" : ""),
                 new String[]{}, new int[]{},
-                List.of(Section.ofCards("Crafts et forges", "", false, false, cards)),
+                List.of(Section.ofCards("Crafts et forges", "", false, false, cards), Section.ofCards(MORE, "", true, false, more)),
                 empty, "craft", 0);
     }
+
+    /** Le conseille qui prend les memes ressources que a, ou null. */
+    private static Line better(Ctx c, Advice a, List<Advice> chosen) {
+        List<Advice> same = chosen.stream().filter(b -> !Collections.disjoint(b.usedFromSack().keySet(), a.usedFromSack().keySet())).toList();
+        if (same.stream().mapToDouble(Advice::profit).sum() <= a.profit()) return null;
+        Advice top = Collections.max(same, Comparator.comparingDouble(Advice::profit));
+        return new Line("Ces ressources rapportent plus avec " + nm(c, top.item()) + (same.size() > 2 ? " et " + (same.size() - 1) + " autres." : same.size() == 2 ? " et 1 autre." : "."), Tone.GOOD, top.item(), "RANK");
+    }
+
+    /** better = un craft plus rentable avec les memes ressources, ou null. */
+    private static Card craftCard(Ctx c, Advice a, long allForges, Line better) {
+        List<Line> det = planTip(c, a, allForges);
+        List<Risk.Reason> reasons = planRisk(c, a);
+        addRisk(det, reasons);
+        double cost = a.opportunity() + a.purchase();
+        List<Line> tip = craftShort(c, a);
+        if (better != null) tip.add(0, better);
+        return item(c, a.item(), gain(a.profit()), cost > 0 ? Fmt.pct(a.profit() / cost) : (a.forge() ? "forge" : "craft"),
+                    a.profit() <= 0 ? Tone.BAD : better == null ? Tone.GOOD : Tone.NORMAL, Risk.suspect(reasons), a.profit(), tip).withDetail(det, craftSchema(c, a), 0).withSale(0, a.volumeKnown() ? a.daysToSell() : Double.NaN).withSteps(a.steps());
+    }
+
+    private static String gain(double v) { return (v < 0 ? "" : "+") + Fmt.coins(v); }
 
     // ------------------------------------------------------------------ A FARMER
 
@@ -574,12 +610,15 @@ public final class Views {
     private record FarmEval(Advice a, Advisor.Plan plan, double gain, double base, Map<String, Long> have,
                             Map<String, Long> buy, Map<String, Double> buyCost, Set<String> farmOnly) {}
 
-    private static FarmEval evalFarm(Ctx c, Advice a0, long n) {
+    private static FarmEval evalFarm(Ctx c, Advice a0, long n) { return evalFarm(c, a0, n, null); }
+
+    /** via : voir Advisor.plan. */
+    private static FarmEval evalFarm(Ctx c, Advice a0, long n, String via) {
         Recipe r = a0.recipe();
         long perBatchUnits = Math.max(1, a0.units() / a0.batches());
         Advice a = new Advice(a0.kind(), a0.item(), perBatchUnits * n, n, a0.revenue() * n / a0.batches(), 0, 0, 0,
                 a0.daysToSell() * n / a0.batches(), a0.volumeKnown(), a0.missing(), a0.usedFromSack(), a0.listPrice(), a0.steps(), a0.forgeSeconds(), r);
-        Advisor.Plan plan = c.advisor().plan(a, c.sack());
+        Advisor.Plan plan = c.advisor().plan(a, c.sack(), via);
         double opp = 0;
         Map<String, Long> have = new LinkedHashMap<>(), buy = new LinkedHashMap<>();
         Map<String, Double> buyCost = new HashMap<>();
@@ -605,24 +644,25 @@ public final class Views {
     /**
      * Quantite conseillee : le plus de crafts possible tant que ce qui manque ne vaut pas plus que ce que le joueur a deja.
      * Si ca ne suffit pas pour le gain minimum : le plus petit nombre de crafts qui l'atteint.
+     * Avec via : ce que son stock de cet item permet, sinon un seul craft.
      */
-    private static FarmEval autoFarm(Ctx c, Advice a0, FarmEval one, long limit) {
+    private static FarmEval autoFarm(Ctx c, Advice a0, FarmEval one, long limit, String via) {
         FarmEval best = one;
         for (long lo = 1, hi = limit; lo < hi; ) {
             long mid = (lo + hi + 1) >>> 1;
-            FarmEval e = evalFarm(c, a0, mid);
-            if (2 * e.plan().acquireCost() <= e.base()) { lo = mid; best = e; } else hi = mid - 1;
+            FarmEval e = evalFarm(c, a0, mid, via);
+            if (!e.have().isEmpty() && (via == null || !e.buy().containsKey(via)) && 2 * e.plan().acquireCost() <= e.base()) { lo = mid; best = e; } else hi = mid - 1;
         }
         double min = c.advisor().minGain();
-        if (best.gain() < min) {
-            FarmEval all = evalFarm(c, a0, limit);
+        if (via == null && best.gain() < min) {
+            FarmEval all = evalFarm(c, a0, limit, via);
             if (all.gain() >= min) {
                 long lo = 1, hi = limit;
                 while (lo < hi) {
                     long mid = (lo + hi) >>> 1;
-                    if (evalFarm(c, a0, mid).gain() >= min) hi = mid; else lo = mid + 1;
+                    if (evalFarm(c, a0, mid, via).gain() >= min) hi = mid; else lo = mid + 1;
                 }
-                best = evalFarm(c, a0, hi);
+                best = evalFarm(c, a0, hi, via);
             }
         }
         return best.gain() < one.gain() ? one : best;
@@ -657,7 +697,7 @@ public final class Views {
                 long limit = Math.min(nSack, a0.batches());
                 FarmEval one = evalFarm(c, a0, 1);
                 if (one.have().isEmpty() || one.gain() <= 0) continue;
-                FarmEval auto = autoFarm(c, a0, one, limit);
+                FarmEval auto = autoFarm(c, a0, one, limit, null);
                 long chosen = cfg.farmCrafts == null ? 0 : cfg.farmCrafts.getOrDefault(Ids.norm(a0.item()), 0L);
                 if (auto.buy().isEmpty()) continue;            // plus rien a farmer : sa place est dans Fabriquer
                 FarmEval best = chosen > 0 ? evalFarm(c, a0, Math.max(1, Math.min(chosen, limit))) : auto;
@@ -695,6 +735,36 @@ public final class Views {
                 c.advisor() == null ? "Données en chargement (" + c.status() + ")." : "Rien à proposer. Tes filtres cachent peut-être des items.", "farm", 0);
     }
 
+    public static final String GOOD_USES = "Crafts rentables", LOSS = "À perte", UNSURE = "Vente pas sûre";
+
+    /** Tout ce qu'on peut fabriquer avec un item, meme sans en avoir : le plus gros profit d'abord. Ce qui perd ou se vend mal est a part, replie. */
+    public static Page uses(Ctx c, String rawId) {
+        String id = Ids.norm(rawId);
+        List<Card> good = new ArrayList<>(), loss = new ArrayList<>(), unsure = new ArrayList<>();
+        if (c.advisor() != null) for (Advisor.Use u : c.advisor().uses(id)) {
+            if (c.cfg().farmBlacklist != null && c.cfg().farmBlacklist.contains(u.a().item())) continue;
+            Card k = useCard(c, u, id, 0);
+            (!u.issue().isEmpty() ? unsure : k.value() > 0 ? good : loss).add(k);
+        }
+        Comparator<Card> byValue = Comparator.comparingDouble(Card::value).reversed();
+        good.sort(byValue); loss.sort(byValue); unsure.sort(byValue);
+        return new Page("uses", "Farmer", "", new String[]{}, new int[]{},
+                List.of(Section.ofCards(GOOD_USES, "", true, false, good), Section.ofCards(UNSURE, "", true, !good.isEmpty(), unsure), Section.ofCards(LOSS, "", true, !good.isEmpty(), loss)),
+                "Aucun craft avec cet item.", "farm", 0);
+    }
+
+    /** Carte de Farmer pour un craft qui utilise via : quantite choisie par le joueur, sinon celle deja suivie, sinon celle qu'on conseille. */
+    private static Card useCard(Ctx c, Advisor.Use u, String via, long tracked) {
+        if (u == null) return null;
+        Advice a0 = u.a();
+        long limit = c.advisor().sellable(a0.recipe()), chosen = c.cfg().farmCrafts == null ? tracked : c.cfg().farmCrafts.getOrDefault(a0.item(), tracked);
+        FarmEval one = evalFarm(c, a0, 1, via), auto = one.gain() <= 0 ? one : autoFarm(c, a0, one, limit, via);
+        FarmEval best = chosen > 0 ? evalFarm(c, a0, Math.min(chosen, limit), via) : auto;
+        long uses = auto.have().getOrDefault(via, 0L) + auto.buy().getOrDefault(via, 0L);
+        Card k = farmCard(c, new Farm(auto, best, limit, best != auto, via, risk(c, a0.item()), false), u.issue().isEmpty() ? null : new Line(u.issue(), Tone.WARN, "", "RANK"));
+        return k.withSale(uses, k.days());
+    }
+
     private static Card farmCard(Ctx c, Farm f, Line rank) {
         FarmEval best = f.best();
         boolean custom = f.custom();
@@ -718,14 +788,15 @@ public final class Views {
         List<Line> tip = new ArrayList<>();
         if (rank != null) tip.add(rank);
         tip.add(Line.kv(a.forge() ? "Forge" : "Craft", crafts, Tone.NORMAL));
-        tip.add(Line.of("Il te manque :", Tone.WARN));
+        if (!best.buy().isEmpty()) tip.add(Line.of("Il te manque :", Tone.WARN));
         int shown = 0;
         for (Map.Entry<String, Long> e : best.buy().entrySet()) {
             if (shown++ >= 4) break;
             tip.add(Line.of(Fmt.exact(e.getValue()) + " " + nm(c, e.getKey()), Tone.NORMAL, e.getKey()));
         }
         if (best.buy().size() > 4) tip.add(Line.of("+ " + (best.buy().size() - 4) + " autres items", Tone.DIM));
-        tip.add(Line.kv("Profit total", Fmt.coinsExact(best.gain()), best.gain() > 0 ? Tone.GOOD : Tone.WARN));
+        boolean priced = a.listPrice() > 0;
+        if (priced) tip.add(Line.kv("Profit total", Fmt.coinsExact(best.gain()), best.gain() > 0 ? Tone.GOOD : Tone.WARN));
         tip.add(Line.kv("Vente estimée", sellTime(a.daysToSell(), a.volumeKnown()), Tone.NORMAL));
         if (plan.craftSteps() > 1) tip.add(Line.kv("Étapes", plan.craftSteps() + " crafts ou forges à la suite", Tone.NORMAL));
         String req = c.advisor().note(a.item());   // ex. "Requires: Wolf Slayer 5" : sans ca, le craft est impossible
@@ -736,19 +807,21 @@ public final class Views {
         det.add(Line.h("Résultat"));
         det.add(Line.kv(a.forge() ? "Forges" : "Crafts", crafts + (custom ? " (choisi)" : " (conseillé)"), Tone.NORMAL));
         det.add(Line.kv("Tu obtiens", Fmt.exact(a.units()) + " " + name, Tone.NORMAL));
-        det.add(Line.kv("Profit par craft", Fmt.coinsExact(best.gain() / n), Tone.GOOD));
-        det.add(Line.kv("Profit total", Fmt.coinsExact(best.gain()), best.gain() > 0 ? Tone.GOOD : Tone.WARN));
-        det.add(Line.kv("Rendement", Fmt.pct(best.base() > 0 ? best.gain() / best.base() : 0), best.gain() > 0 ? Tone.GOOD : Tone.WARN));
-        det.add(Line.kv(onBz ? "Sell order à" : "BIN à", Fmt.unit(a.listPrice()) + " l'unité", Tone.NORMAL));
-        addUsual(c, det, a.item());
-        det.add(Line.kv("Temps de vente estimé", sellTime(a.daysToSell(), a.volumeKnown()), Tone.NORMAL));
+        if (priced) {
+            det.add(Line.kv("Profit par craft", Fmt.coinsExact(best.gain() / n), best.gain() > 0 ? Tone.GOOD : Tone.WARN));
+            det.add(Line.kv("Profit total", Fmt.coinsExact(best.gain()), best.gain() > 0 ? Tone.GOOD : Tone.WARN));
+            det.add(Line.kv("Rendement", Fmt.pct(best.base() > 0 ? best.gain() / best.base() : 0), best.gain() > 0 ? Tone.GOOD : Tone.WARN));
+            det.add(Line.kv(onBz ? "Sell order à" : "BIN à", Fmt.unit(a.listPrice()) + " l'unité", Tone.NORMAL));
+            addUsual(c, det, a.item());
+            det.add(Line.kv("Temps de vente estimé", sellTime(a.daysToSell(), a.volumeKnown()), Tone.NORMAL));
+        }
         det.add(Line.kv("Coût de ce qui manque", Fmt.coinsExact(plan.acquireCost()) + (plan.unpriced() ? " + farm" : ""), Tone.NORMAL));
-        det.add(Line.h("Tu as déjà"));
+        if (!best.have().isEmpty()) det.add(Line.h("Tu as déjà"));
         for (Map.Entry<String, Long> e : best.have().entrySet()) {
             long stock = c.sack().getOrDefault(e.getKey(), 0L);
             det.add(Line.kv(nm(c, e.getKey()), Fmt.exact(stock) + (stock > e.getValue() ? " (" + Fmt.exact(e.getValue()) + " utilisés)" : ""), Tone.GOOD, e.getKey()));
         }
-        det.add(Line.h("Il te manque"));
+        if (!best.buy().isEmpty()) det.add(Line.h("Il te manque"));
         for (Map.Entry<String, Long> e : best.buy().entrySet()) {
             boolean far = best.farmOnly().contains(e.getKey());
             det.add(Line.kv(Fmt.exact(e.getValue()) + " " + nm(c, e.getKey()),
@@ -762,8 +835,8 @@ public final class Views {
             det.add(Line.of(plan.craftSteps() + " crafts/forges d'affilée" + (plan.forgeSeconds() > 0 ? ", forge cumulée : " + Fmt.duration(plan.forgeSeconds()) : "") + ".", Tone.WARN));
         }
         addRisk(det, reasons);
-        return new Card("item", a.item(), name, "+" + Fmt.coins(best.gain()), crafts, best.gain() > 0 ? Tone.GOOD : Tone.WARN,
-                Risk.suspect(reasons), f.auto().gain(), tip, parts).withDetail(det, parts, f.limit()).withSale(0, a.volumeKnown() ? a.daysToSell() : Double.NaN).withSteps(plan.steps());
+        return new Card("item", a.item(), name, priced ? gain(best.gain()) : "?", crafts, !priced ? Tone.DIM : best.gain() > 0 ? rank != null && rank.tone() == Tone.WARN ? Tone.NORMAL : Tone.GOOD : Tone.BAD,
+                Risk.suspect(reasons), priced ? f.auto().gain() : 0, tip, parts).withDetail(det, parts, f.limit()).withSale(0, a.volumeKnown() ? a.daysToSell() : Double.NaN).withSteps(plan.steps());
     }
 
     // ------------------------------------------------------------------ PRIX (liste, comme avant)
@@ -1040,7 +1113,7 @@ public final class Views {
             {"Prix à surveiller", "Peu de ventes : le prix peut vite changer."},
             {"Flèche", "Le prix monte (verte) ou baisse (rouge) depuis 1 h."},
             {"Raccourcis"},
-            {"Clic droit", "Suivre, masquer, ouvrir au Bazaar, créer une alerte."},
+            {"Clic droit", "Suivre, masquer, voir les crafts possibles, ouvrir au Bazaar, créer une alerte."},
             {"Tab", "Onglet suivant"},
             {"Flèches", "Item suivant ou précédent"},
             {"Lettres", "Rechercher"},

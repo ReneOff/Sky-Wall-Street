@@ -19,10 +19,11 @@ Le jar est dans `build\libs\skyflip-2.3.0.jar` (PAS le `-sources`). Mets-le dans
 - Fabriquer : ce que tu peux fabriquer tout de suite. Grille pleine page (tous, a la main, forge). Un clic deplie
   les etapes a droite : ce que tu mets, une fleche, ce que tu obtiens. Croix ou nouveau clic : le volet se referme. Clic sur un resultat : sa recette dans le jeu.
 - Farmer : nombre de crafts, tableau Il faut / Tu as / Reste (ce qui manque en premier), puis ce qu'il faudra fabriquer.
+  Recherche : tape un item (« Mit ») et choisis une suggestion pour voir tout ce qu'on peut fabriquer avec, du plus gros profit au plus petit.
 - Prix : hausses, baisses et courbes. Suivis : tes items suivis et leur etape en cours.
 - Reglages : une colonne a gauche mene a Sacks (contenu lu, rangements, ce qu'il reste a ouvrir), Notifications, Historique,
   HUD (position, taille et opacite des fenetres), Affichage (taille du menu, opacite, mode leger), Conseils (taxe, forge, limites), Guide et Credits (auteur, sources des donnees, licences).
-Clic droit sur un item : suivre, masquer, copier le prix, ouvrir au Bazaar, alerte de prix.
+Clic droit sur un item : suivre, masquer, crafts possibles, copier le prix, ouvrir au Bazaar, alerte de prix.
 Touche Y (reglable dans les controles de Minecraft) : ouvre le mod, comme `/sws`.
 Bouton "Trier", "Cacher les suspects", recherche et "Masquer" dans les onglets qui en ont besoin. Losange orange = prix suspect.
 Le fond du menu est un peu transparent et glisse avec la souris ; textes, items et boutons ne bougent pas.
@@ -48,11 +49,19 @@ et relit a chaque ouverture. L'inventaire est suivi en direct. L'equipement amel
 
 ## Donnees
 Recettes (craft + forge) : NotEnoughUpdates-REPO, verifie via son dernier commit et recoupe avec la liste officielle Hypixel
-`/v2/resources/skyblock/items`. Decrafts et recettes circulaires filtres.
+`/v2/resources/skyblock/items`. Un decraft (1 bloc = 9 lingots) compte comme un vrai craft. Recettes impossibles ecartees.
 Prix : API Bazaar (sell orders + volume/jour) et lowest BIN (+ ventes/jour observees pendant que tu joues,
 sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, gardees sur disque ; un trait pale = jeu ferme. Prix "normal" = moyenne glissante 24 h gardee sur disque.
 
 ## Nouveautes 2.3.0
+**Tous les crafts d'un item**
+- Farmer : écris un item, choisis-le dans les suggestions, et vois tous les crafts possibles avec, du plus gros profit au plus petit.
+- Ce qui perd de l'argent ou se vend mal est rangé à part.
+- Clic droit sur un item, partout : « Crafts possibles ».
+- Suis un craft : il passe dans Fabriquer quand tu as tout, puis dans Vendre quand il est fait.
+- Fabriquer montre aussi tes autres crafts rentables. Si les mêmes ressources rapportent plus ailleurs, il te le dit.
+- Base de recettes revérifiée : pets et décrafts (1 bloc = 9 lingots) ajoutés.
+
 **Des crafts plus surs**
 - Le stock est partage entre tous les crafts d'un coup : une ressource rare va la ou elle rapporte le plus.
 - Un craft est calcule au prix habituel quand le prix du moment est plus haut. A l'AH, le mod regarde aussi ce que les joueurs paient vraiment.

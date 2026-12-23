@@ -77,16 +77,8 @@ public final class Advisor {
         String id = Ids.norm(item);
         List<Recipe> rs = byOutput.getOrDefault(id, List.of());
         if (rs.isEmpty()) return List.of("Aucune recette connue pour cet item.");
-        PriceBook.Valuation out = pb.craftSale(id, cfg);
-        if (out == null) return List.of("Aucun prix de vente en ce moment.");
-        PriceBook.Bz bzo = pb.bz(id);
-        if (bzo != null && bzo.highestBid() > 0 && bzo.lowestAsk() <= 0) return List.of("Personne n'en vend au Bazaar. Son prix n'est pas sûr.");
-        if (bzo != null && bzo.highestBid() > 0 && bzo.lowestAsk() / bzo.highestBid() - 1 > cfg.maxCraftSpread)
-            return List.of(String.format(java.util.Locale.ROOT, "Prix pas sûr. Acheteurs et vendeurs ont %.0f %% d'écart (maximum %.0f %%).",
-                    (bzo.lowestAsk() / bzo.highestBid() - 1) * 100, cfg.maxCraftSpread * 100));
-        if (!out.volumeKnown() && !cfg.allowUnknownAhVolume) return List.of("Le mod n'a pas encore vu assez de ventes de cet item.");
-        if (!out.bazaar() && out.volumeKnown() && out.demandPerDay() < cfg.ahMinSalesPerDay)
-            return List.of(String.format(java.util.Locale.ROOT, "Se vend trop peu à l'AH : %.1f par jour (minimum %.0f).", out.demandPerDay(), cfg.ahMinSalesPerDay));
+        String issue = saleIssue(id);
+        if (!issue.isEmpty()) return List.of(issue);
         Map<String, Long> inv = new HashMap<>();
         sack.forEach((k, v) -> { if (v > 0) inv.merge(Ids.norm(k), v, Long::sum); });
         Advice best = null;
@@ -111,6 +103,21 @@ public final class Advisor {
                     : String.format(java.util.Locale.ROOT, "Pas assez rentable. Il rapporte %s coins, ton minimum est %s ou %.0f %% de la vente.",
                     Fmt.exact(Math.round(best.profit())), Fmt.exact(Math.round(minGain)), cfg.minProfitPct * 100));
         return List.of();
+    }
+
+    /** Pourquoi la vente de cet item n'est pas sure, ou "" s'il se vend bien. */
+    private String saleIssue(String id) {
+        PriceBook.Valuation out = pb.craftSale(id, cfg);
+        if (out == null) return "Aucun prix de vente en ce moment.";
+        PriceBook.Bz bzo = pb.bz(id);
+        if (bzo != null && bzo.highestBid() > 0 && bzo.lowestAsk() <= 0) return "Personne n'en vend au Bazaar. Son prix n'est pas sûr.";
+        if (bzo != null && bzo.highestBid() > 0 && bzo.lowestAsk() / bzo.highestBid() - 1 > cfg.maxCraftSpread)
+            return String.format(java.util.Locale.ROOT, "Prix pas sûr. Acheteurs et vendeurs ont %.0f %% d'écart (maximum %.0f %%).",
+                    (bzo.lowestAsk() / bzo.highestBid() - 1) * 100, cfg.maxCraftSpread * 100);
+        if (!out.volumeKnown() && !cfg.allowUnknownAhVolume) return "Le mod n'a pas encore vu assez de ventes de cet item.";
+        if (!out.bazaar() && out.volumeKnown() && out.demandPerDay() < cfg.ahMinSalesPerDay)
+            return String.format(java.util.Locale.ROOT, "Se vend trop peu à l'AH : %.1f par jour (minimum %.0f).", out.demandPerDay(), cfg.ahMinSalesPerDay);
+        return "";
     }
 
     private static long ceilDiv(long a, long b) { return (a + b - 1) / b; }
@@ -421,20 +428,26 @@ public final class Advisor {
     /** Gain par coin engage. Prendre le plus gros gain d'abord viderait une ressource rare dans un seul craft qui l'utilise mal. */
     private static double perCoin(Advice a) { return a.profit() / Math.max(1, a.opportunity() + a.purchase()); }
 
-    /**
-     * Le partage du stock entre TOUS les crafts qui rapporte le plus, calcule d'un coup (programme lineaire). Exemple : 64 Griffin Feather
-     * rapportent bien plus en 16 petits crafts qu'en un gros. Inconnues : crafts de chaque recette, unites vendues, unites prises au stock.
-     */
-    private List<Advice> best(Map<String, Long> inv) {
+    /** Recettes dont tous les ingredients sont en stock ou se fabriquent a partir du stock, sans rien acheter. */
+    private Set<Recipe> reachable(Map<String, Long> inv) {
         Set<String> can = new HashSet<>(Set.of(Ids.COIN));
         inv.forEach((k, v) -> { if (v > 0) can.add(k); });
         Set<Recipe> all = new LinkedHashSet<>();
-        for (boolean more = true; more; ) {   // tout ce qui se fabrique a partir du stock, sans rien acheter
+        for (boolean more = true; more; ) {
             more = false;
             for (String id : List.copyOf(can))
                 for (Recipe r : byIngredient.getOrDefault(id, List.of()))
                     if (!all.contains(r) && r.ingredients().keySet().stream().allMatch(k -> can.contains(Ids.norm(k)))) { all.add(r); can.add(Ids.norm(r.output())); more = true; }
         }
+        return all;
+    }
+
+    /**
+     * Le partage du stock entre TOUS les crafts qui rapporte le plus, calcule d'un coup (programme lineaire). Exemple : 64 Griffin Feather
+     * rapportent bien plus en 16 petits crafts qu'en un gros. Inconnues : crafts de chaque recette, unites vendues, unites prises au stock.
+     */
+    private List<Advice> best(Map<String, Long> inv) {
+        Set<Recipe> all = reachable(inv);
         Map<String, Long> cap = new LinkedHashMap<>();
         for (Recipe r : all) { long n = Math.min(MAX_BATCH, marketCap(r)) * r.outCount(); if (n > 0) cap.putIfAbsent(Ids.norm(r.output()), n); }
         Map<String, Integer> row = new LinkedHashMap<>();
@@ -616,7 +629,10 @@ public final class Advisor {
     }
 
     /** Deroule un craft : pour chaque ingredient, ce que tu as, ce qu'il faut acheter/farmer, ce qu'il faut crafter ou forger avant. */
-    public Plan plan(Advice a, Map<String, Long> sack) {
+    public Plan plan(Advice a, Map<String, Long> sack) { return plan(a, sack, null); }
+
+    /** via = item que le joueur veut utiliser : une piece qui se fabrique avec lui est toujours fabriquee, jamais achetee. null = au moins cher. */
+    public Plan plan(Advice a, Map<String, Long> sack, String via) {
         Map<String, Long> inv = new HashMap<>();
         sack.forEach((k, v) -> { if (v > 0) inv.merge(Ids.norm(k), v, Long::sum); });
         List<Step> steps = new ArrayList<>();
@@ -624,7 +640,7 @@ public final class Advisor {
         Recipe r = a.recipe();
         if (r == null) return new Plan(steps, 0, 0, 0, false);
         for (Map.Entry<String, Integer> e : r.ingredients().entrySet())
-            acquire(Ids.norm(e.getKey()), (long) e.getValue() * a.batches(), inv, 0, new ArrayDeque<>(), steps, acc);
+            acquire(Ids.norm(e.getKey()), (long) e.getValue() * a.batches(), inv, 0, new ArrayDeque<>(), steps, acc, via);
         long secs = r.forge() ? (long) r.forgeSeconds() * a.batches() : 0;
         steps.add(new Step(r.forge() ? "FORGE" : "CRAFT", Ids.norm(r.output()), a.units(), 0, 0, secs, 0, a.batches(), r.forgeSeconds(), inputs(r, a.batches())));
         acc.crafts++;
@@ -638,17 +654,21 @@ public final class Advisor {
         return in;
     }
 
-    private void acquire(String item, long need, Map<String, Long> inv, int depth, Deque<String> path, List<Step> out, Acc acc) {
-        if (need <= 0 || out.size() > MAX_STEPS) return;
+    private void acquire(String item, long need, Map<String, Long> inv, int depth, Deque<String> path, List<Step> out, Acc acc, String via) {
+        if (need <= 0) return;
         if (item.equals(Ids.COIN)) { out.add(new Step("COINS", item, need, 1, need, 0, depth, 0, 0, Map.of())); acc.cost += need; return; }
         long have = Math.min(inv.getOrDefault(item, 0L), need);
         if (have > 0) { inv.merge(item, -have, Long::sum); out.add(new Step("HAVE", item, have, 0, 0, 0, depth, 0, 0, Map.of())); }
         long rem = need - have;
         if (rem <= 0) return;
-        double buy = pb.buyCost(item, rem, cfg);
+        String bought = "$" + item;   // deja achete par une etape d'avant : les offres les moins cheres de l'AH sont parties
+        long before = inv.getOrDefault(bought, 0L);
+        double buy = item.equals(via) ? viaCost(item, before + rem) : pb.buyCost(item, before + rem, cfg);
+        if (before > 0) buy -= item.equals(via) ? viaCost(item, before) : pb.buyCost(item, before, cfg);
         // route "crafter l'intermediaire" : on la compare a l'achat
         Recipe bestR = null; List<Step> bestSteps = null; Map<String, Long> bestInv = null; Acc bestAcc = null;
-        if (depth < MAX_DEPTH && !path.contains(item)) {
+        boolean bestVia = false;
+        if (depth < MAX_DEPTH && out.size() < MAX_STEPS && !path.contains(item) && !item.equals(via)) {
             path.push(item);
             for (Recipe rr : byOutput.getOrDefault(item, List.of())) {
                 long crafts = ceilDiv(rem, rr.outCount());
@@ -656,29 +676,120 @@ public final class Advisor {
                 List<Step> sub = new ArrayList<>();
                 Acc sa = new Acc();
                 for (Map.Entry<String, Integer> e : rr.ingredients().entrySet())
-                    acquire(Ids.norm(e.getKey()), (long) e.getValue() * crafts, inv2, depth + 1, path, sub, sa);
-                if (sa.unpriced) continue;
-                if (bestR == null || sa.cost < bestAcc.cost) { bestR = rr; bestSteps = sub; bestInv = inv2; bestAcc = sa; }
+                    acquire(Ids.norm(e.getKey()), (long) e.getValue() * crafts, inv2, depth + 1, path, sub, sa, via);
+                boolean uses = via != null && sub.stream().anyMatch(s -> s.item().equals(via));
+                if (sa.unpriced && !uses) continue;
+                if (bestR == null || uses && !bestVia || uses == bestVia && (bestAcc.unpriced && !sa.unpriced || bestAcc.unpriced == sa.unpriced && sa.cost < bestAcc.cost)) { bestVia = uses; bestR = rr; bestSteps = sub; bestInv = inv2; bestAcc = sa; }
             }
             path.pop();
         }
-        boolean craftWins = bestR != null && (Double.isNaN(buy) || bestAcc.cost < buy * 0.97);
+        boolean craftWins = bestR != null && (bestVia || Double.isNaN(buy) || bestAcc.cost < buy * 0.97);
         if (craftWins) {
             inv.clear(); inv.putAll(bestInv);
             out.addAll(bestSteps);
             long crafts = ceilDiv(rem, bestR.outCount());
             long secs = bestR.forge() ? (long) bestR.forgeSeconds() * crafts : 0;
             out.add(new Step(bestR.forge() ? "FORGE" : "CRAFT", item, crafts * bestR.outCount(), 0, 0, secs, depth, crafts, bestR.forgeSeconds(), inputs(bestR, crafts)));
-            acc.cost += bestAcc.cost; acc.crafts += bestAcc.crafts + 1; acc.forge += bestAcc.forge + secs;
+            acc.cost += bestAcc.cost; acc.crafts += bestAcc.crafts + 1; acc.forge += bestAcc.forge + secs; acc.unpriced |= bestAcc.unpriced;
             return;
         }
         if (!Double.isNaN(buy)) {
+            inv.merge(bought, rem, Long::sum);
             out.add(new Step("BUY", item, rem, buy / rem, buy, 0, depth, 0, 0, Map.of()));
             acc.cost += buy;
         } else {
             out.add(new Step("FARM", item, rem, 0, 0, 0, depth, 0, 0, Map.of()));
             acc.unpriced = true;
         }
+    }
+
+    /** Ce que valent qty unites d'un item que le joueur farme : au moins ce qu'il toucherait en les vendant. NaN = aucun prix. */
+    private double viaCost(String item, long qty) {
+        double buy = pb.buyCost(item, qty, cfg), sell = qty * pb.worth(item, cfg), c = Double.isNaN(buy) ? sell : Math.max(buy, sell);
+        return c > 0 ? c : Double.NaN;
+    }
+
+    /** Items qui servent dans au moins une recette. */
+    public Set<String> ingredients() { Set<String> s = new HashSet<>(byIngredient.keySet()); s.remove(Ids.COIN); return s; }
+
+    public boolean hasUses(String id) { return !id.equals(Ids.COIN) && byIngredient.containsKey(id); }
+
+    /** Une recette ou l'item sert, directement ou par une piece fabriquee avec lui ; a = un seul craft ; issue = pourquoi sa vente n'est pas sure, ou "". */
+    public record Use(Advice a, Plan plan, String issue) {}
+
+    /** Tout ce qu'on peut fabriquer avec un item, pieces intermediaires comprises. Une seule recette par resultat : la moins chere. */
+    public List<Use> uses(String rawId) {
+        String id = Ids.norm(rawId);
+        Set<Recipe> all = new LinkedHashSet<>();
+        Set<String> seen = new HashSet<>(List.of(id, Ids.COIN));
+        List<String> level = List.of(id);
+        for (int d = 0; d <= MAX_DEPTH && !level.isEmpty(); d++) {
+            List<String> next = new ArrayList<>();
+            for (String k : level) for (Recipe r : byIngredient.getOrDefault(k, List.of())) { all.add(r); if (seen.add(Ids.norm(r.output()))) next.add(Ids.norm(r.output())); }
+            level = next;
+        }
+        Map<String, Use> best = new LinkedHashMap<>();
+        for (Recipe r : all) {
+            String out = Ids.norm(r.output());
+            if (out.equals(id)) continue;
+            Advice a = one(r);
+            Plan p = plan(a, Map.of(), id);
+            if (p.steps().stream().noneMatch(s -> s.item().equals(id))) continue;
+            Use old = best.get(out);
+            if (old == null || old.plan().unpriced() && !p.unpriced() || old.plan().unpriced() == p.unpriced() && p.acquireCost() / r.outCount() < old.plan().acquireCost() / old.a().units())
+                best.put(out, use(r, p));
+        }
+        return List.copyOf(best.values());
+    }
+
+    private Use use(Recipe r, Plan p) {
+        String issue = saleIssue(Ids.norm(r.output()));
+        return new Use(one(r), p, issue.isEmpty() && marketCap(r) < 1 ? "Trop long à vendre pour le conseiller." : issue);
+    }
+
+    /** Le craft que le joueur suit : meme resultat, memes ingredients. null si la recette n'existe plus. */
+    public Use use(Track t) {
+        Recipe r = recipe(t);
+        return r == null ? null : use(r, null);
+    }
+
+    private Recipe recipe(Track t) {
+        if (t.steps.isEmpty()) return null;
+        Track.Step s = t.steps.get(t.steps.size() - 1);
+        return byOutput.getOrDefault(s.item, List.of()).stream().filter(r -> inputs(r, 1).keySet().equals(s.inputs.keySet())).findFirst().orElse(null);
+    }
+
+    /** Le craft suivi, avec ce que le joueur a maintenant ; null s'il manque quelque chose ou si son prix est inconnu. */
+    public Advice ready(Track t, Map<String, Long> sack) {
+        Recipe r = recipe(t);
+        return r == null ? null : real(r, t.steps.get(t.steps.size() - 1).crafts, sack, MAX_DEPTH, byOutput);
+    }
+
+    /** Un craft de r, tout compris a acheter ; prix de vente 0 si l'item n'a pas de prix. */
+    private Advice one(Recipe r) {
+        PriceBook.Valuation v = pb.craftSale(r.output(), cfg);
+        double perDay = v == null || !v.volumeKnown() ? Double.NaN : v.demandPerDay() * (v.bazaar() ? cfg.fillShare : cfg.ahFillShare);
+        return new Advice(Kind.CRAFT, Ids.norm(r.output()), r.outCount(), 1, v == null ? 0 : v.netPerUnit() * r.outCount(), 0, 0, 0,
+                Double.isNaN(perDay) ? Double.NaN : perDay <= 0 ? Double.POSITIVE_INFINITY : r.outCount() / perDay, v != null && v.volumeKnown(), List.of(), Map.of(),
+                v == null ? 0 : v.listPrice(), List.of(), r.forgeSeconds(), r);
+    }
+
+    /** Plus grand nombre de crafts que le marche absorbe dans le delai choisi, 1 au moins. */
+    public long sellable(Recipe r) { return Math.max(1, Math.min(MAX_BATCH, liquidityCap(r, 0))); }
+
+    /** Crafts rentables et faisables maintenant, mais pas retenus : leurs ressources rapportent plus ailleurs. Chacun suppose tout le stock libre. */
+    public List<Advice> others(Map<String, Long> sack, List<Advice> chosen) {
+        Map<String, Long> inv = new HashMap<>();
+        sack.forEach((k, v) -> { if (v > 0) inv.merge(Ids.norm(k), v, Long::sum); });
+        Set<String> done = new HashSet<>();
+        for (Advice a : chosen) if (a.kind() == Kind.CRAFT && a.missing().isEmpty()) done.add(a.item());
+        Map<String, Advice> best = new HashMap<>();
+        for (Recipe r : reachable(inv)) {
+            if (done.contains(Ids.norm(r.output()))) continue;
+            Advice a = ready(r, inv, Map.of());
+            if (passes(a)) best.merge(a.item(), a, (x, y) -> x.profit() >= y.profit() ? x : y);
+        }
+        return best.values().stream().sorted(Comparator.comparingDouble(Advice::profit).reversed()).toList();
     }
 
     /** Crafts rentables mais incomplets : il manque des ingredients a acheter. */
