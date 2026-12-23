@@ -238,14 +238,14 @@ public final class Ui {
         return new Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), out, p.empty(), p.filterKey(), p.hidden());
     }
 
-    /** Ne garde que les items du marche choisi ("bz" ou "ah") ; la black list reste entiere. */
-    public static Page market(Page p, Config c, PriceBook pb) {
-        if (p.filterKey().isEmpty() || pb == null || c.market == null || c.market.isEmpty()) return p;
+    /** Ne garde que les items du marche choisi ("bz" ou "ah", "" = tous) ; la black list reste entiere. */
+    public static Page market(Page p, String market, PriceBook pb) {
+        if (p.filterKey().isEmpty() || pb == null || market == null || market.isEmpty()) return p;
         List<Section> out = new ArrayList<>();
-        for (Section s : p.sections()) out.add(s.title().startsWith("Masqués") ? s : new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed() && (c.market.equals("bz") || s.cards().isEmpty()),
-                s.rows().stream().filter(r -> c.market.equals(pb.market(r.id()))).toList(), s.cards().stream().filter(k -> c.market.equals(pb.market(k.id()))).toList()));
+        for (Section s : p.sections()) out.add(s.title().startsWith("Masqués") ? s : new Section(s.title(), s.subtitle(), s.collapsible(), s.startCollapsed() && (market.equals("bz") || s.cards().isEmpty()),
+                s.rows().stream().filter(r -> market.equals(pb.market(r.id()))).toList(), s.cards().stream().filter(k -> market.equals(pb.market(k.id()))).toList()));
         return new Page(p.id(), p.title(), p.summary(), p.headers(), p.widths(), out,
-                "Rien ici " + (c.market.equals("bz") ? "au Bazaar" : "à l'Auction House") + ". Clique « Tous » pour revoir les deux marchés.", p.filterKey(), p.hidden());
+                "Rien ici " + (market.equals("bz") ? "au Bazaar" : "à l'Auction House") + ". Clique « Tous » pour revoir les deux marchés.", p.filterKey(), p.hidden());
     }
 
     /** Applique la black list, la recherche et le masquage des prix suspects. Les tuiles cachees sont comptees dans hidden. */

@@ -42,8 +42,6 @@ public final class Config {
     public double instantMaxPremium = 0.05;
     /** En dessous de cette valeur totale (coins) un item va dans la liste "autres". */
     public double minRowCoins = 1000;
-    /** Variation de prix (entre deux mises a jour) a partir de laquelle un mouvement est note. */
-    public double priceMovePct = 0.02;
 
     // ---- detection de manipulation de prix
     /** Ecart offre de vente / ordre d'achat (Bazaar) au-dela duquel le prix n'est pas confirme par des acheteurs. */
@@ -60,7 +58,7 @@ public final class Config {
     public double riskMinHistoryHours = 3;
     /** true = les items suspects sont caches (sinon : affiches avec un badge attention). */
     public boolean hideRisky = false;
-    /** Marche affiche dans Vendre, Crafts, A farmer et Prix : "" = tous, "bz" ou "ah". */
+    /** Marche affiche dans Vendre, Crafts et A farmer : "" = tous, "bz" ou "ah". */
     public String market = "";
     /** Menu : items en liste (true) ou en grille de tuiles (false). */
     public boolean listView = false;
@@ -77,7 +75,7 @@ public final class Config {
     public static final class Place {
         public String page = "sell", item = "", priceId = "", sack = "", back = "sell", using = "";
         public boolean fiche;
-        public int kind, pricePage, range = 1;
+        public int kind, range = 1;
         public double list, detail, steps, sacks;
         public java.util.Map<String, Boolean> collapsed = new java.util.HashMap<>();
     }
@@ -121,8 +119,8 @@ public final class Config {
     /** Suivi HUD des crafts epingles : "page|ID" (craft ou farm) -> etapes. */
     public java.util.Map<String, Track> tracks = new java.util.LinkedHashMap<>();
 
-    /** Baisse d'un item epingle, prix choisi atteint, silence pendant un donjon ou un boss. */
-    public boolean nDrop = true, nTarget = true, nQuiet = true;
+    /** Baisse d'un item epingle, prix choisi atteint. nOff : plus aucun popup ni son. */
+    public boolean nDrop = true, nTarget = true, nOff = false;
     /** Baisse signalee : ecart avec le prix moyen recent. */
     public double dropPct = 0.10;
     /** Alertes a un prix choisi : id -> prix (une seule par item, effacee quand elle sonne). */
@@ -142,13 +140,13 @@ public final class Config {
     public boolean skipSplash = false;
     /** Ni animations ni flou. */
     public boolean light = false;
-    /** Compteur de farm affiche a l'ecran. */
-    public boolean meter = false;
+    /** Le mod a deja ete ouvert une fois : la toute premiere ouverture montre le Guide. */
+    public boolean opened = false;
     /** Petit clic sonore dans le menu. */
     public boolean clicks = true;
     /** Taille du menu : -1 compact, 0 normal, 1 grand. */
     public int menuSize = 0;
-    /** Opacite du fond du menu (0,6 a 1). */
+    /** Opacite du fond du menu (0 a 1). */
     public double menuAlpha = 0.82;
 
     /** Valeur voisine de v dans une liste croissante (boutons - et +). */

@@ -17,19 +17,19 @@ public final class Views {
     private Views() {}
 
     public record Ctx(Config cfg, PriceBook pb, Advisor advisor, Map<String, Long> sack, SackState state,
-                      Portfolio pf, PriceWatch watch, Function<String, String> name, long now, String status,
+                      Portfolio pf, Function<String, String> name, long now, String status,
                       PriceHistory hist, Curves curves, List<Track> tracks) {
         public Ctx(Config cfg, PriceBook pb, Advisor advisor, Map<String, Long> sack, SackState state,
-                   Portfolio pf, PriceWatch watch, Function<String, String> name, long now, String status, PriceHistory hist, Curves curves) {
-            this(cfg, pb, advisor, sack, state, pf, watch, name, now, status, hist, curves, List.of());
+                   Portfolio pf, Function<String, String> name, long now, String status, PriceHistory hist, Curves curves) {
+            this(cfg, pb, advisor, sack, state, pf, name, now, status, hist, curves, List.of());
         }
         public Ctx(Config cfg, PriceBook pb, Advisor advisor, Map<String, Long> sack, SackState state,
-                   Portfolio pf, PriceWatch watch, Function<String, String> name, long now, String status) {
-            this(cfg, pb, advisor, sack, state, pf, watch, name, now, status, null, null);
+                   Portfolio pf, Function<String, String> name, long now, String status) {
+            this(cfg, pb, advisor, sack, state, pf, name, now, status, null, null);
         }
         public Ctx(Config cfg, PriceBook pb, Advisor advisor, Map<String, Long> sack, SackState state,
-                   Portfolio pf, PriceWatch watch, Function<String, String> name, long now, String status, PriceHistory hist) {
-            this(cfg, pb, advisor, sack, state, pf, watch, name, now, status, hist, null);
+                   Portfolio pf, Function<String, String> name, long now, String status, PriceHistory hist) {
+            this(cfg, pb, advisor, sack, state, pf, name, now, status, hist, null);
         }
     }
 
@@ -289,9 +289,10 @@ public final class Views {
     private static List<Line> places(Ctx c, String id) {
         List<Line> out = new ArrayList<>();
         if (c.state() == null) return out;
-        long s = c.state().get(id);
+        long s = c.state().free(id);
         if (s > 0) out.add(Line.kv("Dans tes sacks", Fmt.exact(s), Tone.NORMAL));
         c.state().storage.boxes.forEach((name, b) -> {
+            if (c.state().locked(name)) return;
             long n = b.items.getOrDefault(Ids.norm(id), 0L);
             if (n > 0) out.add(Line.kv(name, Fmt.exact(n), Tone.NORMAL));
         });
@@ -875,33 +876,25 @@ public final class Views {
     private static Page alerts(Ctx c) {
         Config cfg = c.cfg();
         Set<String> bl = cfg.priceBlacklist == null ? Set.of() : cfg.priceBlacklist;
-        List<Row> up = new ArrayList<>(), upRisky = new ArrayList<>(), other = new ArrayList<>();
+        List<Row> up = new ArrayList<>();
         List<Object[]> tmp = new ArrayList<>();
         for (String id : new ArrayList<>(c.pf().lots.keySet())) {
             if (bl.contains(Ids.norm(id))) continue;
-            long qty = c.pf().tracked(id);
+            long qty = Math.min(c.pf().tracked(id), c.sack().getOrDefault(Ids.norm(id), 0L));   // rien de ce qui est verrouille
             double basis = c.pf().avgBasis(id);
             PriceBook.Valuation v = c.pb().sell(id, cfg);
             if (qty <= 0 || basis <= 0 || v == null) continue;
             double rise = v.netPerUnit() / basis - 1;
             double gain = (v.netPerUnit() - basis) * qty;
-            Tone t = rise >= cfg.alertRisePct ? Tone.GOOD : rise <= -cfg.alertRisePct ? Tone.BAD : Tone.NORMAL;
             List<Risk.Reason> reasons = risk(c, id);
+            if (rise < cfg.alertRisePct || gain < cfg.alertMinGainCoins || Risk.suspect(reasons)) continue;   // une hausse suspecte n'est pas un bon moment pour vendre
             String hint = Risk.text(reasons);
             Row r = Row.of(mark(reasons) + nm(c, id), Fmt.exact(qty), Fmt.coins(basis) + " -> " + Fmt.coins(v.netPerUnit()),
-                    String.format(Locale.ROOT, "%+.0f%%", rise * 100), t, hint, Ids.norm(id), v.netPerUnit());
-            tmp.add(new Object[]{rise, r, rise >= cfg.alertRisePct && gain >= cfg.alertMinGainCoins, Risk.suspect(reasons)});
+                    String.format(Locale.ROOT, "%+.0f%%", rise * 100), Tone.GOOD, hint, Ids.norm(id), v.netPerUnit());
+            tmp.add(new Object[]{rise, r});
         }
         tmp.sort((x, y) -> Double.compare((Double) y[0], (Double) x[0]));
-        for (Object[] t : tmp) (!(Boolean) t[2] ? other : (Boolean) t[3] ? upRisky : up).add((Row) t[1]);
-        List<Row> moves = new ArrayList<>();
-        for (PriceWatch.Move m : c.watch().recent()) {
-            if (bl.contains(Ids.norm(m.item()))) continue;
-            List<Risk.Reason> reasons = risk(c, m.item());
-            moves.add(Row.of(mark(reasons) + nm(c, m.item()), ago(c.now(), m.ts()), Fmt.coins(m.from()) + " -> " + Fmt.coins(m.to()),
-                    String.format(Locale.ROOT, "%+.1f%%", m.pct() * 100), m.pct() > 0 ? Tone.GOOD : Tone.BAD,
-                    Risk.text(reasons), Ids.norm(m.item()), m.to()));
-        }
+        for (Object[] t : tmp) up.add((Row) t[1]);
         List<Row> market = marketRows(c, bl), ah = ahRows(c, bl), asked = new ArrayList<>();
         for (Map.Entry<String, Config.Target> e : new ArrayList<>(cfg.targets.entrySet())) {
             double now = priceNow(c.pb(), e.getKey());
@@ -913,13 +906,10 @@ public final class Views {
                 "Vert : ça monte. Rouge : ça baisse. Clique un item pour sa courbe.",
                 new String[]{"Item", "Quantité", "Avant -> après", "Évol."}, new int[]{33, 20, 32, 15},
                 List.of(new Section(ASKED, "", true, false, asked),
-                        new Section("En hausse : bon moment pour vendre", "", false, false, up),
-                        new Section("Hausses suspectes : ne vends pas à l'aveugle", "L'insta-sell peut rapporter bien moins.", true, false, upRisky),
-                        new Section("Mouvements récents du marché", "", true, false, moves),
-                        new Section("Autres items suivis", "", true, true, other),
-                        new Section("Tout le Bazaar (" + market.size() + " items)", "Il y a 1 h -> maintenant.", true, false, market),
-                        new Section("Toute l'Auction House (" + ah.size() + " items)", "BIN le plus bas.", true, false, ah),
-                        new Section("Masqués", "", true, false, hidden)),
+                        new Section("En hausse : bon moment pour vendre", "", true, false, up),
+                        new Section("Tout le Bazaar", "", true, false, market),
+                        new Section("Toute l'Auction House", "", true, false, ah),
+                        new Section("Masqués", "", true, true, hidden)),
                 "Rien ici. Ouvre /sacks ou farme quelques items.", "alerts", 0);
     }
 
@@ -1094,7 +1084,7 @@ public final class Views {
             det.add(Line.h("Contenu complet"));
             for (Entry en : items)
                 det.add(Line.kv(en.name(), (en.approx() ? "\u2248" : "") + Fmt.exact(en.qty()) + (en.value() > 0 ? "  " + Fmt.coins(en.value()) : ""), en.value() > 0 ? Tone.NORMAL : Tone.DIM, en.id()));
-            (box ? boxes : guis).add(new Card("sack", e.getKey(), title, Fmt.coins(total), items.size() + " items" + (g.complete() ? "" : " (incomplet)"),
+            (box ? boxes : guis).add(new Card("sack", e.getKey(), title, Fmt.coins(total), items.size() + " items" + (st.locked(e.getKey()) ? ", verrouillé" : g.complete() ? "" : " (incomplet)"),
                     g.complete() ? Tone.GOOD : Tone.WARN, !g.complete(), total, tip, g.contents.entrySet().stream().map(x -> new Part(Ids.norm(x.getKey()), "", true, x.getValue())).toList()).withDetail(det, List.of(), 0));
         }
         for (String nm : st.toOpen())
@@ -1131,12 +1121,14 @@ public final class Views {
 
     // ------------------------------------------------------------------ COMMANDES
 
+    /** Replie au depart. */
+    private static final String HOW_TO = "Comment vendre et acheter";
+
     /** Commandes ; une ligne seule est le titre du groupe qui suit. */
     public static final String[][] COMMANDS = {
-            {"Vendre"},
+            {HOW_TO},
             {"Sell order", "Ton prix. Tu gagnes plus, mais il faut attendre un acheteur."},
             {"Insta-sell", "Vendu tout de suite, un peu moins cher."},
-            {"Acheter"},
             {"Buy order", "Ton prix. Tu paies moins, mais il faut attendre un vendeur."},
             {"Insta-buy", "Acheté tout de suite, un peu plus cher."},
             {"Signes"},
@@ -1147,12 +1139,9 @@ public final class Views {
             {"Clic droit", "Suivre, masquer, voir les crafts possibles, ouvrir au Bazaar, créer une alerte."},
             {"Tab", "Onglet suivant"},
             {"Flèches", "Item suivant ou précédent"},
-            {"Lettres", "Rechercher"},
             {"Commandes"},
             {"/sws", "Ouvrir le mod"},
-            {"/sws hud", "Régler l'affichage à l'écran"},
-            {"/sws icons", "Images Hypixel ou Minecraft"},
-            {"/sws dump", "Enregistre les 3 prochains sacks ouverts, pour signaler un bug"}
+            {"/sws hud", "Régler l'affichage à l'écran"}
     };
 
     public static final String REPO = "https://github.com/ReneOff/Sky-Wall-Street";
@@ -1161,6 +1150,7 @@ public final class Views {
     static final String[][] CREDITS = {
             {"Le mod"},
             {"Développeurs", "ReneOff et Nixtyyy"},
+            {"Twitch", "twitch.tv/rene_off", "https://www.twitch.tv/rene_off"},
             {"Code du mod", "github.com/ReneOff/Sky-Wall-Street", REPO},
             {"Données"},
             {"Prix et items", "API publique Hypixel"},
@@ -1186,7 +1176,7 @@ public final class Views {
         List<Section> secs = new ArrayList<>();
         List<Row> rows = null;
         for (String[] c : lines) {
-            if (c.length == 1) secs.add(new Section(c[0], "", false, false, rows = new ArrayList<>()));
+            if (c.length == 1) secs.add(new Section(c[0], "", c[0].equals(HOW_TO), true, rows = new ArrayList<>()));
             else rows.add(Row.of(c[0], c[1], "", "", Tone.NORMAL, c.length > 2 ? c[2] : ""));
         }
         return secs;

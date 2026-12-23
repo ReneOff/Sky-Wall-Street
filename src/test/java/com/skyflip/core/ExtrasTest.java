@@ -16,11 +16,6 @@ class ExtrasTest {
         for (String bad : List.of("", "k", "abc", "1m2", "-5", "1,2,3")) assertEquals(0, Fmt.parse(bad), bad);
     }
 
-    @Test void donjonOuBoss() {
-        assertTrue(GameText.fight(" ⏣ The Catacombs (F7)"));
-        assertTrue(GameText.fight("Slay the boss!"));
-        assertFalse(GameText.fight(" ⏣ Village"));
-    }
 
     @Test void derniereVisite() {
         Visits v = new Visits();
@@ -43,7 +38,7 @@ class ExtrasTest {
         Track ta = Track.of(List.of(a), k -> stock.getOrDefault(k, 0L)), tb = Track.of(List.of(b), k -> stock.getOrDefault(k, 0L));
         ta.update(k -> stock.getOrDefault(k, 0L), 1);
         tb.update(k -> stock.getOrDefault(k, 0L), 1);
-        List<Ui.Card> l = Views.shopping(new Views.Ctx(new Config(), pb, null, stock, new SackState(), new Portfolio(), new PriceWatch(), id -> id, 1, "", null, null, List.of(ta, tb)));
+        List<Ui.Card> l = Views.shopping(new Views.Ctx(new Config(), pb, null, stock, new SackState(), new Portfolio(), id -> id, 1, "", null, null, List.of(ta, tb)));
         assertEquals(1, l.size());
         assertEquals("80", l.get(0).badge());
         assertEquals(80 * 2.0, l.get(0).value(), 1e-9);

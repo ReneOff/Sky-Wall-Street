@@ -45,6 +45,8 @@ et relit a chaque ouverture. L'inventaire est suivi en direct. L'equipement amel
 - `/sws` : ouvre le mod. Tout le reste se fait dans les onglets.
 - `/sws hud` : regle les fenetres affichees a l'ecran.
 - `/sws tax [pct]` : voir ou fixer ta taxe Bazaar · `/sws config [cle valeur]` : reglages avances
+
+Pour chercher un bug (absentes du guide en jeu) :
 - `/sws icons` : essaie les icones du resource pack Hypixel (si tout devient violet/noir, retape la commande)
 - `/sws dump` puis ouvre 3 menus de sack : ecrit `config/skyflip/dump.txt` (pour calibrer la lecture des sacks)
 
@@ -87,16 +89,24 @@ sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, g
 - Les suivis avancent tout seuls : À farmer, À fabriquer, À forger.
 - Seul ce que tu suis dans Farmer s'affiche à l'écran. Un bouton permet de suivre un craft sans l'afficher.
 - Suivis : chaque catégorie se replie et se déplie.
-- Compteur de farm : tes coins par heure (à activer dans Affichage).
 - HUD : l'éditeur montre tes vraies fenêtres. Chaque craft suivi a sa place, sa taille et son opacité (un point à glisser).
 - `/sws hud` ouvre l'éditeur directement.
 - La molette agrandit une fenêtre, elles s'alignent quand tu les déplaces.
 
+**Sacks et rangements verrouillés**
+- Un sack, un Ender Chest ou un backpack se verrouille (bouton ou clic droit). Son contenu ne compte plus pour vendre ou fabriquer. Le même item rangé ailleurs compte toujours.
+
+**Prix**
+- Une seule liste qui défile, ouverte sur le Bazaar. Deux catégories : ce qui monte chez toi, et tout le marché. Elles se replient.
+
+**Première ouverture**
+- Le mod s'ouvre une seule fois sur le Guide : sacks, rangements, taxe Bazaar chez Elizabeth.
+
 **Réglages**
 - Le mod suit la langue de Minecraft (français ou anglais).
-- Affichage : taille du menu, opacité du fond, son des clics, mode léger.
+- Affichage : taille du menu, opacité du fond (un point à glisser), son des clics, mode léger.
 - Conseils : taxe, slots de forge, temps de forge, temps de vente, profit minimum.
-- Notifications : 5 sons, volume, seuils de hausse et de baisse.
+- Notifications : 5 sons, volume, seuils de hausse et de baisse, et « Tout désactiver ». L'historique garde les 50 dernières.
 
 **Corrigé**
 - La durée de forge comptait toujours 7 slots, même si tu en avais moins.

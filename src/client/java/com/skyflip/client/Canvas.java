@@ -39,7 +39,7 @@ final class Canvas {
     }
 
     /** Icones de icones.png, dans l'ordre de la planche (cases de 48 px). */
-    enum Icon { SELL, CRAFT, FARM, PRICE, PIN, SACK, BELL, HUD, CMDS, SEARCH, ARROW, CHECK, DOWN, X, GRID, LIST, BACK, WARN, SORT, HIDE, GEAR, INFO }
+    enum Icon { SELL, CRAFT, FARM, PRICE, PIN, SACK, BELL, HUD, CMDS, SEARCH, ARROW, CHECK, DOWN, X, GRID, LIST, BACK, WARN, SORT, HIDE, GEAR, INFO, LOCK }
 
     private static final Identifier FOND = Identifier.fromNamespaceAndPath("skyflip", "textures/gui/fond.png"),
             ICONS = Identifier.fromNamespaceAndPath("skyflip", "textures/gui/icones.png");
@@ -382,10 +382,10 @@ final class Canvas {
     static double ease(double v, double to, double dtMs, double tauMs) { return Double.isNaN(v) ? to : to + (v - to) * Math.exp(-dtMs / tauMs); }
 
     void icon(Icon i, double x, double y, int size, int color) {
-        g.blit(RenderPipelines.GUI_TEXTURED, ICONS, p(x), p(y), i.ordinal() * 48f, 0f, p(size), p(size), 48, 48, 1056, 148, faded(color));
+        g.blit(RenderPipelines.GUI_TEXTURED, ICONS, p(x), p(y), i.ordinal() * 48f, 0f, p(size), p(size), 48, 48, 1104, 148, faded(color));
     }
 
-    void logo(int x, int y, int w, int h) { g.blit(RenderPipelines.GUI_TEXTURED, ICONS, p(x), p(y), 2f, 52f, p(w), p(h), 92, 88, 1056, 148, 0xFFFFFFFF); }
+    void logo(int x, int y, int w, int h) { g.blit(RenderPipelines.GUI_TEXTURED, ICONS, p(x), p(y), 2f, 52f, p(w), p(h), 92, 88, 1104, 148, 0xFFFFFFFF); }
 
     /** Item centre sur (cx, cy), au multiple de 16 pixels le plus proche de size : chaque pixel de son image garde la meme taille. */
     boolean item(ItemIcons icons, ItemStack st, double cx, double cy, int size) {

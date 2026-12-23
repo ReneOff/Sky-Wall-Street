@@ -5,13 +5,11 @@ import com.skyflip.core.AhVolume;
 import com.skyflip.core.Config;
 import com.skyflip.core.Risk;
 import com.skyflip.core.Fmt;
-import com.skyflip.core.GameText;
 import com.skyflip.core.Icons;
 import com.skyflip.core.Ids;
 import com.skyflip.core.Portfolio;
 import com.skyflip.core.PriceBook;
 import com.skyflip.core.PriceHistory;
-import com.skyflip.core.PriceWatch;
 import com.skyflip.core.RecipeFilter;
 import com.skyflip.core.SackParse;
 import com.skyflip.core.SackState;
@@ -73,7 +71,6 @@ public final class SkyFlipClient implements ClientModInitializer {
     private Portfolio portfolio;
     private AhVolume ahVol;
     private SackState sack;
-    private final PriceWatch watch = new PriceWatch();
     private PriceHistory hist = new PriceHistory();
     private final ItemIcons icons = new ItemIcons();
     private volatile Set<String> relevant = new HashSet<>();
@@ -125,7 +122,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         sack = store.load("sack.json", SackState.class, new SackState());
         hist = store.load("price_history.json", PriceHistory.class, new PriceHistory());
         visits = store.load("visits.json", Visits.class, new Visits());
-        log.addAll(List.of(store.load("notifs.json", Note[].class, new Note[0])));
+        for (Note n : store.load("notifs.json", Note[].class, new Note[0])) if (log.size() < LOG_MAX) log.add(n);
         openKey = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.registerKeyMapping(new KeyMapping("key.skyflip.open", org.lwjgl.glfw.GLFW.GLFW_KEY_Y,
                 KeyMapping.Category.register(net.minecraft.resources.Identifier.fromNamespaceAndPath("skyflip", "main"))));
 
@@ -152,10 +149,9 @@ public final class SkyFlipClient implements ClientModInitializer {
         // [API MC] scan du GUI des sacks + ouverture differee de l'interface
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             while (openKey.consumeClick()) { openIn = 1; openHud = false; }   // [API MC] ne compte pas pendant qu'un menu ou le chat est ouvert
-            if (openIn > 0 && --openIn == 0) mc.gui.setScreen(openHud ? SkyFlipScreen.hud(this) : cfg.skipSplash ? new SkyFlipScreen(this, cfg.place.page) : new SplashScreen(this)); // [API MC] documente pour 26.2
+            if (openIn > 0 && --openIn == 0) mc.gui.setScreen(openHud ? SkyFlipScreen.hud(this) : cfg.skipSplash ? new SkyFlipScreen(this, startPage()) : new SplashScreen(this)); // [API MC] documente pour 26.2
             if (++tick % 10 != 0) return;
             Canvas.language(!mc.options.languageCode.startsWith("fr")); // [API MC] la langue du jeu
-            if (tick % 20 == 0) try { fighting = inFight(mc); } catch (Throwable t) { fighting = false; }
             if (currentScreen(mc) instanceof AbstractContainerScreen<?> acs) {
                 try { harvestScreen(acs); } catch (Throwable t) { LOG.debug("harvest : {}", t.toString()); }
                 if (acs.getTitle().getString().contains("Sack")) scanGui(acs);
@@ -282,7 +278,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     boolean ready(String id) { return id.equals("hist") || pages.containsKey(id); }
 
     /** Aucun sack ni rangement lu : le joueur decouvre le mod. */
-    boolean newcomer() { synchronized (lock) { return sack.guis.isEmpty() && sack.items.isEmpty() && sack.storage.boxes.isEmpty(); } }
+    boolean newcomer() { synchronized (lock) { return sack.guis.isEmpty() && sack.storage.owned.isEmpty(); } }
 
     String status() { return status; }
 
@@ -301,7 +297,22 @@ public final class SkyFlipClient implements ClientModInitializer {
     }
 
     /** Page avec les filtres de tranche de prix / prix suspects appliques (c'est ce que voit le joueur). */
-    public Ui.Page filteredPage(String id) { return Ui.sorted(Ui.filter(Ui.market(page(id), cfg, prices), cfg), cfg); }
+    public Ui.Page filteredPage(String id) { return Ui.sorted(Ui.filter(Ui.market(page(id), id.equals("alerts") ? priceMarket : cfg.market, prices), cfg), cfg); }
+
+    /** Marche affiche dans Prix : le Bazaar a chaque arrivee sur l'onglet. */
+    String priceMarket = "bz";
+
+    /** Page a l'ouverture : le Guide la toute premiere fois, sinon la ou le joueur etait. */
+    String startPage() {
+        if (cfg.opened) return cfg.place.page;
+        cfg.opened = true;
+        saveConfig();
+        if (!newcomer()) return cfg.place.page;
+        firstOpen = true;
+        return "cmds";
+    }
+    /** Guide ouvert par startPage : la prochaine ouverture ne doit pas y revenir. */
+    boolean firstOpen;
 
     /** L'item est visible avec le filtre Bazaar / AH choisi. */
     boolean inMarket(String id) { PriceBook p = prices; return cfg.market.isEmpty() || p == null || cfg.market.equals(p.market(id)); }
@@ -415,7 +426,21 @@ public final class SkyFlipClient implements ClientModInitializer {
     }
 
     /** Quantite possedee, sacks et rangements compris. */
-    long owned(String id) { synchronized (lock) { return sack.get(id) + sack.storage.get(id); } }
+    long owned(String id) { synchronized (lock) { return sack.free(id) + sack.storage.get(id, sack.locked); } }
+
+    boolean locked(String name) { synchronized (lock) { return sack.locked(name); } }
+
+    /** Verrouille ou rouvre un sack ou un rangement : son contenu ne sert plus aux conseils, les items ne sont pas masques. */
+    void toggleLock(String name) {
+        synchronized (lock) {
+            List<Track.Step> made = cfg.tracks.values().stream().flatMap(t -> t.crafts().stream()).toList();
+            long[] had = made.stream().mapToLong(s -> owned(s.item)).toArray();
+            sack.toggleLock(name);
+            for (int i = 0; i < had.length; i++) made.get(i).base += owned(made.get(i).item) - had[i];   // un contenu qui reapparait ne vient pas d'etre fabrique
+        }
+        dirty.set(true);
+        sackDirty.set(true);
+    }
 
     Track track(String page, String id) { synchronized (lock) { return cfg.tracks.get(pinKey(page, id)); } }
 
@@ -456,12 +481,6 @@ public final class SkyFlipClient implements ClientModInitializer {
     List<Toasts.Goal> goalsView() {
         List<Toasts.Goal> out = new ArrayList<>();
         long now = System.currentTimeMillis();
-        if (cfg.meter && !meter.idle(now)) {
-            double h = meter.perHour();
-            List<Toasts.GoalRow> rows = new ArrayList<>();
-            for (var e : meter.top(3)) rows.add(new Toasts.GoalRow(e.getKey(), itemName(e.getKey()), "+" + Toasts.num(e.getValue()), false));
-            out.add(new Toasts.Goal("farm", "Farm", (meter.coins() < 0 ? "" : "+") + Fmt.coins(meter.coins()), Double.isNaN(h) ? "Calcul du gain par heure..." : Fmt.coins(h) + " par heure, depuis " + Fmt.duration(meter.activeMs() / 1000), rows, "", false));
-        }
         synchronized (lock) {
             for (Map.Entry<String, Track> e : cfg.tracks.entrySet()) {
                 Track t = e.getValue();
@@ -652,7 +671,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         }
         if (!loaded) return;
         synchronized (lock) {
-            if (!sack.storage.boxes.containsKey(box))   // jamais lu : son contenu etait deja la, il ne vient pas d'etre fabrique
+            if (!sack.storage.boxes.containsKey(box) && !sack.locked(box))   // jamais lu : son contenu etait deja la, il ne vient pas d'etre fabrique
                 for (Track t : cfg.tracks.values()) for (Track.Step s : t.crafts()) s.base += in.getOrDefault(s.item, 0L);
             if (!sack.storage.put(box, in, System.currentTimeMillis())) return;
         }
@@ -775,16 +794,6 @@ public final class SkyFlipClient implements ClientModInitializer {
             if (b != null) { hist.observe(id, b.lowestAsk(), now); curves.observe(id, b.lowestAsk(), b.highestBid(), now); }   // moyenne (pics) + courbes
         }
         pricesAt = hyAt > 0 ? Math.min(hyAt, now) : now;   // age affiche = age reel des donnees Hypixel
-        Map<String, Double> uv = new HashMap<>();
-        synchronized (lock) {
-            Set<String> ids = new HashSet<>(sack.items.keySet());
-            ids.addAll(portfolio.lots.keySet());
-            for (String id : ids) {
-                PriceBook.Valuation v = fresh.sell(id, cfg);
-                if (v != null) uv.put(id, v.netPerUnit());
-            }
-        }
-        watch.update(uv, now, cfg.priceMovePct);
         dirty.set(true);
     }
 
@@ -880,7 +889,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     private Map<String, double[]> stockValues(Views.Ctx c) {
         Map<String, double[]> m = new HashMap<>();
         if (ahSnapshot.isEmpty()) return m;                     // sans les prix de l'AH, la moitie du stock manquerait
-        c.sack().forEach((id, q) -> {
+        c.state().everything().forEach((id, q) -> {
             PriceBook.Valuation v = c.pb().sell(id, cfg);
             if (q > 0) m.put(id, new double[]{q, v == null || !v.volumeKnown() ? 0 : v.netPerUnit()});
         });
@@ -915,26 +924,13 @@ public final class SkyFlipClient implements ClientModInitializer {
         configChanged();
     }
 
-    /** Donjon, Kuudra ou boss en cours, d'apres le tableau de score. */
-    private volatile boolean fighting;
-
-    private static boolean inFight(Minecraft mc) {
-        if (mc.level == null) return false;
-        var sb = mc.level.getScoreboard(); // [API MC]
-        var side = sb.getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR);
-        if (side == null) return false;
-        for (var e : sb.listPlayerScores(side))
-            if (GameText.fight(net.minecraft.world.scores.PlayerTeam.formatNameForTeam(sb.getPlayersTeam(e.owner()), e.ownerName()).getString())) return true;
-        return false;
-    }
-
     // ---------------------------------------------------------------- pages (recalculees des que quelque chose change)
 
     /** Photo des donnees prise sous verrou (rapide) : les calculs lourds se font ensuite SANS bloquer le jeu. */
     private Views.Ctx ctx() {
         synchronized (lock) {
             SackState st = sack.copy();
-            return new Views.Ctx(cfg, prices, advisor, st.all(), st, portfolio.copy(), watch,
+            return new Views.Ctx(cfg, prices, advisor, st.all(), st, portfolio.copy(),
                     id -> repo.displayName(id), System.currentTimeMillis(), status + " | " + recipeInfo, hist, curves, List.copyOf(cfg.tracks.values()));
         }
     }
@@ -1118,8 +1114,6 @@ public final class SkyFlipClient implements ClientModInitializer {
         for (Component sib : c.getSiblings()) collectHover(sib, sb, seen);
     }
 
-    final com.skyflip.core.FarmMeter meter = new com.skyflip.core.FarmMeter();
-
     private void onChat(Component message) {
         String plain = Ids.stripColor(message.getString());
         if (!plain.startsWith("[Sacks]")) return;
@@ -1127,10 +1121,8 @@ public final class SkyFlipClient implements ClientModInitializer {
         collectHover(message, hover, new java.util.HashSet<>());
         long now = System.currentTimeMillis();
         int window = SackParse.windowSec(plain);
-        List<com.skyflip.core.FarmMeter.Gain> got = new ArrayList<>();
         for (SackParse.Delta d : SackParse.parseDeltas(hover.toString())) {
             String id = repo.resolveSack(d.name(), prices);
-            if (id != null) got.add(new com.skyflip.core.FarmMeter.Gain(id, d.qty(), unitValue(id)));
             if (id != null && !SackParse.applyDelta(readAt.getOrDefault(Ids.norm(id), 0L), now, window)) continue;   // deja compte par le menu
             synchronized (lock) {
                 if (id == null) {
@@ -1147,7 +1139,6 @@ public final class SkyFlipClient implements ClientModInitializer {
                 }
             }
         }
-        meter.add(got, now, window);
         dirty.set(true);
         sackDirty.set(true);
     }
@@ -1186,7 +1177,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         synchronized (lock) {
             for (String id : new ArrayList<>(portfolio.lots.keySet())) {
                 PriceBook.Valuation v = p.sell(id, cfg);
-                if (v == null) continue;
+                if (v == null || owned(id) <= 0) continue;     // verrouille
                 Portfolio.Alert a = portfolio.check(id, v.netPerUnit(), cfg);
                 if (a != null) alerts.add(a);
             }
@@ -1229,7 +1220,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     void notify(boolean enabled, String id, String title, String body, int accent) {
         if (!enabled) return;
         remember(title, body);
-        if (cfg.nQuiet && fighting) return;                    // a relire dans l'historique
+        if (cfg.nOff) return;                                  // a relire dans l'historique
         if (toasts.hudOk) toasts.push(id, title, body, accent);
         else say("§6" + title + " §f" + body.replace("\n", " §7| §f"));
         if (cfg.nSound) ping();
@@ -1238,6 +1229,7 @@ public final class SkyFlipClient implements ClientModInitializer {
     /** Une notification passee. */
     public static final class Note { public long ts; public String title = "", body = ""; }
 
+    private static final int LOG_MAX = 50;
     private final java.util.ArrayDeque<Note> log = new java.util.ArrayDeque<>();
 
     private void remember(String title, String body) {
@@ -1245,11 +1237,11 @@ public final class SkyFlipClient implements ClientModInitializer {
         n.ts = System.currentTimeMillis();
         n.title = title;
         n.body = body == null ? "" : body;
-        synchronized (log) { log.addFirst(n); while (log.size() > 100) log.removeLast(); }
+        synchronized (log) { log.addFirst(n); while (log.size() > LOG_MAX) log.removeLast(); }
         version.incrementAndGet();
     }
 
-    /** Les 100 dernieres notifications, par jour, la plus recente en haut. */
+    /** Les dernieres notifications, par jour, la plus recente en haut. */
     private Ui.Page histPage() {
         List<Ui.Section> days = new ArrayList<>();
         java.time.ZoneId z = java.time.ZoneId.systemDefault();
@@ -1377,8 +1369,8 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     // ---------------------------------------------------------------- commandes
 
-    /** Sous-commandes proposees avec Tab apres "/sws " : seulement ce que le menu ne sait pas faire. */
-    static final String[] SUBS = {"hud", "tax", "icons", "config", "dump"};
+    /** Sous-commandes proposees avec Tab apres "/sws ". icons, config et dump marchent toujours, mais ne servent qu'a chercher un bug. */
+    static final String[] SUBS = {"hud", "tax"};
 
     /** Autocompletion : 1er mot = sous-commande ; puis cles de reglage (config). */
     private java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggest(com.mojang.brigadier.suggestion.SuggestionsBuilder b) {
