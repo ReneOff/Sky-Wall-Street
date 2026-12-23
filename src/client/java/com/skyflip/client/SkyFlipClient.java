@@ -224,6 +224,28 @@ public final class SkyFlipClient implements ClientModInitializer {
                 "Données en cours de chargement (" + status + "). Reviens dans quelques secondes.");
     }
 
+    /** Les donnees de cette page sont arrivees. */
+    boolean ready(String id) { return id.equals("hist") || pages.containsKey(id); }
+
+    /** Aucun sack ni rangement lu : le joueur decouvre le mod. */
+    boolean newcomer() { synchronized (lock) { return sack.guis.isEmpty() && sack.items.isEmpty() && sack.storage.boxes.isEmpty(); } }
+
+    String status() { return status; }
+
+    /** Prix a mettre pour passer devant les autres vendeurs : 0,1 de moins au Bazaar, 1 de moins a l'AH ; 0 si inconnu. */
+    double sellPrice(String id) {
+        PriceBook p = prices;
+        PriceBook.Bz b = p == null ? null : p.bz(id);
+        if (b != null) return b.lowestAsk() > 0.2 ? Math.round((b.lowestAsk() - 0.1) * 10) / 10.0 : 0;
+        Double bin = p == null ? null : p.ahBin(id);
+        return bin == null || bin < 2 ? 0 : Math.floor(bin) - 1;
+    }
+
+    /** Petit son du menu. */
+    void click() {
+        if (cfg.clicks) Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), 1.15F, 0.12F)); // [API MC]
+    }
+
     /** Page avec les filtres de tranche de prix / prix suspects appliques (c'est ce que voit le joueur). */
     public Ui.Page filteredPage(String id) { return Ui.sorted(Ui.filter(Ui.market(page(id), cfg, prices), cfg), cfg); }
 

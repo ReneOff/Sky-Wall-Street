@@ -87,8 +87,9 @@ final class Toasts {
         for (String l : w) tw = Math.max(tw, c.tw(l, 15, true));
         int pw = Math.min(MAX, tw + PAD * 2 + GAP);
         c.box(x, y, pw, height(w.size()), 14, BACK, bg * a);
-        // l'image ne sait pas s'effacer : elle attend que le popup soit presque la ; une pastille garde la couleur du message
-        if (st != null && a > 0.6) c.item(icons, st, x + PAD + 14, y + height(w.size()) / 2.0, 30);
+        c.fade = a;
+        if (st != null) c.item(icons, st, x + PAD + 14, y + height(w.size()) / 2.0, 30);   // une pastille garde la couleur du message
+        c.fade = 1;
         if (st != null) c.box(x + PAD + 25, y + height(w.size()) / 2 + 8, 9, 9, 5, Canvas.Fill.flat(accent, 0xFF0B0E13), a);
         else c.box(x + PAD, y + PAD + 4, 8, 8, 4, Canvas.Fill.flat(accent, 0), a);
         c.text(c.fit(title, pw - PAD * 2 - GAP, 16, true), x + PAD + GAP, y + PAD + 8, 16, true, al | TEXT & 0xFFFFFF);

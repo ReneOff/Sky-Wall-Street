@@ -102,6 +102,11 @@ final class Canvas {
         return r;
     }
 
+    /** Opacite de tout ce qui suit (changement de page, infobulles, popups). */
+    double fade = 1;
+
+    private int faded(int argb) { return fade >= 1 ? argb : (int) Math.round((argb >>> 24) * fade) << 24 | argb & 0xFFFFFF; }
+
     /** Taille choisie par le joueur : -1 compact, 0 normal, 1 grand. */
     static int size;
 
@@ -195,7 +200,7 @@ final class Canvas {
             sh = add(key, im);
         }
         sh.used = System.nanoTime();
-        g.blit(RenderPipelines.GUI_TEXTURED, sh.id, p(x) - PAD, p(cy + 0.35 * size) - base(px), 0f, 0f, sh.w, sh.h, sh.w, sh.h, tint);
+        g.blit(RenderPipelines.GUI_TEXTURED, sh.id, p(x) - PAD, p(cy + 0.35 * size) - base(px), 0f, 0f, sh.w, sh.h, sh.w, sh.h, faded(tint));
     }
 
     private static Shape add(String key, NativeImage im) {
@@ -269,12 +274,12 @@ final class Canvas {
 
     void rect(double x, double y, double w, double h, int color) {
         int x0 = p(x), y0 = p(y);
-        g.fill(x0, y0, Math.max(x0 + 1, p(x + w)), Math.max(y0 + 1, p(y + h)), color);
+        g.fill(x0, y0, Math.max(x0 + 1, p(x + w)), Math.max(y0 + 1, p(y + h)), faded(color));
     }
 
     /** Rectangle a coins arrondis lisses, en degrade. alpha 0..1 (apparitions). Au-dela de 4096 px de haut : simple aplat. */
     void box(int x, int y, int w, int h, int r, Fill s, double alpha) {
-        int pw = p(x + w) - p(x), ph = p(y + h) - p(y), a = (int) Math.round(255 * alpha);
+        int pw = p(x + w) - p(x), ph = p(y + h) - p(y), a = (int) Math.round(255 * alpha * fade);
         if (pw < 2 || ph < 2 || a < 2) return;
         if (pw > 4096 || ph > 4096) { rect(x, y, w, h, s.c1()); return; }
         String key = pw + "," + ph + "," + p(r) + "," + s.hashCode();
@@ -360,7 +365,7 @@ final class Canvas {
     static double ease(double v, double to, double dtMs, double tauMs) { return Double.isNaN(v) ? to : to + (v - to) * Math.exp(-dtMs / tauMs); }
 
     void icon(Icon i, double x, double y, int size, int color) {
-        g.blit(RenderPipelines.GUI_TEXTURED, ICONS, p(x), p(y), i.ordinal() * 48f, 0f, p(size), p(size), 48, 48, 1056, 148, color);
+        g.blit(RenderPipelines.GUI_TEXTURED, ICONS, p(x), p(y), i.ordinal() * 48f, 0f, p(size), p(size), 48, 48, 1056, 148, faded(color));
     }
 
     void logo(int x, int y, int w, int h) { g.blit(RenderPipelines.GUI_TEXTURED, ICONS, p(x), p(y), 2f, 52f, p(w), p(h), 92, 88, 1056, 148, 0xFFFFFFFF); }
@@ -368,7 +373,7 @@ final class Canvas {
     /** Item centre sur (cx, cy), au multiple de 16 pixels le plus proche de size : chaque pixel de son image garde la meme taille. */
     boolean item(ItemIcons icons, ItemStack st, double cx, double cy, int size) {
         int px = 16 * (int) Math.max(1, Math.round(size * f / 16));
-        if (SharpItems.draw(g, st, (int) Math.round(cx * f - px / 2.0), (int) Math.round(cy * f - px / 2.0), px)) return true;
+        if (SharpItems.draw(g, st, (int) Math.round(cx * f - px / 2.0), (int) Math.round(cy * f - px / 2.0), px, fade)) return true;
         // secours : dessin du jeu, a 16 x echelle pixels, en multiples entiers
         double base = 16.0 * gs, best = base / 4;
         for (double m : new double[]{0.5, 1, 2, 3, 4}) if (base * m <= size * f * 1.25) best = Math.max(best, base * m);

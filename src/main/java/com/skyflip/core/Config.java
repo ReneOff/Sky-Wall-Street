@@ -136,6 +136,8 @@ public final class Config {
     public boolean skipSplash = false;
     /** Ni animations ni flou. */
     public boolean light = false;
+    /** Petit clic sonore dans le menu. */
+    public boolean clicks = true;
     /** Taille du menu : -1 compact, 0 normal, 1 grand. */
     public int menuSize = 0;
     /** Opacite du fond du menu (0,6 a 1). */

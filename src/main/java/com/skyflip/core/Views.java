@@ -976,14 +976,30 @@ public final class Views {
 
     /** Commandes ; une ligne seule est le titre du groupe qui suit. */
     public static final String[][] COMMANDS = {
-            {"Le menu"},
-            {"/sws", "Ouvre le mod, comme sa touche de raccourci"},
-            {"Réglages en plus"},
+            {"Les mots du marché"},
+            {"BZ, le Bazaar", "Le marché des ressources. Tout le monde y achète et vend au même endroit, en quantité."},
+            {"AH, l'Auction House", "La salle des ventes. Chaque joueur y met son objet au prix qu'il veut."},
+            {"BIN", "Prix fixe à l'AH : tu paies, l'objet est à toi. Le mod regarde toujours le moins cher."},
+            {"Vente directe", "Insta-sell : vendu tout de suite, au prix offert par les acheteurs."},
+            {"Ordre de vente", "Sell order : tu choisis ton prix et tu attends un acheteur. Tu gagnes plus, mais il faut patienter."},
+            {"Marchand (PNJ)", "Un personnage du jeu. Son prix ne change pas."},
+            {"Taxe", "La part gardée par le Bazaar ou l'AH à chaque vente. Tous les montants du mod l'ont déjà retirée."},
+            {"Les signes du mod"},
+            {"Losange", "Prix suspect : quelqu'un a pu le gonfler. Lis la raison avant de vendre ou de fabriquer."},
+            {"À surveiller", "Rien d'anormal, mais peu de ventes ou un grand écart entre acheteurs et vendeurs."},
+            {"Flèche verte ou rouge", "Le prix monte ou baisse depuis une heure."},
+            {"Plus vite"},
+            {"Une lettre", "Cherche tout de suite, sans cliquer."},
+            {"Tab", "Onglet suivant. Maj et Tab : onglet précédent."},
+            {"Flèches", "Item précédent ou suivant dans Crafts et dans un détail."},
+            {"Clic droit", "Épingler, blacklister, copier le prix, ouvrir au Bazaar, créer une alerte."},
+            {"Échap", "Ferme le menu. Il rouvre au même endroit."},
+            {"Commandes"},
+            {"/sws", "Ouvre le mod, comme sa touche de raccourci."},
             {"/sws tax [pct]", "Ta taxe Bazaar, par exemple /sws tax 1,125"},
             {"/sws icons", "Images du pack Hypixel ou de Minecraft"},
             {"/sws config", "Voir ou changer un réglage avancé"},
-            {"En cas de souci"},
-            {"/sws dump", "Enregistre les 3 prochains sacks que tu ouvres"}
+            {"/sws dump", "En cas de souci : enregistre les 3 prochains sacks que tu ouvres"}
     };
 
     /** Credits ; meme format que COMMANDS. */
@@ -1004,7 +1020,7 @@ public final class Views {
     };
 
     private static Page cmds() {
-        return new Page("cmds", "Commandes", "À taper dans le chat. Seulement ce que le menu ne fait pas.",
+        return new Page("cmds", "Guide", "Les mots du marché, les signes du mod, les raccourcis et les commandes.",
                 new String[]{"Commande", "Ce que ça fait"}, new int[]{30, 70}, groups(COMMANDS), "");
     }
 
