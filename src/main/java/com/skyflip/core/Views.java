@@ -191,7 +191,8 @@ public final class Views {
     private static Line saleTime(Ctx c, String id, PriceBook.Valuation v) {
         long n = Math.max(1, c.sack().getOrDefault(id, 0L));
         double perDay = v.demandPerDay() * (v.bazaar() ? c.cfg().fillShare : c.cfg().ahFillShare);
-        return Line.kv("Temps pour en vendre " + Fmt.exact(n), sellTime(perDay > 0 ? n / perDay : Double.POSITIVE_INFINITY, v.volumeKnown()), Tone.NORMAL);
+        double usual = c.pb().craftSale(id, c.cfg()).listPrice();   // plus cher que d'habitude : le temps connu ne vaut qu'au prix habituel
+        return Line.kv(usual < v.listPrice() ? "Temps pour en vendre " + Fmt.exact(n) + " à " + Fmt.unit(usual) : "Temps pour en vendre " + Fmt.exact(n), sellTime(perDay > 0 ? n / perDay : Double.POSITIVE_INFINITY, v.volumeKnown()), Tone.NORMAL);
     }
 
     /** Le prix du moment est au-dessus du prix habituel : les calculs de craft gardent le prix habituel, et la fiche le dit. */
@@ -893,8 +894,6 @@ public final class Views {
                     det.add(Line.kv("Tu reçois, taxe déduite", Fmt.unit(v.netPerUnit()) + " coins", Tone.GOOD));
                     det.add(Line.kv("Ventes par jour", v.volumeKnown() ? Fmt.unit(v.demandPerDay()) : "pas encore connu", Tone.NORMAL));
                     if (v.volumeKnown()) det.add(saleTime(c, id, v));
-                    PriceBook.Valuation usual = c.pb().craftSale(id, cfg);
-                    if (usual.listPrice() < v.listPrice()) det.add(Line.kv("Se vend d'habitude à", Fmt.unit(usual.listPrice()) + " coins", Tone.WARN));
                     if (!v.volumeKnown()) det.add(Line.of(AH_WAIT, Tone.DIM));
                 }
                 det.add(Line.h("À savoir"));
