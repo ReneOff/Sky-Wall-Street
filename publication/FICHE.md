@@ -84,7 +84,7 @@ Le mod ne joue jamais à ta place et n'envoie aucune donnée de joueur. Il n'est
 
 First public release.
 
-## Captures à faire
+## Captures (dans `publication/captures`)
 
-Vendre, Fabriquer, Farmer, Prix, HUD pendant un farm. Mets le jeu en anglais.
+Ordre : 1-sell, 3-farm, 2-craft, 4-prices, 5-guide. Il manque le HUD pendant un farm.
 Avant de les envoyer, cache le chat, les pseudos des autres joueurs, ta liste d'amis et ton bureau Windows.
