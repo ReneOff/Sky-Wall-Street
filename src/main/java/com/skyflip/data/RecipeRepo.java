@@ -69,9 +69,9 @@ public final class RecipeRepo {
     static String guessName(String id) {
         if (id.startsWith("SHARD_")) return words(id.substring(6)) + " Shard";
         if (!id.startsWith("ENCHANTMENT_")) return id.contains("_") || id.contains("-") ? words(id) : id;
-        String n = "Livre " + words(id.substring(12));
+        String n = words(id.substring(12));
         int at = n.lastIndexOf(' ');
-        try { return (n.substring(0, at + 1) + ROMAN[Integer.parseInt(n.substring(at + 1))]).trim(); } catch (RuntimeException e) { return n; }
+        try { return (n.substring(0, at + 1) + ROMAN[Integer.parseInt(n.substring(at + 1))]).trim() + " Book"; } catch (RuntimeException e) { return n + " Book"; }
     }
 
     /** Combien de recettes ont ete ecartees au dernier chargement. */
@@ -199,7 +199,7 @@ public final class RecipeRepo {
             if (clean.equals("Enchanted Book") && o.has("lore"))
                 for (JsonElement l : o.getAsJsonArray("lore")) {
                     String t = Ids.stripColor(l.getAsString()).trim();
-                    if (BOOK_LINE.matcher(t).matches()) { clean = "Livre " + t; break; }
+                    if (BOOK_LINE.matcher(t).matches()) { clean = t + " Book"; break; }
                 }
             String raw = o.get("displayname").getAsString();
             if (clean.startsWith(PET)) { clean = clean.substring(PET.length()) + " Pet"; raw = raw.substring(raw.indexOf(']') + 1).trim(); }

@@ -7,6 +7,7 @@ import com.skyflip.core.Risk;
 import com.skyflip.core.Fmt;
 import com.skyflip.core.Icons;
 import com.skyflip.core.Ids;
+import com.skyflip.core.Lang;
 import com.skyflip.core.Portfolio;
 import com.skyflip.core.PriceBook;
 import com.skyflip.core.PriceHistory;
@@ -462,7 +463,7 @@ public final class SkyFlipClient implements ClientModInitializer {
 
     void openMarket(String id) {
         String n = Ids.stripColor(itemName(id)).replaceAll("[^\\x20-\\x7E]", "").trim();
-        if (n.startsWith("Livre ")) n = n.substring(6).replaceFirst(" [IVX]+$", "");   // le jeu ne connait que le nom de l'enchantement
+        if (Ids.norm(id).startsWith("ENCHANTMENT_")) n = n.replaceFirst("( [IVX]+)? Book$", "");   // le jeu ne connait que le nom de l'enchantement
         run((onBazaar(id) ? "bz " : "ahs ") + n);
     }
     boolean isHidden(String page, String id) { return cfg.blacklist != null && cfg.blacklist.contains(page + "|" + Ids.norm(id)); }
@@ -1222,9 +1223,12 @@ public final class SkyFlipClient implements ClientModInitializer {
         remember(title, body);
         if (cfg.nOff) return;                                  // a relire dans l'historique
         if (toasts.hudOk) toasts.push(id, title, body, accent);
-        else say("§6" + title + " §f" + body.replace("\n", " §7| §f"));
+        else say("§6" + Lang.t(title) + " §f" + lines(body, " §7| §f"));
         if (cfg.nSound) ping();
     }
+
+    /** Traduit ligne par ligne : colle en une seule phrase, le texte n'est plus reconnu. */
+    private static String lines(String body, String sep) { return body.lines().map(Lang::t).collect(java.util.stream.Collectors.joining(sep)); }
 
     /** Une notification passee. */
     public static final class Note { public long ts; public String title = "", body = ""; }
@@ -1251,9 +1255,9 @@ public final class SkyFlipClient implements ClientModInitializer {
                 var t = java.time.Instant.ofEpochMilli(n.ts).atZone(z);
                 if (!t.toLocalDate().equals(day)) {
                     day = t.toLocalDate();
-                    days.add(new Ui.Section(day.equals(today) ? "Aujourd'hui" : day.equals(today.minusDays(1)) ? "Hier" : t.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM", Locale.FRENCH)), "", false, false, new ArrayList<>()));
+                    days.add(new Ui.Section(day.equals(today) ? "Aujourd'hui" : day.equals(today.minusDays(1)) ? "Hier" : t.format(java.time.format.DateTimeFormatter.ofPattern(Lang.english ? "MMMM d" : "d MMMM", Lang.english ? Locale.ENGLISH : Locale.FRENCH)), "", false, false, new ArrayList<>()));
                 }
-                days.get(days.size() - 1).rows().add(Ui.Row.of(t.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + "   " + n.title.replace("\u25B2 ", "").replace("\u2713 ", ""), n.body.replace("\n", ", "), "", "", Ui.Tone.NORMAL, ""));
+                days.get(days.size() - 1).rows().add(Ui.Row.of(t.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + "   " + Lang.t(n.title.replace("\u25B2 ", "").replace("\u2713 ", "")), lines(n.body, ", "), "", "", Ui.Tone.NORMAL, ""));
             }
         }
         return new Ui.Page("hist", "Historique", "", new String[]{"", ""}, new int[]{38, 62}, days, "Aucune notification pour l'instant.");
@@ -1272,7 +1276,7 @@ public final class SkyFlipClient implements ClientModInitializer {
         Minecraft mc = Minecraft.getInstance();
         mc.execute(() -> {
             if (mc.player == null) return;
-            if (!sendChat(mc, Component.literal(com.skyflip.core.Lang.t(text)))) LOG.info(text);
+            if (!sendChat(mc, Component.literal(Lang.t(text)))) LOG.info(text);
         });
     }
 

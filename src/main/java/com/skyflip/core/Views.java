@@ -535,7 +535,7 @@ public final class Views {
         Comparator<Card> byValue = Comparator.comparingDouble(Card::value).reversed();
         cards.sort(byValue);
         more.sort(byValue);
-        String empty = c.advisor() == null ? "Données en chargement (" + c.status() + ")."
+        String empty = c.advisor() == null ? "Données en chargement."
                 : "Aucun craft rentable avec ce que tu as. Regarde Farmer ou Vendre.";
         return new Page("craft", "Fabriquer", "Faisable avec ce que tu as." + (allForges > 0 ? " Forges : ~" + Fmt.duration(allForges) + " (" + c.cfg().forgeSlots + " slots)" : ""),
                 new String[]{}, new int[]{},
@@ -733,7 +733,7 @@ public final class Views {
                         Section.ofCards(EASY, "", true, false, easy),
                         Section.ofCards(MORE, "", true, true, more),
                         Section.ofCards("Masqués", "", true, false, blCards)),
-                c.advisor() == null ? "Données en chargement (" + c.status() + ")." : "Rien à proposer. Tes filtres cachent peut-être des items.", "farm", 0);
+                c.advisor() == null ? "Données en chargement." : "Rien à proposer. Tes filtres cachent peut-être des items.", "farm", 0);
     }
 
     public static final String GOOD_USES = "Crafts rentables", SELF = "Comment le fabriquer", LOSS = "À perte", UNSURE = "Pas sûrs";
@@ -1144,15 +1144,12 @@ public final class Views {
             {"/sws hud", "Régler l'affichage à l'écran"}
     };
 
-    public static final String REPO = "https://github.com/ReneOff/Sky-Wall-Street";
-
     /** Credits ; meme format que COMMANDS. Une ligne avec une adresse s'ouvre d'un clic. */
     static final String[][] CREDITS = {
             {"Le mod"},
             {"Développeurs", "ReneOff et Nixtyyy"},
             {"Twitch", "twitch.tv/rene_off", "https://www.twitch.tv/rene_off"},
             {"Discord", "discord.gg/vryHqNwVWt", "https://discord.gg/vryHqNwVWt"},
-            {"Code du mod", "github.com/ReneOff/Sky-Wall-Street", REPO},
             {"Données"},
             {"Prix et items", "API publique Hypixel"},
             {"Recettes et noms", "NotEnoughUpdates-REPO, licence MIT", "https://github.com/NotEnoughUpdates/NotEnoughUpdates-REPO"},

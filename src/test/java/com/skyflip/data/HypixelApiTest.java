@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class HypixelApiTest {
     @Test void nomLisiblePourUnItemInconnu() {
-        assertEquals("Livre Champion X", RecipeRepo.guessName("ENCHANTMENT_CHAMPION_10"));
-        assertEquals("Livre Curse Of Vanishing", RecipeRepo.guessName("ENCHANTMENT_CURSE_OF_VANISHING_0"));
+        assertEquals("Champion X Book", RecipeRepo.guessName("ENCHANTMENT_CHAMPION_10"));
+        assertEquals("Curse Of Vanishing Book", RecipeRepo.guessName("ENCHANTMENT_CURSE_OF_VANISHING_0"));
         assertEquals("Abyssal Lantern Shard", RecipeRepo.guessName("SHARD_ABYSSAL_LANTERN"));
         assertEquals("Balloon Hat 2025", RecipeRepo.guessName("BALLOON_HAT_2025"));
         RecipeRepo r = new RecipeRepo();

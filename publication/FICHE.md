@@ -1,6 +1,6 @@
 # Fiche de publication, version 1.0.0
 
-Fichier à envoyer : `build/libs/SkyWallStreet.jar`. Jamais `-sources`, jamais le dossier `config/skyflip`.
+Fichier à envoyer : `build/libs/SkyWallStreet.jar`. Jamais `-sources`, jamais le dossier `config/SkyWallStreet`.
 
 | Champ | Valeur |
 |---|---|
@@ -23,7 +23,7 @@ See what to sell, craft, forge and farm from your Hypixel SkyBlock sacks, with l
 
 The code and texts of this mod were written largely with an AI assistant. Design choices and in-game testing were done by the authors.
 
-Sur Modrinth, cocher « Contains AI-generated content » : code et textes. Ajouter les images si le logo, le fond ou les icônes viennent d'une IA. Dans ce cas, ne pas mettre l'icône sur Modrinth.
+Sur Modrinth, cocher « Contains AI-generated content » : code et textes. Le logo et le fond ne viennent pas d’une IA (confirmé par ReneOff).
 
 ## Description
 
@@ -54,7 +54,7 @@ The mod does not click, farm or trade for you. It sends a game command only when
 
 **Your data**
 
-The mod has no telemetry and sends no player data. It downloads prices from the Hypixel API and recipes from the NotEnoughUpdates repository on GitHub. As with any download, those services see your IP address. Your sacks and settings stay on your computer, in `config/skyflip`.
+The mod has no telemetry and sends no player data. It downloads prices from the Hypixel API and recipes from the NotEnoughUpdates repository on GitHub. As with any download, those services see your IP address. Your sacks and settings stay on your computer, in `config/SkyWallStreet`.
 
 **Good to know**
 

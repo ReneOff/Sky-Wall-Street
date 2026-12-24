@@ -63,6 +63,7 @@ sur 7 jours, a partir de 6 h de jeu). Courbes : uniquement les mesures du mod, g
 - **Important : supprime l'ancien fichier `skyflip-….jar` de ton dossier mods.** S'il reste, Minecraft peut lancer l'ancienne version.
 - Le dossier de réglages devient `config/SkyWallStreet`. Tes réglages, tes sacks et tes suivis y passent tout seuls.
 - Corrigé : avec un shader, les items du menu étaient sombres et affichés de dos.
+- Corrigé : avec le jeu en anglais, des bouts de texte restaient en français (« Livre », « par item », historique des notifications...).
 
 ## Nouveautes 2.3.0
 **Tous les crafts d'un item**
