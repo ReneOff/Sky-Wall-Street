@@ -380,7 +380,7 @@ Plus d'erreur "Invalid key 349" dans le log a l'ouverture du menu.
 - Prix : historique externe SkyCofl optionnel (OFF par defaut, charge uniquement a l'ouverture d'une fiche). Usage commercial : voir leurs conditions.
 - Sacks : plus d'item "non reconnu" (id lu dans l'item, nom -> id appris) ; sacks jamais ouverts listes ; check.txt les liste aussi.
 
-## Nouveautes 1.0.0
+## Nouveautes 1.0.0 (ancien essai)
 - Commande : `/sws` (partout). Nom : Sky Wall Street.
 - Notifications en popup a l'ecran (onglet Notifications : cases a cocher par type) ; onglet HUD : glisse le popup ou tu veux, taille et duree.
 - Prix : tout le Bazaar, clic sur un item = fiche + courbes (Recente / 24 h / Semaine / Mois). Les courbes se remplissent au fil du temps (le mois demande un mois de jeu).
