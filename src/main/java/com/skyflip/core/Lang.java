@@ -41,7 +41,8 @@ public final class Lang {
         if (!fr.contains("{}")) { exact.put(fr, en); return; }
         StringBuilder p = new StringBuilder();
         String[] parts = fr.split("\\{}", -1);
-        for (int i = 0; i < parts.length; i++) p.append(i > 0 ? "(.+?)" : "").append(Pattern.quote(parts[i]));
+        String any = fr.equals("{}. {}") ? "(.+?)" : "((?:(?!\\. ).)+?)";   // ne deborde pas sur la phrase d'apres
+        for (int i = 0; i < parts.length; i++) p.append(i > 0 ? any : "").append(Pattern.quote(parts[i]));
         rules.add(new Rule(Pattern.compile(p.toString(), Pattern.DOTALL), en.split("\\{}", -1),
                 fr.equals("{}. {}") ? 12 : fr.length() - 2 * (parts.length - 1)));   // une phrase entiere, puis phrase par phrase, puis les petits bouts
     }
@@ -64,6 +65,7 @@ public final class Lang {
         String e = exact.get(s);
         if (e != null) return e;
         if (depth < 4) for (Rule r : rules) {
+            if (r.weight < 12 && s.endsWith(".") && !s.endsWith("..")) return find(s.substring(0, s.length() - 1), depth + 1) + ".";   // les petits bouts : sans le point final
             Matcher m = r.from.matcher(s);
             if (!m.matches()) continue;
             StringBuilder b = new StringBuilder(r.to[0]);

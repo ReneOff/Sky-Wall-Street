@@ -3,8 +3,8 @@
 	"id": "skyflip",
 	"version": "${version}",
 	"name": "Sky Wall Street (SWS)",
-	"description": "Sky Wall Street (SWS) : analyse de tes sacks Hypixel SkyBlock, crafts rentables, ventes optimales, alertes de prix. Ni affilié à Hypixel, ni approuvé par Hypixel.",
-	"authors": ["Rene"],
+	"description": "Reads your Hypixel SkyBlock sacks and shows what to sell, craft, forge and farm, with price alerts. Not affiliated with or approved by Hypixel.",
+	"authors": ["ReneOff"],
 	"license": "All-Rights-Reserved",
 	"environment": "client",
 	"entrypoints": {

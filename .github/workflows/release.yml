@@ -47,10 +47,18 @@ jobs:
           grep -q '[^[:space:]]' notes.md || { echo "::error::Section '## Nouveautes $V' absente ou vide dans README.md"; exit 1; }
 
       - name: Brouillon de release
-        if: steps.v.outputs.state == 'none'
+        if: steps.v.outputs.state != 'false'
         env:
           V: ${{ steps.v.outputs.version }}
-        run: gh release create "v$V" "build/libs/SkyWallStreet.jar" --draft --title "Sky Wall Street $V" --notes-file notes.md --target "$GITHUB_SHA"
+          STATE: ${{ steps.v.outputs.state }}
+        # Un brouillon qui existe deja (tag supprime pour remplacer une version, ou envoi rate) recoit le fichier de ce commit.
+        run: |
+          if [ "$STATE" = none ]; then
+            gh release create "v$V" "build/libs/SkyWallStreet.jar" --draft --title "Sky Wall Street $V" --notes-file notes.md --target "$GITHUB_SHA"
+          else
+            gh release edit "v$V" --notes-file notes.md --target "$GITHUB_SHA"
+            gh release upload "v$V" "build/libs/SkyWallStreet.jar" --clobber
+          fi
 
       - name: Message Discord
         if: steps.v.outputs.state != 'false'
